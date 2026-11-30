@@ -140,3 +140,12 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：复查复现运行中 intent 被提前人工恢复，重启呈 NORMAL 且未结束活动为 0。
 - 验证：phase-2.4「运行中 Terminal intent 拒绝人工恢复」。
 - 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — Workspace durable commit 后即同步进程内状态
+
+- 主题 ID：`application.persistence.phase-2.4`
+- 变更前：`workspace/removed` 或 `workspace/recovered` 已 COMMITTED，但随后 Projection refresh 失败时，Application 保留旧内存状态；删除后仍可绑定 Session，恢复后仍显示 UNSAFE。
+- 变更后：仅当事务未 durable commit 时保持原状态；若错误标记 `durableCommitted`，Application 仍同步 remove/recover 的进程内结果，再向调用方报告刷新失败。
+- 修改原因：Transaction Journal 是唯一提交依据，内存状态不得与已确认提交的事实相反。
+- 验证：`tests/phase-2.4-persistence.test.ts` 删除/恢复提交后 refresh 失败回归用例。
+- 现行说明：[README.md](README.md)。

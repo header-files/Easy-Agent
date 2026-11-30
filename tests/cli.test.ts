@@ -339,6 +339,24 @@ test('assembleUserInput：heredoc、续行与 TTY 粘贴合并', async () => {
   const leftover = await paste.next();
   assert.equal(leftover.done, false);
   assert.equal(leftover.value, '/exit');
+
+  const delayed = createLineSource(
+    (async function* () {
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      yield 'next-turn';
+      yield 'after-next';
+    })(),
+  );
+  assert.equal(
+    await assembleUserInput('single-turn', delayed, { coalescePaste: true }),
+    'single-turn',
+  );
+  const nextTurn = await delayed.next();
+  assert.equal(nextTurn.done, false);
+  assert.equal(nextTurn.value, 'next-turn');
+  const afterNext = await delayed.next();
+  assert.equal(afterNext.done, false);
+  assert.equal(afterNext.value, 'after-next');
 });
 
 test('CLI TTY 粘贴多行只 submit 一次', async () => {

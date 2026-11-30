@@ -79,3 +79,12 @@
 - 修改原因：与 Composition 协议-only 配置对齐，避免代码内隐式厂商地址。
 - 影响范围：两个 Adapter、模块导出、README 与相关离线测试。
 - 验证：模型相关测试与全仓回归。
+
+### 2026-11-30 — Responses 未完成输出不再触发工具调用
+
+- 主题 ID：`runtime.model.openai-responses`
+- 变更前：只要响应中出现 `function_call`，适配器就把 `incomplete` 响应的结束原因覆盖为 `tool_calls`，可能执行被输出上限截断的参数。
+- 变更后：先保留服务端终止原因；仅完整 `completed` 响应可把函数调用映射为 `tool_calls`，未完成响应继续返回 `length` / `content_filter` / `other`。
+- 修改原因：工具参数必须在模型响应完整结束后才可交给 Loop 执行。
+- 验证：`tests/openai-responses.test.ts` incomplete + function_call 回归用例。
+- 现行说明：[README.md](README.md)。

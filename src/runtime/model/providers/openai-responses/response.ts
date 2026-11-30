@@ -101,7 +101,14 @@ export function mapResponse(
   if (new Set(calls.map((call) => call.id)).size !== calls.length) {
     return invalidResponse();
   }
-  const finishReason = calls.length ? 'tool_calls' : reason(value);
+  const terminalReason = reason(value);
+  // An incomplete response may contain a partially emitted function_call.
+  // Never dispatch it: only a provider-confirmed completed response can turn
+  // function calls into the unified `tool_calls` finish reason.
+  const finishReason =
+    terminalReason === 'stop' && calls.length > 0
+      ? 'tool_calls'
+      : terminalReason;
   const mappedUsage = usage(value.usage);
   if (value.id !== undefined && !nonempty(value.id)) return invalidResponse();
   if (value.model !== undefined && !nonempty(value.model)) {

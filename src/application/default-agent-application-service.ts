@@ -479,8 +479,11 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
             },
           },
         ]);
-      } catch {
-        throw new AgentApplicationError('operation_failed');
+      } catch (error) {
+        if (!isDurableCommittedFailure(error)) {
+          throw new AgentApplicationError('operation_failed');
+        }
+        // Durable truth is NORMAL even if the in-memory Projection refresh failed.
       }
     }
     this.coordinator.recover(workspaceId);
@@ -501,12 +504,17 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
             if (refs && refs.size > 0) {
               throw new AgentApplicationError('operation_failed');
             }
-            await this.persistence!.requireWorkspaceRecords([
-              {
-                type: 'workspace/removed',
-                payload: { workspaceId },
-              },
-            ]);
+            try {
+              await this.persistence!.requireWorkspaceRecords([
+                {
+                  type: 'workspace/removed',
+                  payload: { workspaceId },
+                },
+              ]);
+            } catch (error) {
+              if (!isDurableCommittedFailure(error)) throw error;
+              // Match memory to the already-COMMITTED removal even when replay failed.
+            }
             return this.workspaces!.remove(workspaceId);
           },
         );

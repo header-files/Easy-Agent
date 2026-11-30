@@ -8,13 +8,22 @@ import type { SessionExecution } from '../harness/contracts/agent/index.ts';
 export function manageLifecycle(delegate: AgentApplicationService) {
   let closing = false;
   const active = new Map<SessionExecution, string>();
+  const operations = new Set<Promise<unknown>>();
   function check() {
     if (closing) throw new AgentApplicationError('application_disposed');
+  }
+  function track<T>(operation: Promise<T>): Promise<T> {
+    operations.add(operation);
+    void operation.then(
+      () => operations.delete(operation),
+      () => operations.delete(operation),
+    );
+    return operation;
   }
   const service: AgentApplicationService = {
     createSession(options) {
       check();
-      return Promise.resolve(delegate.createSession(options));
+      return track(Promise.resolve(delegate.createSession(options)));
     },
     listModels() {
       check();
@@ -26,7 +35,7 @@ export function manageLifecycle(delegate: AgentApplicationService) {
     },
     setSessionModel(id, modelId) {
       check();
-      return Promise.resolve(delegate.setSessionModel(id, modelId));
+      return track(Promise.resolve(delegate.setSessionModel(id, modelId)));
     },
     listSessions() {
       check();
@@ -34,7 +43,7 @@ export function manageLifecycle(delegate: AgentApplicationService) {
     },
     async deleteSession(id) {
       check();
-      return delegate.deleteSession(id);
+      return track(Promise.resolve(delegate.deleteSession(id)));
     },
     listSessionExecutions(id) {
       check();
@@ -64,11 +73,11 @@ export function manageLifecycle(delegate: AgentApplicationService) {
     },
     registerWorkspace(name, path) {
       check();
-      return delegate.registerWorkspace(name, path);
+      return track(Promise.resolve(delegate.registerWorkspace(name, path)));
     },
     createWorkspace(name, path) {
       check();
-      return delegate.createWorkspace(name, path);
+      return track(Promise.resolve(delegate.createWorkspace(name, path)));
     },
     listWorkspaces() {
       check();
@@ -80,11 +89,11 @@ export function manageLifecycle(delegate: AgentApplicationService) {
     },
     recoverWorkspace(id) {
       check();
-      return delegate.recoverWorkspace(id);
+      return track(Promise.resolve(delegate.recoverWorkspace(id)));
     },
     removeWorkspace(id) {
       check();
-      return delegate.removeWorkspace(id);
+      return track(Promise.resolve(delegate.removeWorkspace(id)));
     },
     getSessionWorkspaceId(id) {
       check();
@@ -126,6 +135,9 @@ export function manageLifecycle(delegate: AgentApplicationService) {
       const results = await Promise.allSettled(
         pending.map(([execution]) => execution.result),
       );
+      // Operations admitted before close may still be committing persistence.
+      // Wait for their own public promises before releasing owned resources.
+      await Promise.allSettled([...operations]);
       if (failed || results.some((result) => result.status === 'rejected'))
         throw new Error('Application shutdown could not complete cleanly.');
     },

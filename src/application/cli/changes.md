@@ -111,3 +111,12 @@
 - 修改原因：用户粘贴多行被当成多次输入。
 - 验证：`tests/cli.test.ts` assembleUserInput / TTY 粘贴用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — 粘贴合并超时不再遗失下一行输入
+
+- 主题 ID：`application.local-cli`
+- 变更前：TTY 粘贴合并用 `Promise.race` 超时后丢弃仍在等待的 `readline.next()`；该 Promise 随后会吞掉用户下一次正常输入。
+- 变更后：LineSource 持有唯一在途读取，超时只结束本次合并，不丢弃读取；下次 `next()` 继续消费同一 Promise。
+- 修改原因：快速粘贴后的首条正常命令必须可靠送达。
+- 验证：`tests/cli.test.ts` 延迟超过合并窗口后连续输入回归用例。
+- 现行说明：[README.md](README.md)。

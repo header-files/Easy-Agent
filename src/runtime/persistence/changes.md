@@ -94,3 +94,21 @@
 - 修改原因：复查启动后历史查询误报 CREATED；非 JSON data 报告成功却丢数据。
 - 验证：phase-2.4 Bootstrap/refresh 中断用例；persistence-journal stringify 用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — Commit 与 Projection Replay 增加读写协调
+
+- 主题 ID：`runtime.persistence.phase-2.4`
+- 变更前：事务提交和 Projection 刷新可并发访问同一 Journal；刷新读取到尚未 fsync 完成的 JSONL 尾部时，修复逻辑可能把合法的在途记录截断。
+- 变更后：Persistence Runtime 用 Commit/Replay Gate 协调访问；多个提交仍可并发，Replay 等待全部在途提交结束，并在 Replay 排队或执行期间阻止新提交进入。
+- 修改原因：Journal 尾部修复只能处理进程中断残留，不能与本进程正在提交的写入竞争。
+- 验证：`tests/persistence-journal.test.ts` 暂停 fsync 的确定性并发回归用例。
+- 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — Runtime 关闭排空 I/O 并收窄 Coordinator 写入口
+
+- 主题 ID：`runtime.persistence.phase-2.4`
+- 变更前：`dispose()` 立即释放 dataDir 写锁，不等待在途 Commit/Replay；公开的完整 `SessionWriteCoordinator` 允许调用方绕过 Commit/Replay Gate。
+- 变更后：Gate 在入口同步登记操作，关闭后拒绝新操作并等待全部已受理操作结算，再释放写锁；dispose 幂等。Runtime 仅公开 Coordinator 状态只读视图，所有写入统一走受协调的 Runtime 方法。
+- 修改原因：防止锁释放后旧 Runtime 仍写入，以及扩展/测试绕过重放静默窗口。
+- 验证：`tests/persistence-journal.test.ts` 暂停在途提交、锁保持、关闭后拒绝与重新打开用例；原故障注入改走 Runtime 写入口。
+- 现行说明：[README.md](README.md)。

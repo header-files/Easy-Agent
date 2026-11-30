@@ -872,7 +872,7 @@ test('Workspace 登记持久化失败时回滚内存可见性', async () => {
   try {
     const runtime = await openPersistenceRuntime(root);
     const bridge = new PersistenceBridge(runtime);
-    const poison = await runtime.coordinator.commitWorkspaceRecords(
+    const poison = await runtime.commitWorkspaceRecords(
       [
         {
           type: 'workspace/registered',
@@ -1073,6 +1073,83 @@ test('Workspace 登记已提交但 Projection 刷新失败时保留内存可见�
     }
   } finally {
     await rm(root, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+test('Workspace 删除已提交但 Projection 刷新失败时同步移除内存状态', async () => {
+  const root = await tempRoot();
+  const wsDir = await mkdtemp(path.join(tmpdir(), 'ea-p24-remove-ok-'));
+  try {
+    const runtime = await openPersistenceRuntime(root);
+    const bridge = new PersistenceBridge(runtime);
+    const { service } = await buildPersistedService(bridge);
+    try {
+      const workspace = await service.registerWorkspace('remove-kept', wsDir);
+      bridge.failNextProjectionRefresh(1);
+      assert.equal(await service.removeWorkspace(workspace.id), true);
+      assert.equal(
+        service.listWorkspaces().some((item) => item.id === workspace.id),
+        false,
+      );
+      await assert.rejects(() =>
+        service.createSession({ workspaceId: workspace.id }),
+      );
+      await runtime.dispose();
+      const again = await openPersistenceRuntime(root);
+      try {
+        assert.equal(
+          again.projections.workspaces.get(workspace.id)?.removed,
+          true,
+        );
+      } finally {
+        await again.dispose();
+      }
+    } catch (error) {
+      await runtime.dispose().catch(() => undefined);
+      throw error;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true }).catch(() => undefined);
+    await rm(wsDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+});
+
+test('Workspace 恢复已提交但 Projection 刷新失败时同步恢复内存状态', async () => {
+  const root = await tempRoot();
+  const wsDir = await mkdtemp(path.join(tmpdir(), 'ea-p24-recover-ok-'));
+  try {
+    const runtime = await openPersistenceRuntime(root);
+    const bridge = new PersistenceBridge(runtime);
+    const { service, coordinator } = await buildPersistedService(bridge);
+    try {
+      const workspace = await service.registerWorkspace('recover-kept', wsDir);
+      await bridge.requireWorkspaceRecords([
+        {
+          type: 'workspace/unsafe',
+          payload: { workspaceId: workspace.id },
+        },
+      ]);
+      coordinator.markUnsafe(workspace.id);
+      bridge.failNextProjectionRefresh(1);
+      await service.recoverWorkspace(workspace.id);
+      assert.equal(service.getWorkspaceStatus(workspace.id).safety, 'NORMAL');
+      await runtime.dispose();
+      const again = await openPersistenceRuntime(root);
+      try {
+        assert.equal(
+          again.projections.workspaces.get(workspace.id)?.safety,
+          'NORMAL',
+        );
+      } finally {
+        await again.dispose();
+      }
+    } catch (error) {
+      await runtime.dispose().catch(() => undefined);
+      throw error;
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true }).catch(() => undefined);
+    await rm(wsDir, { recursive: true, force: true }).catch(() => undefined);
   }
 });
 

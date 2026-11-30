@@ -5,10 +5,11 @@
 ## 职责
 
 - 全局 **Transaction Journal**（唯一提交依据）：`PREPARED` → Operations → `COMMITTED`。
-- **Session Write Coordinator**：每 Session FIFO、Sequence 分配、跨 Session 可并发。
+- **Session Write Coordinator**：每 Session FIFO、Sequence 分配、跨 Session 可并发；Runtime 对外仅暴露冻结/提交状态查询，写入必须经过 Commit / Replay Gate。
 - **Session Event Log** / **Workspace Registry**：JSONL 追加，fsync 持久化。
 - **Roll Forward**：仅补写已固化的本地 Operations；不执行 LLM/Tool。
 - **Projection 重放**：Session / Execution / Message / Workspace；未 COMMITTED 不可见。
+- **Commit / Replay Gate**：不同 Session 提交可重叠；Projection 读取取得独占静默窗口，禁止把在途 JSONL 尾部误判为崩溃残片并截断。
 - **Workspace Lifecycle Coordinator**：Session 创建与 Workspace 删除引用协调（≠ AccessCoordinator）。
 - **PersistenceBridge**：业务侧 fail-closed 提交门槛。
 
@@ -67,7 +68,8 @@
 - COMMITTED 后 Projection 刷新失败抛出 `durableCommitted`；`commit_uncertain` 不得当作「未发生」回滚。
 - Session ID 仅允许安全单段路径字符，事件文件不得逃出 `dataDir/sessions`。
 - Journal 追加故障冻结**全部**新事务；单 Session Event Log 故障仅冻结该 Session。
-- Projection 刷新串行执行，避免跨 Session 并发提交后旧重放覆盖新视图。
+- Projection 刷新串行执行，并与全部在途提交共享/独占协调；避免跨 Session 并发提交后旧重放覆盖新视图或读取修复截断正在追加的 JSONL。
+- Runtime `dispose()` 先关闭新 Commit/Replay 入口、等待已受理 I/O 结算，再释放 dataDir 写锁；关闭后新操作返回 `unavailable`，重复 dispose 复用同一 Promise。
 - 冷启动校验 Session→Workspace 引用；PREPARED 内 Operation/record 的 `transactionId` 必须与事务一致，否则 `corrupt_store` 拒绝可写启动。
 - Journal `indexJournal`：同事务 `COMMITTED` 不得出现在其 `PREPARED` 之前；拒绝内容冲突或重复的 `COMMITTED` 标记（`corrupt_store` / `conflict`）。
 - Session Projection 保留 `initialContext.messages` 与 `initialContext.data`；权威 `execution/completed.context` 另存 `committedContextData`。

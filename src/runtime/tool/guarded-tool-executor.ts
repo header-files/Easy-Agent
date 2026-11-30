@@ -221,13 +221,46 @@ export class GuardedToolExecutor implements ToolExecutor {
         throw error;
       }
 
+      const finishWithResult = async (
+        value: ToolResult,
+      ): Promise<ToolResult> => {
+        try {
+          await this.persistSession(
+            executionOptions.sessionId,
+            executionOptions.executionId,
+            'tool/result',
+            {
+              toolCallId,
+              name,
+              status: value.status,
+              content: value.content,
+              ...(value.status === 'error'
+                ? {
+                    error: {
+                      code: value.error.code,
+                      message: value.error.message,
+                    },
+                  }
+                : {}),
+            },
+          );
+        } catch (error) {
+          // Tool side effects may already have happened; fail closed without retry.
+          if (isPersistenceFailure(error)) throw error;
+          throw error;
+        }
+        return value;
+      };
+
       if (meta.approval === 'always') {
         if (this.approval === undefined) {
-          result = errorResult(
-            toolCallId,
-            name,
-            'execution_failed',
-            'No approval channel is available.',
+          result = await finishWithResult(
+            errorResult(
+              toolCallId,
+              name,
+              'execution_failed',
+              'No approval channel is available.',
+            ),
           );
           return result;
         }
@@ -273,6 +306,15 @@ export class GuardedToolExecutor implements ToolExecutor {
         } catch (error) {
           if (error instanceof ApprovalError) {
             if (error.code === 'cancelled') {
+              await this.persistSession(
+                executionOptions.sessionId,
+                executionOptions.executionId,
+                'approval/resolved',
+                {
+                  toolCallId,
+                  status: error.code,
+                },
+              );
               throw new ToolExecutionError(
                 'aborted',
                 'Tool execution was aborted.',
@@ -289,11 +331,8 @@ export class GuardedToolExecutor implements ToolExecutor {
                 status: error.code,
               },
             );
-            result = errorResult(
-              toolCallId,
-              name,
-              'execution_failed',
-              error.message,
+            result = await finishWithResult(
+              errorResult(toolCallId, name, 'execution_failed', error.message),
             );
             return result;
           }
@@ -368,44 +407,15 @@ export class GuardedToolExecutor implements ToolExecutor {
         }
       };
 
-      const finishWithResult = async (
-        value: ToolResult,
-      ): Promise<ToolResult> => {
-        try {
-          await this.persistSession(
-            executionOptions.sessionId,
-            executionOptions.executionId,
-            'tool/result',
-            {
-              toolCallId,
-              name,
-              status: value.status,
-              content: value.content,
-              ...(value.status === 'error'
-                ? {
-                    error: {
-                      code: value.error.code,
-                      message: value.error.message,
-                    },
-                  }
-                : {}),
-            },
-          );
-        } catch (error) {
-          // Tool side effects may already have happened; fail closed without retry.
-          if (isPersistenceFailure(error)) throw error;
-          throw error;
-        }
-        return value;
-      };
-
       if (meta.workspaceAccess === 'none' || this.coordinator === undefined) {
         if (meta.workspaceAccess !== 'none' && this.coordinator === undefined) {
-          result = errorResult(
-            toolCallId,
-            name,
-            'execution_failed',
-            'Workspace coordinator is unavailable.',
+          result = await finishWithResult(
+            errorResult(
+              toolCallId,
+              name,
+              'execution_failed',
+              'Workspace coordinator is unavailable.',
+            ),
           );
           return result;
         }
@@ -413,11 +423,13 @@ export class GuardedToolExecutor implements ToolExecutor {
           meta.workspaceAccess !== 'none' &&
           executionOptions.workspaceId === undefined
         ) {
-          result = errorResult(
-            toolCallId,
-            name,
-            'execution_failed',
-            'Workspace is required for this tool.',
+          result = await finishWithResult(
+            errorResult(
+              toolCallId,
+              name,
+              'execution_failed',
+              'Workspace is required for this tool.',
+            ),
           );
           return result;
         }
@@ -426,11 +438,13 @@ export class GuardedToolExecutor implements ToolExecutor {
       }
 
       if (executionOptions.workspaceId === undefined) {
-        result = errorResult(
-          toolCallId,
-          name,
-          'execution_failed',
-          'Workspace is required for this tool.',
+        result = await finishWithResult(
+          errorResult(
+            toolCallId,
+            name,
+            'execution_failed',
+            'Workspace is required for this tool.',
+          ),
         );
         return result;
       }
@@ -458,11 +472,8 @@ export class GuardedToolExecutor implements ToolExecutor {
           if (error.code === 'unsafe') {
             void this.persistUnsafe(executionOptions.workspaceId);
           }
-          result = errorResult(
-            toolCallId,
-            name,
-            'execution_failed',
-            error.message,
+          result = await finishWithResult(
+            errorResult(toolCallId, name, 'execution_failed', error.message),
           );
           return result;
         }

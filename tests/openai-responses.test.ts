@@ -183,6 +183,31 @@ test('Responses非流式工具调用使用call_id，并拒绝服务端会话字�
   );
 });
 
+test('Responses 未完成响应不得把残留 function_call 调度为工具调用', async () => {
+  const result = await client({
+    id: 'resp_incomplete_tool',
+    model: 'gpt-4.1-mini',
+    status: 'incomplete',
+    incomplete_details: { reason: 'max_output_tokens' },
+    output: [
+      {
+        type: 'function_call',
+        call_id: 'call_partial',
+        name: 'terminal',
+        arguments: '{"command":"echo partial"}',
+      },
+    ],
+  }).generate(request);
+  assert.equal(result.finishReason, 'length');
+  assert.deepEqual(result.message.toolCalls, [
+    {
+      id: 'call_partial',
+      name: 'terminal',
+      argumentsJson: '{"command":"echo partial"}',
+    },
+  ]);
+});
+
 test('Responses流式文本与function_call参数增量组装', async () => {
   const events = await collect(
     streamClient([

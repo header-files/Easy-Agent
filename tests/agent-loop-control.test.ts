@@ -19,6 +19,7 @@ import {
   type ToolResult,
 } from '../src/harness/contracts/tool/index.ts';
 import { DefaultAgentLoop } from '../src/execution/loops/index.ts';
+import type { PersistenceBridge } from '../src/runtime/persistence/index.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -133,6 +134,63 @@ function isAborted(error: unknown): boolean {
     error.code === 'aborted'
   );
 }
+
+test('并发 run 的持久化元数据保持 Session/Execution 隔离', async () => {
+  const seen: Array<{
+    sessionId: string;
+    executionId?: string;
+    input?: unknown;
+  }> = [];
+  const persistence = {
+    async requireSessionEvents(
+      sessionId: string,
+      drafts: Array<{
+        executionId?: string;
+        payload: { messages?: Array<{ content?: unknown }> };
+      }>,
+    ) {
+      const draft = drafts[0]!;
+      seen.push({
+        sessionId,
+        ...(draft.executionId === undefined
+          ? {}
+          : { executionId: draft.executionId }),
+        input: draft.payload.messages?.at(-1)?.content,
+      });
+    },
+  } as unknown as PersistenceBridge;
+  const loop = new DefaultAgentLoop(
+    model(async function* () {
+      yield* completed(response('ok'));
+    }),
+    registry(),
+    tools,
+    { persistence },
+  );
+  const withMeta = (
+    sessionId: string,
+    executionId: string,
+    input: string,
+  ): AgentLoopContext => ({
+    ...source(input),
+    metadata: { sessionId, executionId },
+  });
+  const firstRun = loop.run(withMeta('session-a', 'execution-a', 'from-a'));
+  const secondRun = loop.run(withMeta('session-b', 'execution-b', 'from-b'));
+  const first = firstRun[Symbol.asyncIterator]();
+  const second = secondRun[Symbol.asyncIterator]();
+
+  assert.equal((await first.next()).value?.type, 'loop_start');
+  assert.equal((await second.next()).value?.type, 'loop_start');
+  await first.next();
+  assert.deepEqual(seen[0], {
+    sessionId: 'session-a',
+    executionId: 'execution-a',
+    input: 'from-a',
+  });
+  await close(first);
+  await close(second);
+});
 
 test('run 未消费及未启动即 return 不触发模型、工具或 Registry 副作用', async () => {
   let listed = 0;

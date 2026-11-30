@@ -8,6 +8,8 @@ export const PRIVATE_DIR_MODE = 0o700;
 export const PRIVATE_FILE_MODE = 0o600;
 
 export interface DurableFsHooks {
+  /** Test injection: pause after bytes are written and before sync. */
+  beforeSync?: () => Promise<void>;
   /** Test injection: fail after bytes are written but before sync. */
   failBeforeSync?: boolean;
   /**
@@ -69,6 +71,7 @@ export async function appendLineDurable(
       const stat = await handle.stat();
       await handle.truncate(Math.max(0, Number(stat.size) - 1));
     }
+    await hooks.beforeSync?.();
     if (hooks.failBeforeSync) {
       throw new PersistenceError('commit_uncertain');
     }

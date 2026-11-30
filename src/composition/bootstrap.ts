@@ -29,6 +29,7 @@ import {
   PersistenceBridge,
 } from '../runtime/persistence/index.ts';
 import {
+  normalizeIdentity,
   WorkspaceAccessCoordinator,
   WorkspaceManager,
 } from '../runtime/workspace/index.ts';
@@ -215,20 +216,32 @@ export async function bootstrap(
     }
 
     if (config.workspace?.path) {
-      const workspacePath = expandUserPath(config.workspace.path);
-      const existing = workspaces
+      const expandedWorkspacePath = expandUserPath(config.workspace.path);
+      const workspacePath = path.isAbsolute(expandedWorkspacePath)
+        ? path.normalize(expandedWorkspacePath)
+        : path.resolve(process.cwd(), expandedWorkspacePath);
+      const configuredIdentity = normalizeIdentity(workspacePath);
+      const restoredAtConfiguredPath = workspaces
         .list()
-        .find((item) => item.rootPath === workspacePath);
-      if (existing) {
-        defaultWorkspaceId = existing.id;
-      } else {
-        try {
-          await fs.access(workspacePath);
+        .find((item) => item.rootPath === configuredIdentity);
+      try {
+        await fs.access(workspacePath);
+        const physicalPath = normalizeIdentity(
+          await fs.realpath(workspacePath),
+        );
+        const existing = workspaces
+          .list()
+          .find((item) => item.rootPath === physicalPath);
+        if (existing) {
+          defaultWorkspaceId = existing.id;
+          workspaces.setDefault(existing.id);
+        } else {
           const registered = await workspaces.register(
             'default',
             workspacePath,
           );
           defaultWorkspaceId = registered.id;
+          workspaces.setDefault(registered.id);
           if (persistence) {
             await persistence.requireWorkspaceRecords([
               {
@@ -241,12 +254,36 @@ export async function bootstrap(
               },
             ]);
           }
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        let restoredMissingWorkspace = restoredAtConfiguredPath;
+        if (!restoredMissingWorkspace) {
+          try {
+            const physicalMissingPath = normalizeIdentity(
+              path.join(
+                await fs.realpath(path.dirname(workspacePath)),
+                path.basename(workspacePath),
+              ),
+            );
+            restoredMissingWorkspace = workspaces
+              .list()
+              .find((item) => item.rootPath === physicalMissingPath);
+          } catch {
+            // A missing parent has no additional physical identity to compare.
+          }
+        }
+        if (restoredMissingWorkspace) {
+          // Preserve the durable registration and history. A missing Workspace
+          // remains unavailable to tools; Bootstrap must not create a replacement.
+          defaultWorkspaceId = restoredMissingWorkspace.id;
+          workspaces.setDefault(restoredMissingWorkspace.id);
+        } else {
           // create() uses non-recursive mkdir; ensure parent exists for ~/… paths.
           await fs.mkdir(path.dirname(workspacePath), { recursive: true });
           const created = await workspaces.create('default', workspacePath);
           defaultWorkspaceId = created.id;
+          workspaces.setDefault(created.id);
           if (persistence) {
             await persistence.requireWorkspaceRecords([
               {

@@ -81,6 +81,7 @@ const client = new OpenAIResponsesModelClient({
 - **明确拒绝** `previous_response_id`、`conversation`、多模态与多候选参数；上下文由 Easy Agent 本地管理。
 - 流式支持 `response.created`、`response.output_text.delta`、`response.output_item.added/done`、`response.function_call_arguments.delta/done`、`response.completed/incomplete/failed` 与 `error`。
 - 工具调用 ID 使用上游 `call_id`；Usage 映射 `input_tokens` / `output_tokens` / `total_tokens`。
+- 只有 Provider 明确 `completed` 的响应才可将 `function_call` 映射为 `finishReason=tool_calls`；`incomplete` 即使携带残留调用也保持 `length` / `content_filter` / `other`，Loop 不执行可能截断的工具参数。
 
 ## 错误与日志
 

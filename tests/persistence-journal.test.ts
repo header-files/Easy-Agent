@@ -23,6 +23,14 @@ async function tempRoot(): Promise<string> {
   return mkdtemp(path.join(tmpdir(), 'ea-persist-'));
 }
 
+function deferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 test('JSONL 尾部截断可修复；中间损坏 fail closed', async () => {
   const root = await tempRoot();
   try {
@@ -57,6 +65,108 @@ test('JSONL 尾部截断可修复；中间损坏 fail closed', async () => {
         error instanceof PersistenceError && error.code === 'corrupt_store',
     );
   } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('Projection replay 等待并发提交完成后再读取 JSONL', async () => {
+  const root = await tempRoot();
+  try {
+    const runtime = await openPersistenceRuntime(root);
+    try {
+      const entered = deferred();
+      const release = deferred();
+      let first = true;
+      const committing = runtime.commitWorkspaceRecords(
+        [
+          {
+            type: 'workspace/registered',
+            payload: { workspaceId: 'w-gate', name: 'w', rootPath: root },
+          },
+        ],
+        {
+          beforeSync: async () => {
+            if (!first) return;
+            first = false;
+            entered.resolve();
+            await release.promise;
+          },
+        },
+      );
+      await entered.promise;
+      let refreshed = false;
+      const refreshing = runtime.refreshProjections().then(() => {
+        refreshed = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(refreshed, false);
+      release.resolve();
+      assert.equal((await committing).status, 'committed');
+      await refreshing;
+      assert.equal(refreshed, true);
+      assert.equal(runtime.projections.workspaces.has('w-gate'), true);
+    } finally {
+      await runtime.dispose();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('dispose 拒绝新操作、等待在途提交并在完成后释放写锁', async () => {
+  const root = await tempRoot();
+  const entered = deferred();
+  const release = deferred();
+  const runtime = await openPersistenceRuntime(root);
+  try {
+    assert.equal('commitSessionEvents' in runtime.coordinator, false);
+    const committing = runtime.commitWorkspaceRecords(
+      [
+        {
+          type: 'workspace/registered',
+          payload: { workspaceId: 'w-dispose', name: 'w', rootPath: root },
+        },
+      ],
+      {
+        beforeSync: async () => {
+          entered.resolve();
+          await release.promise;
+        },
+      },
+    );
+    await entered.promise;
+    let disposed = false;
+    const rawDisposing = runtime.dispose();
+    assert.equal(rawDisposing, runtime.dispose());
+    const disposing = rawDisposing.then(() => {
+      disposed = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(disposed, false);
+    await assert.rejects(
+      () => openPersistenceRuntime(root),
+      (error: unknown) =>
+        error instanceof PersistenceError && error.code === 'lock_failed',
+    );
+
+    release.resolve();
+    assert.equal((await committing).status, 'committed');
+    await disposing;
+    assert.equal(disposed, true);
+    await assert.rejects(
+      () =>
+        runtime.commitSessionEvents('after-dispose', [
+          { type: 'session/created', payload: { model: 'm' } },
+        ]),
+      (error: unknown) =>
+        error instanceof PersistenceError && error.code === 'unavailable',
+    );
+
+    const reopened = await openPersistenceRuntime(root);
+    await reopened.dispose();
+  } finally {
+    release.resolve();
+    await runtime.dispose().catch(() => undefined);
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -333,7 +443,7 @@ test('Session 目标写入不确定后仅冻结该 Session', async () => {
       ]);
       assert.equal(first.status, 'committed');
 
-      const uncertain = await runtime.coordinator.commitSessionEvents(
+      const uncertain = await runtime.commitSessionEvents(
         's-freeze',
         [{ type: 'session/model_changed', payload: { model: 'm2' } }],
         { failBeforeSyncIfPathIncludes: `${path.sep}sessions${path.sep}` },
@@ -374,7 +484,7 @@ test('全局 Journal 故障冻结所有 Session 新事务', async () => {
       ]);
       assert.equal(first.status, 'committed');
 
-      const uncertain = await runtime.coordinator.commitSessionEvents(
+      const uncertain = await runtime.commitSessionEvents(
         's1',
         [{ type: 'session/model_changed', payload: { model: 'm2' } }],
         { failBeforeSyncIfLineIncludes: '"state":"COMMITTED"' },

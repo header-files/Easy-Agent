@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
-import { homedir } from 'node:os';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { AgentApplicationError } from '../src/application/index.ts';
+import {
+  AgentApplicationError,
+  type AgentApplicationService,
+} from '../src/application/index.ts';
 import { DefaultAgentManager } from '../src/agent/index.ts';
 import { DefaultExecutionEngine } from '../src/execution/engine/index.ts';
 import {
@@ -11,6 +15,7 @@ import {
   expandUserPath,
   resolveConfig,
 } from '../src/composition/index.ts';
+import { manageLifecycle } from '../src/composition/lifecycle.ts';
 import type {
   AgentLoop,
   AgentLoopContext,
@@ -213,6 +218,38 @@ test(
   },
 );
 
+test('关闭等待已受理的普通异步 Application 操作结算', async () => {
+  const entered = deferred();
+  const release = deferred();
+  const lifecycle = manageLifecycle({
+    async registerWorkspace(name: string, rootPath: string) {
+      entered.resolve();
+      await release.promise;
+      return Object.freeze({ id: 'workspace-id', name, rootPath });
+    },
+  } as unknown as AgentApplicationService);
+
+  const registering = lifecycle.service.registerWorkspace('pending', '/tmp');
+  await entered.promise;
+  let stopped = false;
+  const stopping = lifecycle.stop().then(() => {
+    stopped = true;
+  });
+  await Promise.resolve();
+  assert.equal(stopped, false);
+  assert.throws(
+    () => lifecycle.service.listModels(),
+    (error: unknown) =>
+      error instanceof AgentApplicationError &&
+      error.code === 'application_disposed',
+  );
+
+  release.resolve();
+  assert.equal((await registering).id, 'workspace-id');
+  await stopping;
+  assert.equal(stopped, true);
+});
+
 test('初始化中途失败逆序回滚Provider；失败消息不泄密', async () => {
   let released = 0;
   await assert.rejects(
@@ -385,4 +422,89 @@ test('expandUserPath 展开前导 ~（供 persistence.dataDir / workspace.path�
     expandUserPath(path.join(homedir(), 'abs')),
     path.join(homedir(), 'abs'),
   );
+});
+
+test('持久化重启以物理路径识别相对 workspace.path', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ea-bootstrap-relative-'));
+  try {
+    const workspacePath = path.join(root, 'workspace');
+    const relativeWorkspace = path.relative(process.cwd(), workspacePath);
+    const persistent = resolveConfig({
+      fileConfig: {
+        providers: {
+          fixture: {
+            type: 'openai-compatible',
+            baseURL: 'https://provider.invalid/v1',
+          },
+        },
+        models: ['fixture/offline'],
+        defaultModel: 'fixture/offline',
+        workspace: { path: relativeWorkspace },
+        persistence: { dataDir: path.join(root, 'data') },
+      },
+    });
+    const first = await bootstrap(persistent, {
+      ...factory(textModel()),
+      logger,
+    });
+    await first.dispose();
+
+    const second = await bootstrap(persistent, {
+      ...factory(textModel()),
+      logger,
+    });
+    try {
+      const workspaces = second.service.listWorkspaces();
+      assert.equal(workspaces.length, 1);
+      assert.equal(workspaces[0]?.rootPath, await realpath(workspacePath));
+    } finally {
+      await second.dispose();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('持久化 Workspace 目录丢失时保留登记并允许冷启动', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'ea-bootstrap-missing-ws-'));
+  try {
+    const workspacePath = path.join(root, 'workspace');
+    const persistent = resolveConfig({
+      fileConfig: {
+        providers: {
+          fixture: {
+            type: 'openai-compatible',
+            baseURL: 'https://provider.invalid/v1',
+          },
+        },
+        models: ['fixture/offline'],
+        defaultModel: 'fixture/offline',
+        workspace: { path: workspacePath },
+        persistence: { dataDir: path.join(root, 'data') },
+      },
+    });
+    const first = await bootstrap(persistent, {
+      ...factory(textModel()),
+      logger,
+    });
+    const original = first.service.listWorkspaces()[0]!;
+    await first.dispose();
+    await rm(workspacePath, { recursive: true, force: true });
+
+    const second = await bootstrap(persistent, {
+      ...factory(textModel()),
+      logger,
+    });
+    try {
+      const workspaces = second.service.listWorkspaces();
+      assert.equal(workspaces.length, 1);
+      assert.equal(workspaces[0]?.id, original.id);
+      assert.equal(workspaces[0]?.rootPath, original.rootPath);
+      await assert.rejects(realpath(workspacePath));
+    } finally {
+      await second.dispose();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

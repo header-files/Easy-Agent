@@ -21,7 +21,7 @@ import type { CommitOutcome } from './session-write-coordinator.ts';
 
 export interface PersistenceRuntime {
   readonly layout: PersistenceLayout;
-  readonly coordinator: SessionWriteCoordinator;
+  readonly coordinator: PersistenceCoordinatorView;
   readonly lifecycle: WorkspaceLifecycleCoordinator;
   readonly projections: ProjectionState;
   commitSessionEvents(
@@ -35,6 +35,107 @@ export interface PersistenceRuntime {
   ): Promise<CommitOutcome>;
   refreshProjections(): Promise<ProjectionState>;
   dispose(): Promise<void>;
+}
+
+/** Read-only coordinator state; all writes must pass through the Runtime gate. */
+export interface PersistenceCoordinatorView {
+  isScopeFrozen(scope: string): boolean;
+  isJournalFrozen(): boolean;
+  isCommitted(transactionId: string): boolean;
+}
+
+/**
+ * Commits may overlap across independent Session logs, but a Projection replay
+ * must see quiescent files. Pending replays take priority so a continuous write
+ * stream cannot starve refresh and, critically, cannot make tail repair truncate
+ * a record that is still being appended.
+ */
+class CommitReplayGate {
+  private activeCommits = 0;
+  private replayActive = false;
+  private waitingReplays = 0;
+  private admitted = 0;
+  private closing = false;
+  private readonly commitWaiters: Array<() => void> = [];
+  private readonly replayWaiters: Array<() => void> = [];
+  private readonly drainWaiters: Array<() => void> = [];
+
+  async withCommit<T>(work: () => Promise<T>): Promise<T> {
+    this.admit();
+    try {
+      await this.acquireCommit();
+      try {
+        return await work();
+      } finally {
+        this.activeCommits -= 1;
+        this.wake();
+      }
+    } finally {
+      this.completeAdmission();
+    }
+  }
+
+  async withReplay<T>(work: () => Promise<T>): Promise<T> {
+    this.admit();
+    try {
+      this.waitingReplays += 1;
+      while (this.replayActive || this.activeCommits > 0) {
+        await new Promise<void>((resolve) => this.replayWaiters.push(resolve));
+      }
+      this.waitingReplays -= 1;
+      this.replayActive = true;
+      try {
+        return await work();
+      } finally {
+        this.replayActive = false;
+        this.wake();
+      }
+    } finally {
+      this.completeAdmission();
+    }
+  }
+
+  async closeAndDrain(): Promise<void> {
+    this.closing = true;
+    if (this.admitted === 0) return;
+    await new Promise<void>((resolve) => this.drainWaiters.push(resolve));
+  }
+
+  private admit(): void {
+    if (this.closing) {
+      throw new PersistenceError(
+        'unavailable',
+        'Persistence runtime is shutting down.',
+      );
+    }
+    this.admitted += 1;
+  }
+
+  private completeAdmission(): void {
+    this.admitted -= 1;
+    if (this.closing && this.admitted === 0) {
+      const waiters = this.drainWaiters.splice(0);
+      for (const resume of waiters) resume();
+    }
+  }
+
+  private async acquireCommit(): Promise<void> {
+    while (this.replayActive || this.waitingReplays > 0) {
+      await new Promise<void>((resolve) => this.commitWaiters.push(resolve));
+    }
+    this.activeCommits += 1;
+  }
+
+  private wake(): void {
+    if (this.replayActive) return;
+    if (this.activeCommits === 0 && this.replayWaiters.length > 0) {
+      this.replayWaiters.shift()!();
+      return;
+    }
+    if (this.waitingReplays > 0) return;
+    const commits = this.commitWaiters.splice(0);
+    for (const resume of commits) resume();
+  }
 }
 
 /**
@@ -81,9 +182,13 @@ export async function openPersistenceRuntime(
       }
     }
     const lifecycle = new WorkspaceLifecycleCoordinator();
-    // Serialize refreshes so an earlier in-flight replay cannot overwrite a
-    // newer commit's projection (cross-Session commits run concurrently).
-    let refreshTail: Promise<unknown> = Promise.resolve();
+    const ioGate = new CommitReplayGate();
+    const coordinatorView: PersistenceCoordinatorView = Object.freeze({
+      isScopeFrozen: coordinator.isScopeFrozen.bind(coordinator),
+      isJournalFrozen: coordinator.isJournalFrozen.bind(coordinator),
+      isCommitted: coordinator.isCommitted.bind(coordinator),
+    });
+    let disposing: Promise<void> | undefined;
 
     const applyProjectionState = (next: ProjectionState): void => {
       projections.sessions.clear();
@@ -132,15 +237,19 @@ export async function openPersistenceRuntime(
 
     return {
       layout,
-      coordinator,
+      coordinator: coordinatorView,
       lifecycle,
       projections,
       commitSessionEvents: (sessionId, drafts, hooks) =>
-        coordinator.commitSessionEvents(sessionId, drafts, hooks),
+        ioGate.withCommit(() =>
+          coordinator.commitSessionEvents(sessionId, drafts, hooks),
+        ),
       commitWorkspaceRecords: (drafts, hooks) =>
-        coordinator.commitWorkspaceRecords(drafts, hooks),
+        ioGate.withCommit(() =>
+          coordinator.commitWorkspaceRecords(drafts, hooks),
+        ),
       async refreshProjections() {
-        const run = refreshTail.then(async () => {
+        return ioGate.withReplay(async () => {
           const latest = await journal.readAll();
           const committed = new Set(
             latest.records
@@ -152,15 +261,13 @@ export async function openPersistenceRuntime(
           applyProjectionState(next);
           return projections;
         });
-        // Keep the queue moving even when a refresh fails.
-        refreshTail = run.then(
-          () => undefined,
-          () => undefined,
-        );
-        return run;
       },
-      async dispose() {
-        await lock.release();
+      dispose() {
+        disposing ??= (async () => {
+          await ioGate.closeAndDrain();
+          await lock.release();
+        })();
+        return disposing;
       },
     };
   } catch (error) {

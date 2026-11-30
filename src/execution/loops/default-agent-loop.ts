@@ -42,7 +42,6 @@ export class DefaultAgentLoop implements AgentLoop {
   private readonly toolRegistry: ToolRegistry;
   private readonly toolExecutor: ToolExecutor;
   private readonly persistence: PersistenceBridge | undefined;
-  private activeMeta: { sessionId?: string; executionId?: string } | undefined;
 
   constructor(
     modelClient: ModelClient,
@@ -64,7 +63,7 @@ export class DefaultAgentLoop implements AgentLoop {
     context: AgentLoopContext,
     control: LoopControl,
   ): AsyncGenerator<AgentLoopEvent> {
-    this.activeMeta = {
+    const persistenceMeta = {
       ...(context.metadata?.sessionId === undefined
         ? {}
         : { sessionId: context.metadata.sessionId }),
@@ -90,6 +89,7 @@ export class DefaultAgentLoop implements AgentLoop {
           modelCallIndex,
           counts,
           control,
+          persistenceMeta,
         );
         const calls = response.message.toolCalls ?? [];
         if (response.finishReason === 'stop' && calls.length === 0) {
@@ -160,7 +160,6 @@ export class DefaultAgentLoop implements AgentLoop {
         }
       }
     } finally {
-      this.activeMeta = undefined;
       control.dispose();
     }
   }
@@ -168,15 +167,16 @@ export class DefaultAgentLoop implements AgentLoop {
   private async persistGate(
     type: 'llm/request' | 'llm/response',
     payload: unknown,
+    meta: { sessionId?: string; executionId?: string },
   ): Promise<void> {
-    if (!this.persistence || !this.activeMeta?.sessionId) return;
-    await this.persistence.requireSessionEvents(this.activeMeta.sessionId, [
+    if (!this.persistence || !meta.sessionId) return;
+    await this.persistence.requireSessionEvents(meta.sessionId, [
       {
         type,
         payload,
-        ...(this.activeMeta.executionId === undefined
+        ...(meta.executionId === undefined
           ? {}
-          : { executionId: this.activeMeta.executionId }),
+          : { executionId: meta.executionId }),
       },
     ]);
   }
@@ -201,6 +201,7 @@ export class DefaultAgentLoop implements AgentLoop {
     modelCallIndex: number,
     counts: Counts,
     control: LoopControl,
+    persistenceMeta: { sessionId?: string; executionId?: string },
   ): AsyncGenerator<AgentLoopEvent, ModelResponse> {
     for (let retry = 0; ; retry++) {
       control.setPhase('model');
@@ -232,15 +233,19 @@ export class DefaultAgentLoop implements AgentLoop {
                 ) as typeof prepared.parameters,
               }),
         };
-        await this.persistGate('llm/request', {
-          modelCallIndex,
-          model: request.model,
-          messages: request.messages,
-          tools: request.tools,
-          ...(request.parameters === undefined
-            ? {}
-            : { parameters: request.parameters }),
-        });
+        await this.persistGate(
+          'llm/request',
+          {
+            modelCallIndex,
+            model: request.model,
+            messages: request.messages,
+            tools: request.tools,
+            ...(request.parameters === undefined
+              ? {}
+              : { parameters: request.parameters }),
+          },
+          persistenceMeta,
+        );
         const iterable = this.modelClient.stream(request, {
           signal: prepared.signal,
           ...(prepared.options.modelTimeoutMs === undefined
@@ -303,27 +308,31 @@ export class DefaultAgentLoop implements AgentLoop {
           }
         }
         if (!started || !response) return invalidResponse();
-        await this.persistGate('llm/response', {
-          modelCallIndex,
-          finishReason: response.finishReason,
-          message: {
-            role: 'assistant',
-            content:
-              typeof response.message.content === 'string'
-                ? response.message.content
-                : null,
-            ...(response.message.toolCalls === undefined
-              ? {}
-              : {
-                  toolCalls: response.message.toolCalls.map((call) => ({
-                    id: call.id,
-                    name: call.name,
-                    argumentsJson: call.argumentsJson,
-                  })),
-                }),
+        await this.persistGate(
+          'llm/response',
+          {
+            modelCallIndex,
+            finishReason: response.finishReason,
+            message: {
+              role: 'assistant',
+              content:
+                typeof response.message.content === 'string'
+                  ? response.message.content
+                  : null,
+              ...(response.message.toolCalls === undefined
+                ? {}
+                : {
+                    toolCalls: response.message.toolCalls.map((call) => ({
+                      id: call.id,
+                      name: call.name,
+                      argumentsJson: call.argumentsJson,
+                    })),
+                  }),
+            },
+            ...(response.usage === undefined ? {} : { usage: response.usage }),
           },
-          ...(response.usage === undefined ? {} : { usage: response.usage }),
-        });
+          persistenceMeta,
+        );
         return response;
       } catch (error) {
         control.check();

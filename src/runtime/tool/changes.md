@@ -84,3 +84,12 @@
 - 修改原因：支撑 Application 拒绝覆盖仍在运行的 Terminal intent。
 - 影响范围：`builtins/terminal.ts`。
 - 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — tool/call 后的普通失败统一提交 tool/result
+
+- 主题 ID：`runtime.tool.persistence.phase-2.4`
+- 变更前：缺少审批通道、审批拒绝/超时、Workspace 缺失或不安全等 Handler 前置失败会直接返回，已提交 `tool/call` 却没有对应 `tool/result`；审批取消也未提交 resolved。
+- 变更后：`tool/call` durable commit 后建立统一结果提交路径，所有普通失败先提交 `tool/result` 再返回；审批取消先提交 `approval/resolved(cancelled)` 再传播取消。
+- 修改原因：Event Log 必须完整表达已开始工具调用的确定终态，且持久化失败继续 fail-closed。
+- 验证：`tests/approval-guarded-tool.test.ts` Handler 前 Workspace 失败事件序列回归用例。
+- 现行说明：[README.md](README.md)。

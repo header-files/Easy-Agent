@@ -63,19 +63,50 @@ export const TTY_PASTE_COALESCE_MS = 40;
 
 type LineSource = {
   next(): Promise<IteratorResult<string, undefined>>;
+  nextWithin(
+    timeoutMs: number,
+  ): Promise<IteratorResult<string, undefined> | undefined>;
   unread(line: string): void;
 };
 
 export function createLineSource(iterator: AsyncIterator<string>): LineSource {
   const pending: string[] = [];
+  let inFlight: Promise<IteratorResult<string, undefined>> | undefined;
+  const read = (): Promise<IteratorResult<string, undefined>> => {
+    inFlight ??= iterator
+      .next()
+      .then((result) =>
+        result.done
+          ? { done: true as const, value: undefined }
+          : { done: false as const, value: String(result.value) },
+      );
+    return inFlight;
+  };
+  const consume = async (
+    operation: Promise<IteratorResult<string, undefined>>,
+  ): Promise<IteratorResult<string, undefined>> => {
+    const result = await operation;
+    if (inFlight === operation) inFlight = undefined;
+    return result;
+  };
   return {
     async next() {
       if (pending.length > 0) {
         return { done: false as const, value: pending.shift()! };
       }
-      const result = await iterator.next();
-      if (result.done) return { done: true as const, value: undefined };
-      return { done: false as const, value: String(result.value) };
+      return consume(read());
+    },
+    async nextWithin(timeoutMs) {
+      if (pending.length > 0) {
+        return { done: false as const, value: pending.shift()! };
+      }
+      const operation = read();
+      const raced = await Promise.race([
+        operation.then((result) => ({ kind: 'line' as const, result })),
+        delay(timeoutMs).then(() => ({ kind: 'idle' as const })),
+      ]);
+      if (raced.kind === 'idle') return undefined;
+      return consume(operation);
     },
     unread(line: string) {
       pending.unshift(line);
@@ -152,13 +183,9 @@ async function appendPasteBurst(
 ): Promise<string> {
   let result = content;
   for (;;) {
-    const raced = await Promise.race([
-      source.next().then((next) => ({ kind: 'line' as const, next })),
-      delay(TTY_PASTE_COALESCE_MS).then(() => ({ kind: 'idle' as const })),
-    ]);
-    if (raced.kind === 'idle') break;
-    if (raced.next.done) break;
-    const line = raced.next.value;
+    const next = await source.nextWithin(TTY_PASTE_COALESCE_MS);
+    if (next === undefined || next.done) break;
+    const line = next.value;
     // Leave the next slash-command for the main loop.
     if (line.trim().startsWith('/')) {
       source.unread(line);

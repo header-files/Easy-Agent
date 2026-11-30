@@ -6,7 +6,7 @@ Phase 1.3 的唯一设计依据是 [Agent Loop 技术方案](../../../docs/phase
 
 对外实现 [Harness AgentLoop](../../harness/contracts/agent-loop/README.md)，依赖 Phase 1.1 的 ModelClient 和 Phase 1.2 的 ToolRegistry / ToolExecutor 契约。第三方 Loop 只需满足公共协议，无须继承或复用本实现。当前没有 BasicLoop 别名、generate/stream 模式开关或独立 loop_result 事件。
 
-本模块不创建 Provider、Tool Runtime、Session、Execution/Turn/Step/Attempt，不实现 Execution Engine、持久化、SSE/Event Bus、Steer、审批、Recovery、工具并行或全局限流。不自动进入 Phase 1.4。
+本模块不创建 Provider、Tool Runtime、Session、Execution/Turn/Step/Attempt，不实现 Execution Engine、持久化存储协议、SSE/Event Bus、Steer、审批、Recovery、工具并行或全局限流。Phase 2.4 装配可选 `PersistenceBridge`，仅在模型调用前后提交 `llm/request` / `llm/response` 门槛；Journal、Event Schema、Recovery 与 Projection 仍归 Runtime Persistence。
 
 ## 入口与依赖注入
 
@@ -112,7 +112,7 @@ details 是默认实现的可选统计：modelCalls 计物理 stream 尝试（�
 
 活动模型迭代器会收到 return 请求。异常、取消或消费者提前停止时，不无限等待底层 return/finally：无论 next 是否仍 pending，不合作的 finalizer 都不能阻止 Loop 结束或遮盖原错误，其迟到拒绝会被接管。正常成功仍必须等待模型迭代 EOF；提前停止只是请求能力清理，不保证任意自定义 iterator 的 finally 已完成。实际 Runtime 的 signal/资源语义保持原状。Handler 仍为协作式取消，不能承诺回滚副作用。
 
-同一个 DefaultAgentLoop 可并发消费多个 run，消息、计数、工具结果、事件、可见定义和控制各自独立。没有全局锁；同一次 run 的多个工具始终串行。
+同一个 DefaultAgentLoop 可并发消费多个 run，消息、计数、工具结果、事件、可见定义、控制及持久化 Session/Execution 元数据均为单次运行局部状态。没有全局锁；同一次 run 的多个工具始终串行。
 
 ## 文件、验证与协作
 

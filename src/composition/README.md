@@ -10,20 +10,20 @@
 
 `resolveConfig({ fileConfig?, env?, overrides? })` 是纯函数；`loadConfig({ filePath?, env?, overrides? })` 异步读取显式指定的 JSON 文件，默认在此边界读取 `process.env`。不自动查找配置、不加载 `.env`。优先级：**overrides（CLI） > env > 文件 > 默认值**。参数按键合并，其嵌套值整体替换，返回独立 JSON 数据。
 
-| 配置                          | 环境变量                       | 默认值 / 规则                                                                       |
-| ----------------------------- | ------------------------------ | ----------------------------------------------------------------------------------- |
-| `providers.<id>.type`         | —                              | 必填协议实现：`openai-compatible` 或 `openai-responses`（不是厂商名）               |
-| `providers.<id>.baseURL`      | 可用 `${ENV}` 整串引用         | **必填**；由用户显式填写，代码不预设厂商地址                                        |
-| `providers.<id>.apiKey`       | 可用 `${ENV}` 整串引用         | Compatible 可选；Responses 必填                                                     |
-| `models`                      | —                              | 必填显式列表，格式 `providerId/modelId`                                             |
-| `defaultModel`                | `EASY_AGENT_DEFAULT_MODEL`     | 必须已在 `models` 中注册                                                            |
-| `agent.maxModelRetries`       | `EASY_AGENT_MAX_MODEL_RETRIES` | `2`                                                                                 |
-| `cli.stream`                  | `EASY_AGENT_STREAM`            | `true`                                                                              |
-| `logging.level`               | `LOG_LEVEL`                    | `info`                                                                              |
-| `workspace.path`              | —                              | 可选默认 Workspace 根目录；存在则 register，否则 create；支持前导 `~/`              |
-| `workspace.approvalTimeoutMs` | —                              | 可选审批等待上限（与 toolTimeout 独立）                                             |
-| `terminal.shell`              | —                              | 可选覆盖默认 Shell（POSIX `/bin/sh`，Windows `ComSpec`→`cmd.exe`）                  |
-| `persistence.dataDir`         | —                              | 可选本地数据目录；配置后启用 Journal/Event Log/Registry 与冷启动恢复；支持前导 `~/` |
+| 配置                          | 环境变量                       | 默认值 / 规则                                                                                                                                             |
+| ----------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `providers.<id>.type`         | —                              | 必填协议实现：`openai-compatible` 或 `openai-responses`（不是厂商名）                                                                                     |
+| `providers.<id>.baseURL`      | 可用 `${ENV}` 整串引用         | **必填**；由用户显式填写，代码不预设厂商地址                                                                                                              |
+| `providers.<id>.apiKey`       | 可用 `${ENV}` 整串引用         | Compatible 可选；Responses 必填                                                                                                                           |
+| `models`                      | —                              | 必填显式列表，格式 `providerId/modelId`                                                                                                                   |
+| `defaultModel`                | `EASY_AGENT_DEFAULT_MODEL`     | 必须已在 `models` 中注册                                                                                                                                  |
+| `agent.maxModelRetries`       | `EASY_AGENT_MAX_MODEL_RETRIES` | `2`                                                                                                                                                       |
+| `cli.stream`                  | `EASY_AGENT_STREAM`            | `true`                                                                                                                                                    |
+| `logging.level`               | `LOG_LEVEL`                    | `info`                                                                                                                                                    |
+| `workspace.path`              | —                              | 可选默认 Workspace 根目录；存在则 register，否则 create；若持久化登记已存在但目录丢失则保留登记且不重建；支持前导 `~/`；相对路径/链接按物理路径判重与恢复 |
+| `workspace.approvalTimeoutMs` | —                              | 可选审批等待上限（与 toolTimeout 独立）                                                                                                                   |
+| `terminal.shell`              | —                              | 可选覆盖默认 Shell（POSIX `/bin/sh`，Windows `ComSpec`→`cmd.exe`）                                                                                        |
+| `persistence.dataDir`         | —                              | 可选本地数据目录；配置后启用 Journal/Event Log/Registry 与冷启动恢复；支持前导 `~/`                                                                       |
 
 Provider ID 只表示配置实例身份，**不能**决定协议实现；实现由 `type` 选择。模型标识按第一个 `/` 拆分，上游 Model ID 可继续含 `/`。未知 `type`、未知 Provider、重复模型、未注册默认模型、非法 URL/密钥在启动时拒绝。不保留 Phase 1 单 `model` 配置兼容层。
 
@@ -77,9 +77,9 @@ bootstrap(config, {
 
 ## 生命周期与所有权
 
-应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的句柄用于关闭，不复制 Session 历史、队列或调度状态。
+应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的 Execution 句柄和异步变更操作用于关闭，不复制 Session 历史、队列或调度状态。
 
-`dispose()` 同步关闭应用操作入口、返回同一个 Promise，然后取消全部已登记运行/排队任务、等待各自 `result`，再逆序释放自有 Provider。清理采用既有协作语义，不设置隐藏超时。重复或取消回调重入 dispose 不会重复释放。退出后 Service 返回 `application_disposed`。
+`dispose()` 同步关闭应用操作入口、返回同一个 Promise，然后取消全部已登记运行/排队任务、等待各自 `result`，并等待关闭前已受理的 Session/模型/Workspace 异步变更结算，再逆序释放 Persistence 与自有 Provider。清理采用既有协作语义，不设置隐藏超时。重复或取消回调重入 dispose 不会重复释放。退出后 Service 返回 `application_disposed`。
 
 共享注入项及 Logger 输出目标由调用方所有。需要由本次装配拥有的 Provider 时，工厂可返回 `{client, dispose?}`；即使返回的 client 非法，已移交的 dispose 也会在启动失败回滚时执行一次。
 

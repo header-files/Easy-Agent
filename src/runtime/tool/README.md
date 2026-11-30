@@ -4,7 +4,7 @@
 
 Phase 1.2 实现 [Harness Tool Contracts](../../harness/contracts/tool/README.md)，为后续 Agent Loop 提供可复用的 `DefaultToolRegistry` 与 `DefaultToolExecutor`。Registry 保存声明和本地函数，Executor 负责解析、Schema 校验、执行控制和结果归一。桥接函数复用 Phase 1.1 Model 类型，不请求模型，也不改变模型契约。
 
-当前只执行调用方明确注册的本地 TypeScript Handler。没有 Agent Loop、模型—工具—模型循环、执行引擎、Session、MCP、Skill、Sandbox、Approval、工具发现、持久化、队列、全局并发限制、自动重试或副作用补偿。
+当前只执行调用方明确注册的本地 TypeScript Handler。Phase 2.2 的 `GuardedToolExecutor` 可装配 Approval 与 Workspace 协调；Phase 2.4 可装配 PersistenceBridge 提交 tool/approval/result 门槛。模块仍没有 Agent Loop、执行引擎、Session 调度、MCP、Skill、OS 级 Sandbox、工具发现、队列、全局并发限制、自动重试或副作用补偿。
 
 ## 公共入口与使用
 
@@ -132,6 +132,7 @@ Schema 行为依据：[Ajv options](https://ajv.js.org/options.html)、[Schema m
 ## Phase 2.2：Guarded 与内置 FileSystem
 
 - `GuardedToolExecutor`：校验 → 审批（不持锁、不计工具超时）→ Workspace 锁 → Handler；批准后使用审批快照中的 `arguments`，不以调用方可变对象为准。
+- `tool/call` 提交后的所有普通前置失败（无审批通道、拒绝/超时、缺少 Workspace、UNSAFE 等）都必须先提交对应 `tool/result` 才能返回给 Loop；取消等控制异常仍向上中止 Execution。
 - `builtins/safe-fs.ts`：读写打开尽量带 `O_NOFOLLOW`；无该标志时对 Workspace 根到目标做逐组件 `lstat`，无法证明无链接则拒绝。新建用 `O_EXCL`；覆盖/编辑先写同目录临时文件再 `rename`，rename 前失败保留原文件。
 - `list_directory`：Node 无法按目录 fd `scandir`，故 `openDirRead` 持句柄，`readdir(path)` 前后及每个子项 `lstat` 前后用 `dev`/`ino` 校验路径仍指向同一目录；替换为区外符号链接则失败关闭。无 `openat` 时子项检查—使用仍有残留 TOCTOU；Windows Junction 需原生再验。
 - `TerminalExecutor`（POSIX）：`detached` 自有进程组；Shell `exit` 后轮询组内是否仍有成员，空闲后才返回；超时/取消则杀组，仍存活则 UNSAFE。脱离进程组的 daemon 仍无法保证。Windows 树检测为 best-effort。

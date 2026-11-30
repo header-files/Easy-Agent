@@ -63,5 +63,6 @@ export { WorkspaceLifecycleCoordinator } from './lifecycle-coordinator.ts';
 export {
   openPersistenceRuntime,
   type PersistenceRuntime,
+  type PersistenceCoordinatorView,
 } from './persistence-runtime.ts';
 export { PersistenceBridge, isPersistenceFailure } from './bridge.ts';

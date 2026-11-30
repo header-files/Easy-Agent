@@ -19,7 +19,7 @@
 
 ## 当前实现状态
 
-Phase 1.6 已实现统一的 `AgentApplicationService`、默认轻量实现及本地 CLI；Phase 2.1 增加已注册模型目录与 Session 模型切换；Phase 2.2 增加 Workspace CRUD/状态/recover、审批 list/decide/订阅，以及创建 Session 时绑定 Workspace；Phase 2.4 可选 PersistenceBridge：Workspace 注册/删除/恢复走 Registry 事务，`recoverWorkspace` / `removeWorkspace` 为 async；`recoverWorkspace` 在本进程仍有 live Terminal 活动时拒绝，不得提前覆盖未结束 intent。CLI 通过 Composition 获取同一个 Service 门面；HTTP、SDK 和 Web UI 尚未实现。
+Phase 1.6 已实现统一的 `AgentApplicationService`、默认轻量实现及本地 CLI；Phase 2.1 增加已注册模型目录与 Session 模型切换；Phase 2.2 增加 Workspace CRUD/状态/recover、审批 list/decide/订阅，以及创建 Session 时绑定 Workspace；Phase 2.4 可选 PersistenceBridge：Workspace 注册/删除/恢复走 Registry 事务，`recoverWorkspace` / `removeWorkspace` 为 async；`recoverWorkspace` 在本进程仍有 live Terminal 活动时拒绝，不得提前覆盖未结束 intent。若 Registry 已 COMMITTED 但 Projection 刷新失败，Application 仍按持久化真相同步删除/恢复内存 Workspace，避免产生悬空 Session 引用。CLI 通过 Composition 获取同一个 Service 门面；HTTP、SDK 和 Web UI 尚未实现。
 
 公共入口为 [`index.ts`](index.ts)：
 

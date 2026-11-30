@@ -150,3 +150,21 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：复查启动后历史查询仍为 CREATED。
 - 验证：phase-2.4「Bootstrap 登记 Workspace 后仍保留冷启动 INTERRUPTED」。
 - 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — Workspace 配置按物理路径身份恢复
+
+- 主题 ID：`composition.persistence.phase-2.4`
+- 变更前：Bootstrap 直接用配置字符串与持久化的物理根路径比较；相对路径或符号链接首次登记后，第二次启动会被误判为另一个 Workspace。
+- 变更后：配置路径先转为绝对路径，并在存在时解析 realpath/统一路径身份，再与恢复结果比较和登记。
+- 修改原因：同一目录的配置表示变化不应制造重复 Workspace 或导致重启失败。
+- 验证：`tests/bootstrap.test.ts` 相对路径连续两次启动回归用例。
+- 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — 关闭排空异步变更并保留丢失的 Workspace 登记
+
+- 主题 ID：`composition.lifecycle.persistence.phase-2.4`
+- 变更前：生命周期只等待 SessionExecution；关闭时在途 Session/模型/Workspace 异步变更可能越过资源释放。已恢复 Workspace 的目录丢失且配置仍指向它时，Bootstrap 会尝试创建替代目录并因重叠而失败。
+- 变更后：Service 包装层登记关闭前已受理的全部异步变更，`dispose` 等待其结算后才释放资源；缺失路径按逻辑路径及现存父目录物理身份匹配已恢复登记，保留原 ID/历史且不创建目录。
+- 修改原因：维护 Persistence 单写锁生命周期，并落实 Phase 2.4 对丢失 Workspace“保留登记、禁止操作、不自动重建”的约束。
+- 验证：`tests/bootstrap.test.ts` 异步关闭与目录丢失冷启动回归用例。
+- 现行说明：[README.md](README.md)。

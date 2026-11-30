@@ -431,3 +431,23 @@
 - 验证：全仓回归（darwin）。
 - 模块记录：[Persistence](../src/runtime/persistence/changes.md)、[Composition](../src/composition/changes.md)。
 - 现行规范：[phase-2.4.md](phase-2.4.md)。
+
+### 2026-11-30 — Phase 2.1～2.4 实现复查修复
+
+- 主题 ID：`delivery.phase-2.4.review`
+- 变更前：并发 Loop 可能串写持久化归属；Projection refresh 可与在途 Journal 提交竞争；Workspace durable commit 后内存状态可能滞后；未完成 Responses 可能触发工具；部分工具前置失败缺少 result；相对 Workspace 路径无法稳定重启；CLI 粘贴超时会吞下一行。
+- 变更后：执行元数据局部化；Commit/Replay 读写协调；durable commit 后同步 Workspace 内存；仅完整 Responses 分派工具；`tool/call` 后普通失败统一落 `tool/result`；Workspace 使用物理路径身份；CLI 保留唯一在途读取。
+- 修改原因：对 Phase 2.1～2.4 已实现代码进行并发、故障边界和重启一致性审查，修复可确定复现的问题，不扩展阶段范围。
+- 验证：新增七组回归并执行类型检查、Lint、格式、构建与全仓测试，最终结果见本次任务交付。
+- 模块记录：[Execution Loop](../src/execution/loops/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Application](../src/application/changes.md)、[Composition](../src/composition/changes.md)、[Model](../src/runtime/model/changes.md)、[Tool](../src/runtime/tool/changes.md)、[CLI](../src/application/cli/changes.md)。
+- 现行规范：[phase-2.4.md](phase-2.4.md)；Phase 2.3 与后续能力仍保持暂缓/未实现状态。
+
+### 2026-11-30 — Phase 2.4 补充复查：关闭排空与缺失 Workspace 冷启动
+
+- 主题 ID：`delivery.phase-2.4.review-followup`
+- 变更前：Application 关闭只等待 Execution，普通异步变更和 Persistence I/O 可越过写锁释放；公开 Coordinator 可绕过 Commit/Replay Gate；配置中的已登记 Workspace 目录丢失会阻断启动。
+- 变更后：关闭前受理的应用操作与 Runtime I/O 全部排空后再释放资源/锁；Coordinator 对外只读；缺失 Workspace 保留持久化登记和历史，不创建替代目录。
+- 修改原因：补齐单写 Runtime 的关闭边界，并落实 Phase 2.4 对丢失 Workspace 的既定恢复语义。
+- 验证：新增 Application 生命周期、Runtime dispose/锁与缺失 Workspace 重启回归；最终全仓结果见本次任务交付。
+- 模块记录：[Composition](../src/composition/changes.md)、[Persistence](../src/runtime/persistence/changes.md)。
+- 现行规范：[phase-2.4.md](phase-2.4.md)；未扩展 Phase 2.3 或后续阶段范围。

@@ -32,3 +32,12 @@
 - 修改原因：Phase 2.4 严格持久化。
 - 影响范围：DefaultAgentLoop（`DefaultAgentLoopDeps`）；策略与重试语义不变。
 - 现行说明：[README.md](README.md)。
+
+### 2026-11-30 — 并发 Loop 的持久化元数据改为执行局部状态
+
+- 主题 ID：`execution.loop.persistence.phase-2.4`
+- 变更前：`DefaultAgentLoop` 把当前 Session/Execution 元数据保存在实例字段；同一 Loop 实例并发执行时，后启动的执行会覆盖先启动执行的 `llm/request` / `llm/response` 归属。
+- 变更后：每次 `execute` 创建独立持久化元数据，并显式传给模型轮次与提交门槛。
+- 修改原因：Session 可并发共享默认 Loop，持久化事件必须始终归属实际执行。
+- 验证：`tests/agent-loop-control.test.ts` 并发执行回归用例。
+- 现行说明：[README.md](README.md)。
