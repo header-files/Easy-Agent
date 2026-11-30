@@ -56,6 +56,126 @@ export function resolveSessionIdQuery(
   return { ok: false, reason: 'ambiguous' };
 }
 
+const MULTILINE_DELIMS = new Set(['"""', "'''"]);
+
+/** Idle window used to coalesce a TTY paste burst into one user turn. */
+export const TTY_PASTE_COALESCE_MS = 40;
+
+type LineSource = {
+  next(): Promise<IteratorResult<string, undefined>>;
+  unread(line: string): void;
+};
+
+export function createLineSource(iterator: AsyncIterator<string>): LineSource {
+  const pending: string[] = [];
+  return {
+    async next() {
+      if (pending.length > 0) {
+        return { done: false as const, value: pending.shift()! };
+      }
+      const result = await iterator.next();
+      if (result.done) return { done: true as const, value: undefined };
+      return { done: false as const, value: String(result.value) };
+    },
+    unread(line: string) {
+      pending.unshift(line);
+    },
+  };
+}
+
+/**
+ * Build one user turn from the first readline row.
+ * - `"""` / `'''` heredoc until the same delimiter on its own line
+ * - trailing `\` continues onto the next line(s)
+ * - interactive TTY: coalesce a paste burst (non-command) into one message
+ * Slash commands stay single-line. Non-TTY pipes stay line-oriented unless heredoc/`\`.
+ */
+export async function assembleUserInput(
+  firstLine: string,
+  source: LineSource,
+  options: { coalescePaste: boolean },
+): Promise<string> {
+  const trimmed = firstLine.trim();
+  if (MULTILINE_DELIMS.has(trimmed)) {
+    const delim = trimmed;
+    const parts: string[] = [];
+    for (;;) {
+      const next = await source.next();
+      if (next.done) break;
+      if (next.value.trim() === delim) break;
+      parts.push(next.value);
+    }
+    return parts.join('\n');
+  }
+
+  if (trimmed.startsWith('/')) {
+    return firstLine;
+  }
+
+  let content = firstLine;
+  content = await appendBackslashContinuations(content, source);
+
+  if (options.coalescePaste) {
+    content = await appendPasteBurst(content, source);
+  }
+
+  return content;
+}
+
+async function appendBackslashContinuations(
+  content: string,
+  source: LineSource,
+): Promise<string> {
+  let result = content;
+  while (endsWithSingleBackslash(result)) {
+    result = result.slice(0, -1);
+    const next = await source.next();
+    if (next.done) break;
+    result = `${result}\n${next.value}`;
+  }
+  return result;
+}
+
+function endsWithSingleBackslash(value: string): boolean {
+  if (!value.endsWith('\\')) return false;
+  let count = 0;
+  for (let index = value.length - 1; index >= 0; index--) {
+    if (value[index] !== '\\') break;
+    count++;
+  }
+  return count % 2 === 1;
+}
+
+async function appendPasteBurst(
+  content: string,
+  source: LineSource,
+): Promise<string> {
+  let result = content;
+  for (;;) {
+    const raced = await Promise.race([
+      source.next().then((next) => ({ kind: 'line' as const, next })),
+      delay(TTY_PASTE_COALESCE_MS).then(() => ({ kind: 'idle' as const })),
+    ]);
+    if (raced.kind === 'idle') break;
+    if (raced.next.done) break;
+    const line = raced.next.value;
+    // Leave the next slash-command for the main loop.
+    if (line.trim().startsWith('/')) {
+      source.unread(line);
+      break;
+    }
+    result = `${result}\n${line}`;
+    result = await appendBackslashContinuations(result, source);
+  }
+  return result;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 function reportFailure(error: unknown, destination: Writable): void {
   if (error instanceof CliArgumentError)
     destination.write(`${error.message}\n`);
@@ -302,13 +422,13 @@ export async function runCli(
       );
       lines = createInterface({ input, output, terminal });
       lines.on('SIGINT', interrupt);
-      const iterator = lines[Symbol.asyncIterator]();
+      const source = createLineSource(lines[Symbol.asyncIterator]());
       while (!exiting) {
         if (terminal) output.write('> ');
-        const next = await iterator.next();
+        const next = await source.next();
         if (next.done || exiting) break;
-        const line = next.value;
-        const command = line.trim();
+        const rawLine = next.value;
+        const command = rawLine.trim();
         if (!command) continue;
         if (command === '/exit') break;
         if (command === '/new' || command.startsWith('/new ')) {
@@ -483,10 +603,14 @@ export async function runCli(
           );
           continue;
         }
+        const line = await assembleUserInput(rawLine, source, {
+          coalescePaste: terminal,
+        });
+        if (!line.trim()) continue;
         try {
           const ask = async (question: string) => {
             output.write(question);
-            const answer = await iterator.next();
+            const answer = await source.next();
             return answer.done ? '' : String(answer.value);
           };
           // Open the approval channel before submit to avoid fail-closed races.

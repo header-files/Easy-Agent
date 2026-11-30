@@ -299,6 +299,69 @@ test('CLI /model列出注册模型并只切换当前Session，无效选择保持
   assert.match(streams.text.error, /模型未注册或标识无效/);
 });
 
+test('assembleUserInput：heredoc、续行与 TTY 粘贴合并', async () => {
+  const { assembleUserInput, createLineSource } =
+    await import('../src/application/cli/run-cli.ts');
+
+  const heredoc = createLineSource(
+    (async function* () {
+      yield 'line-a';
+      yield 'line-b';
+      yield '"""';
+    })(),
+  );
+  assert.equal(
+    await assembleUserInput('"""', heredoc, { coalescePaste: false }),
+    'line-a\nline-b',
+  );
+
+  const continued = createLineSource(
+    (async function* () {
+      yield 'world';
+    })(),
+  );
+  assert.equal(
+    await assembleUserInput('hello \\', continued, { coalescePaste: false }),
+    'hello \nworld',
+  );
+
+  const paste = createLineSource(
+    (async function* () {
+      yield 'second';
+      yield 'third';
+      yield '/exit';
+    })(),
+  );
+  assert.equal(
+    await assembleUserInput('first', paste, { coalescePaste: true }),
+    'first\nsecond\nthird',
+  );
+  const leftover = await paste.next();
+  assert.equal(leftover.done, false);
+  assert.equal(leftover.value, '/exit');
+});
+
+test('CLI TTY 粘贴多行只 submit 一次', async () => {
+  const input = Readable.from(['hello\nworld\n/exit\n']);
+  Object.defineProperty(input, 'isTTY', { value: true });
+  const streams = io(input);
+  Object.defineProperty(streams.output, 'isTTY', { value: true });
+  const instance = application();
+  const result = await runCli(['chat'], {
+    ...streams,
+    async loadConfig() {
+      return config();
+    },
+    async bootstrap() {
+      return instance.app;
+    },
+  });
+  assert.equal(result, 0);
+  assert.deepEqual(instance.submitted, [
+    { sessionId: 'session-1', input: 'hello\nworld' },
+  ]);
+});
+
 test('CLI /sessions 与 /session 可切回已有 Session', async () => {
   const streams = io(
     Readable.from([

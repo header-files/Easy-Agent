@@ -102,3 +102,12 @@
 - 修改原因：完整 UUID 不便手输。
 - 验证：`tests/cli.test.ts` 前缀唯一/歧义用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-11-27 — 交互多行输入合并为一轮 submit
+
+- 主题 ID：`application.local-cli`
+- 变更前：readline 按行拆分，粘贴含换行会连续多次 submit。
+- 变更后：TTY 短时粘贴合并；支持行尾 `\` 续行与 `"""`/`'''` 块；非 TTY 管道仍按行（除非显式续行/块）。
+- 修改原因：用户粘贴多行被当成多次输入。
+- 验证：`tests/cli.test.ts` assembleUserInput / TTY 粘贴用例。
+- 现行说明：[README.md](README.md)。

@@ -31,6 +31,7 @@ export const help = `用法：easy-agent chat [选项]
           /workspace status|list|register|create|use|recover；
           /tools [name,...|all] 选择下次 /new 的工具集合；
           /new [workspaceId] 新建 Session，/exit 退出，Ctrl+C 取消当前任务。
+多行输入：交互粘贴会合并为一轮；也可用行尾 \\ 续行，或三引号（""" / '''）块。
 写文件与 Terminal 默认需要审批；Terminal 不是强文件系统沙箱。
 配置 persistence.dataDir 时启动可恢复已有 Session 并继续会话。
 `;
