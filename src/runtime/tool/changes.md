@@ -2,6 +2,23 @@
 
 > 当前实现以 [README.md](README.md) 与已验证代码为准。真实日期追加，同一主题保留时间线。
 
+## 2026-12-01 — ToolResultMessage 保留完整 data
+
+- 主题 ID：`runtime.tool.context.phase-2.5.8`
+- 变更前：Model Bridge 只复制 ToolResult content/isError，成功上下文无法保留富事实。
+- 变更后：桥接消息同时防御性复制可选 ToolResultData；Default Context Manager 在发模型前剥离并投影。
+- 修改原因：Session/Message Projection 需跨重启保留事实，模型请求仍不得直接收到完整原始 data。
+- 验证：`tests/context-manager.test.ts` 与 Loop 集成测试。
+
+## 2026-12-01 — 固定 Workspace 元数据与 Handler 持久化 fail-closed
+
+- 主题 ID：`runtime.tool.mcp-safety.phase-2.5.6`
+- 变更前：Runtime 元数据只表达 approval/access；Handler 内 PersistenceError 会被归一为普通工具失败。
+- 变更后：增加通用 `fixedWorkspaceId` 并在审批/锁/Handler 前拒绝 Workspace 不匹配；Handler 内必需持久化失败向外穿透，阻止下一 Agent Step。
+- 修改原因：MCP 固定 Workspace 绑定和写 intent/settled 必须复用统一 ToolExecutor，且不能把严格提交失败降级为可继续的 ToolResult。
+- 影响范围：Runtime Tool 元数据与 Guarded Executor；Harness 公共 ToolSpec/ToolHandler/ToolResult 未耦合 MCP。
+- 验证：`tests/mcp-call-safety.test.ts` 与 Tool 全量回归。
+
 ## 2026-11-22 — Phase 1.2 Tool Runtime 实现基线
 
 - 主题 ID：`runtime.tool-system`
@@ -93,3 +110,21 @@
 - 修改原因：Event Log 必须完整表达已开始工具调用的确定终态，且持久化失败继续 fail-closed。
 - 验证：`tests/approval-guarded-tool.test.ts` Handler 前 Workspace 失败事件序列回归用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-01 — Phase 2.5.4 Binding Snapshot 与原子动态发布
+
+- 主题 ID：`runtime.tool-binding.phase-2.5.4`
+- 变更前：Registry 只支持逐项注册/注销，Executor 每次调用查询实时 Registry，无法把一个 Execution 的声明、Handler 和远端资源代次固定为同一版本。
+- 变更后：DefaultToolRegistry 支持原子 `replaceOwned`、`acquireBindings` 和 lifecycle key 去重 Lease；Default/Guarded Executor 支持绑定只读 ToolCatalog，并识别资源不可用/契约变化的稳定 Handler 输出。
+- 修改原因：为 MCP Generation 提供通用机制，同时保证内置工具与未来其他动态能力可复用，不把 MCP 类型写入 Tool 契约。
+- 影响范围：Registry、两类 Executor、Harness Tool 契约、DefaultAgentLoop 与 MCP Adapter；不增加自动重试、参数迁移或富结果契约。
+- 验证：`tests/mcp-generation.test.ts` 及既有 Tool/Loop/Approval 回归。
+
+### 2026-12-01 — Phase 2.5.7 富结果与可靠组合提交
+
+- 主题 ID：`runtime.tool-result.phase-2.5.7`
+- 变更前：Executor 只接受字符串 Handler 输出，Session `tool/result` 与 Workspace settled 分别提交。
+- 变更后：Guarded Executor 验证并保留通用 ToolResultData/isError；Runtime Registry 可为动态工具附加内部结果提交钩子，并把结果事件与关联 Workspace 记录交给同一 Journal 事务。
+- 修改原因：外部写调用的确认结果和 activity settled 必须共享可靠可见边界，且多类型原始事实不能丢失。
+- 影响范围：DefaultToolRegistry、GuardedToolExecutor、结果校验与 MCP Adapter；Harness 契约不含 Persistence/MCP 类型。
+- 验证：`tests/artifact-store.test.ts` 与 Tool/MCP/Persistence 回归。

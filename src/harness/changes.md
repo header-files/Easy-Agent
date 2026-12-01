@@ -26,7 +26,29 @@
 
 ## 变更时间线
 
-当前尚无本模块的实质性设计或实现变更记录。Phase 0 创建说明文档只是建立现行基线，不虚构模块演进历史。
+### 2026-12-01 — Context、Model Capabilities 与 Token Budget 公共边界
+
+- 主题 ID：`harness.context.phase-2.5.8`
+- 变更前：富 ToolResult 已能保留完整事实，但没有模型可见派生视图契约。
+- 变更后：新增通用 Context Manager/Capabilities/Token Budget，并让 ToolResultMessage 可选保存完整 `data`；公共类型不含 MCP、Provider SDK 或物理路径。
+- 修改原因：模型请求需要按能力和预算投影，Session/持久化历史仍须保留完整事实。
+- 现行说明：[Context Contracts](contracts/context/README.md)、[Model Contracts](contracts/model/README.md)。
+
+### 2026-12-01 — Artifact 与富 ToolResult 公共边界
+
+- 主题 ID：`harness.tool-result.phase-2.5.7`
+- 变更前：ToolResult 只能保存字符串，Harness 没有不可变大内容引用。
+- 变更后：新增通用 `ArtifactReference` 与可选 `ToolResultData` 内容块；既有 `content` 继续作为安全文本投影，公共类型不含 MCP、SDK、Provider、路径或持久化实现。
+- 修改原因：Phase 2.5.7 需要可靠保存多类型结果，同时为 2.5.8 的能力投影保留清晰分层。
+- 影响范围：[Artifact 契约](contracts/artifact/README.md)、[Tool 契约](contracts/tool/README.md)及 Runtime 使用方。
+
+### 2026-12-01 — Tool Execution Binding 公共边界
+
+- 主题 ID：`harness.tool-binding.phase-2.5.4`
+- 变更前：工具公共接口只能按调用查询 Registry。
+- 变更后：加入可选的 ToolCatalog/ToolBindingLease 与 Executor bind，支持 Execution 启动时固定声明、Handler 和资源引用；稳定报告资源不可用/契约变化。
+- 修改原因：支撑 MCP Generation，同时保持公共契约与 MCP SDK/身份解耦。
+- 影响范围：Tool 子契约及其使用方；详见 [Tool 时间线](contracts/tool/changes.md)。
 
 ### 2026-11-21 — 引入 Phase 1.1 模型公共契约
 

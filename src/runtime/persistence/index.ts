@@ -9,6 +9,8 @@ export {
   PERSISTENCE_SCHEMA_VERSION,
   type CommittedMarker,
   type JournalRecord,
+  type McpRegistryEventType,
+  type McpRegistryRecord,
   type PersistOperation,
   type PersistTargetKind,
   type PreparedTransaction,
@@ -40,12 +42,14 @@ export {
   verifyCommittedOperations,
   parseSessionEvent,
   parseWorkspaceRecord,
+  parseMcpRecord,
 } from './operation-writer.ts';
 export {
   SessionWriteCoordinator,
   type CommitOutcome,
   type SessionEventDraft,
   type WorkspaceRecordDraft,
+  type McpRecordDraft,
 } from './session-write-coordinator.ts';
 export { rollForward, type RecoveryResult } from './recovery.ts';
 export {
@@ -57,6 +61,10 @@ export {
   type ExecutionProjection,
   type MessageProjectionItem,
   type WorkspaceProjection,
+  type McpServerProjection,
+  type ToolResultProjection,
+  type ToolCallProjection,
+  type ApprovalProjection,
   type ExecutionTerminalStatus,
 } from './projections.ts';
 export { WorkspaceLifecycleCoordinator } from './lifecycle-coordinator.ts';

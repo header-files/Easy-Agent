@@ -10,6 +10,10 @@ import type { AgentLoop } from '../harness/contracts/agent-loop/index.ts';
 import type { ExecutionEngine } from '../harness/contracts/execution/index.ts';
 import type { ModelClient } from '../harness/contracts/model/index.ts';
 import type { RegisteredTool } from '../harness/contracts/tool/index.ts';
+import {
+  DefaultContextManager,
+  TextOnlyModelCapabilitiesResolver,
+} from '../runtime/context/index.ts';
 import { createLogger, type Logger } from '../runtime/logging/index.ts';
 import {
   DefaultModelRegistry,
@@ -28,6 +32,14 @@ import {
   openPersistenceRuntime,
   PersistenceBridge,
 } from '../runtime/persistence/index.ts';
+import {
+  initializeMcpRegistry,
+  McpClientManager,
+  McpRegistry,
+  McpToolAdapter,
+  mcpConfigFromRegistry,
+  type McpConfig,
+} from '../runtime/mcp/index.ts';
 import {
   normalizeIdentity,
   WorkspaceAccessCoordinator,
@@ -299,6 +311,39 @@ export async function bootstrap(
         }
       }
     }
+
+    stage = 'mcp-registry';
+    let mcpManager: McpClientManager | undefined;
+    let mcpRegistry: McpRegistry | undefined;
+    let durableMcpConfig: McpConfig | undefined;
+    if (config.mcp !== undefined && persistence === undefined) {
+      // Formal MCP startup is strictly persistent; parsing remains available
+      // without dataDir, but Bootstrap will not create an unprotected runtime.
+      throw new Error('MCP requires persistence.dataDir.');
+    }
+    if (persistence) {
+      await initializeMcpRegistry(
+        persistence,
+        config.mcp ?? {
+          servers: {},
+          approval: { default: 'always', tools: {} },
+        },
+      );
+      stage = 'mcp-client-manager';
+      durableMcpConfig = mcpConfigFromRegistry(persistence);
+      const startedMcpManager = new McpClientManager(durableMcpConfig, {
+        generationResourceFactory: (_serverId, serverConfig) => {
+          const workspaceId = serverConfig.workspace?.id;
+          return workspaceId === undefined
+            ? undefined
+            : persistence!.lifecycle.acquireSharedLease(workspaceId);
+        },
+      });
+      mcpManager = startedMcpManager;
+      releases.push(() => startedMcpManager.close());
+      await startedMcpManager.start();
+      mcpRegistry = new McpRegistry(persistence, startedMcpManager);
+    }
     const terminal = new TerminalExecutor(
       config.terminal?.shell === undefined
         ? {}
@@ -317,6 +362,26 @@ export async function bootstrap(
           terminal,
           ...(persistence === undefined ? {} : { persistence }),
         });
+        if (mcpManager && durableMcpConfig && persistence) {
+          const mcpTools = new McpToolAdapter(mcpManager, {
+            defaultApproval: durableMcpConfig.approval.default,
+            approval: durableMcpConfig.approval.tools,
+            serverConfigs: durableMcpConfig.servers,
+            configurationProvider: (serverId) => {
+              const registration = mcpRegistry?.get(serverId);
+              return registration === undefined
+                ? undefined
+                : {
+                    config: registration.config,
+                    approval: registration.approval,
+                  };
+            },
+            persistence,
+            coordinator,
+            artifactStore: persistence.artifacts,
+          });
+          releases.push(mcpTools.attach(registry));
+        }
         for (const { spec, handler } of options.tools ?? []) {
           // Explicit bootstrap injections are developer-owned; default never/none
           // so offline tests and custom tools are not stuck without an approval UI.
@@ -336,12 +401,11 @@ export async function bootstrap(
           ...(persistence === undefined ? {} : { persistence }),
         });
         stage = 'loop';
-        loop = new DefaultAgentLoop(
-          router,
-          registry,
-          executor,
-          persistence === undefined ? {} : { persistence },
-        );
+        loop = new DefaultAgentLoop(router, registry, executor, {
+          contextManager: new DefaultContextManager(),
+          modelCapabilities: new TextOnlyModelCapabilitiesResolver(),
+          ...(persistence === undefined ? {} : { persistence }),
+        });
       }
       stage = 'engine';
       const engine = options.engine ?? new DefaultExecutionEngine({ logger });
@@ -382,11 +446,17 @@ export async function bootstrap(
       terminalShell: terminal.getShell(),
       ...(defaultWorkspaceId === undefined ? {} : { defaultWorkspaceId }),
       ...(persistence === undefined ? {} : { persistence }),
+      ...(mcpRegistry === undefined || mcpManager === undefined
+        ? {}
+        : { mcpRegistry, mcpManager }),
       defaultSessionOptions: {
         config: {
           model: { name: config.defaultModel },
           extensions: {
-            defaultAgentLoop: { maxModelRetries: config.agent.maxModelRetries },
+            defaultAgentLoop: {
+              maxModelRetries: config.agent.maxModelRetries,
+              maxToolResultTokens: config.agent.maxToolResultTokens,
+            },
           },
         },
         ...(defaultWorkspaceId === undefined

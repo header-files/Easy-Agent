@@ -29,6 +29,37 @@
 
 ## 历史时间线
 
+### 2026-12-01 — Phase 2.5.8 Context / Capabilities 派生投影
+
+- 主题 ID：`architecture.context-projection.phase-2.5.8`
+- 变更前：Phase 2.5.7 已可靠保存完整 ToolResult/Artifact，但模型请求仍使用单一字符串，权威消息恢复不带完整 data。
+- 变更后：增加 MCP 无关的 Context Manager、Model Capabilities 与 Token Budget 契约；Loop 在每次请求前生成派生视图，文本/JSON 正常使用且去重，当前内置 Provider 对图片/音频明确降级，权威 Session/Message Projection 保留完整事实。
+- 修改原因：落实设计决策 10，并保证大结果裁剪不改 Event/Artifact、文本模型不收到伪 Base64、成功 Execution 重启续聊不丢 ToolResult 事实。
+- 影响范围：Harness Context/Model、Runtime Context/Model/Persistence、Execution Loop、Agent、Composition JSON 配置；不实现完整多模态 Provider、复杂压缩或 2.5.9 CLI 管理。
+- 验证或依据：`tests/context-manager.test.ts` 及 Loop/Persistence/Provider 回归；[Phase 2.5 §9.3、§12.8](phase-2.5.md)。
+- 现行规范：[Context Contracts](../src/harness/contracts/context/README.md)、[Runtime Context](../src/runtime/context/README.md)。
+
+### 2026-12-01 — Phase 2.5.7 完整 ToolResult 与 Artifact 可靠边界
+
+- 主题 ID：`architecture.tool-result-artifact.phase-2.5.7`
+- 变更前：通用 ToolResult 只有字符串；MCP 富内容无法保存，Session 结果与 Workspace settled 分别提交。
+- 变更后：增加不含 MCP/Provider 实现细节的 ArtifactReference 与 ToolResultData；Runtime Artifact Store 原子发布内容寻址 Blob，Persistence 重启校验引用并只读识别孤儿；确认的写结果与 settled 固定在同一 Journal PREPARED 中。
+- 修改原因：落实已确认设计决策 10，并满足重启恢复原始多类型结果、Hash 一致、失败不产生成功、Roll Forward 引用不被误删的验收点。
+- 影响范围：Harness Artifact/Tool、Runtime Artifact/MCP/Tool/Persistence、Execution Loop 快照、Composition 与文档测试。2.5.8 Context Manager/Model Capabilities 未提前实现。
+- 验证或依据：`tests/artifact-store.test.ts`；[Phase 2.5 §9.2、§12.7](phase-2.5.md)。
+- 模块记录：[Artifact](../src/runtime/artifact/changes.md)、[MCP](../src/runtime/mcp/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Tool](../src/runtime/tool/changes.md)。
+- 现行规范：[架构设计](architecture.md)、[Phase 2.5](phase-2.5.md)。
+
+### 2026-12-01 — Phase 2.5.6 MCP 可靠调用与正式安全发布
+
+- 主题 ID：`architecture.mcp-reliable-call.phase-2.5.6`
+- 变更前：MCP 已有 SDK、Manager、Binding/Generation 与持久化 Registry，但 Workspace 写活动没有可恢复事务边界，Composition 不发布正式 Tool。
+- 变更后：MCP Tool 复用通用审批、Workspace 锁和 ToolExecutor 控制；写调用在请求前提交 activity intent，确认结果 settled，不确定结果 UNSAFE 且绝不自动重发。冷启动 open intent 保持 UNSAFE，live activity 阻止人工恢复；有效 dataDir 下的默认 Composition 正式发布 MCP Tool。
+- 修改原因：落实 Phase 2.5 已确认的外部副作用可靠执行与安全开放条件。
+- 影响范围：Runtime MCP/Tool/Workspace/Persistence、Application recover、Composition 和跨模块测试；通用 Tool/Artifact/Context/Capabilities 契约仍不耦合 MCP，Artifact 留待 2.5.7。
+- 验证或依据：`tests/mcp-call-safety.test.ts` 覆盖提交门、零重试、崩溃恢复和真实 stdio 端到端；SDK 兼容测试覆盖 `input_required` 禁止自动履行。
+- 现行规范：[Phase 2.5](phase-2.5.md)、[MCP 模块](../src/runtime/mcp/README.md)。
+
 ### 2026-11-20 — 调整首期实施范围：将工程骨架与 Agent 业务实现拆分
 
 - 主题 ID：`delivery.phase-scope`
@@ -451,3 +482,54 @@
 - 验证：新增 Application 生命周期、Runtime dispose/锁与缺失 Workspace 重启回归；最终全仓结果见本次任务交付。
 - 模块记录：[Composition](../src/composition/changes.md)、[Persistence](../src/runtime/persistence/changes.md)。
 - 现行规范：[phase-2.4.md](phase-2.4.md)；未扩展 Phase 2.3 或后续阶段范围。
+
+### 2026-11-30 — Phase 2.5.1 MCP SDK、Transport 与协议兼容基础
+
+- 主题 ID：`delivery.phase-2.5.1`
+- 变更前：Runtime/Composition 没有 MCP SDK、Transport 或配置模型。
+- 变更后：精确集成官方 MCP Client SDK v2.4.0；新增 stdio / Streamable HTTP、Legacy / Auto / Modern、安全凭据引用、最小 Client Capabilities、禁用 `input_required` 自动完成、连接清理和错误归一。Composition 只解析 JSON 初始配置，尚不在 Bootstrap 连接或发布工具。
+- 修改原因：按已确认 Phase 2.5 十三项决策先建立 SDK 隔离边界，避免在 Client Manager、Registry 和持久化安全机制完成前开放 MCP Tool 执行。
+- 影响范围：Runtime MCP、Composition 配置、公共导出、依赖和协议 Fixture；Phase 2.3 继续暂缓，未实现自动重连、ToolRegistry 集成、热插拔、MCP Registry、Artifact、Context 或 CLI 管理。
+- 模块记录：[MCP](../src/runtime/mcp/changes.md)、[Runtime](../src/runtime/changes.md)、[Composition](../src/composition/changes.md)。
+- 现行规范：[phase-2.5.md](phase-2.5.md)。
+
+### 2026-11-30 — Phase 2.5.2 增加 MCP Client Manager 与原子工具目录
+
+- 主题 ID：`runtime.mcp.client-manager.phase-2.5.2`
+- 变更前：MCP 只具备 SDK、Transport、协议策略和单连接生命周期，尚无 Server 级运行状态或工具目录。
+- 变更后：Runtime 提供共享 Client Manager，多 Server 独立连接/故障状态、受限并发、有限退避重连、完整分页发现和不可变原子目录；断连立即撤下可用工具，重连只重新发现，不重放调用。
+- 修改原因：完成 Phase 2.5.2，并为后续 Tool Adapter 与 Execution Binding 提供稳定但不耦合 MCP SDK 的输入。
+- 影响范围：Runtime MCP、根既有 MCP 导出、架构说明和测试；公共 ToolSpec/ToolHandler 契约未变，Composition/Application/CLI 未开放 MCP 执行。
+- 验证或依据：[Phase 2.5 §6、§12.2](phase-2.5.md)、[MCP 变更记录](../src/runtime/mcp/changes.md)。
+- 现行规范：[架构设计](architecture.md)、[MCP Runtime](../src/runtime/mcp/README.md)。
+
+### 2026-11-30 — Phase 2.5.3 MCP Tool Adapter 接入通用执行链
+
+- 主题 ID：`runtime.mcp.tool-adapter.phase-2.5.3`
+- 变更前：MCP 目录不能形成 Provider 可调用的通用 ToolSpec，也没有 `tools/call` 执行路径。
+- 变更后：增加稳定 `mcp__serverId__toolName` 映射、特殊名摘要/冲突检测、原始名身份、Schema/审批预检和 SDK 无关 Tool Call/Result 边界；一次性发布后的 MCP Tool 复用现有 ToolRegistry、GuardedToolExecutor、Approval、Session Selection 和 DefaultAgentLoop。
+- 修改原因：完成 Phase 2.5.3，同时避免 MCP 类型侵入 Harness 或增加专用 Agent Loop 分支。
+- 影响范围：Runtime MCP、根公共 MCP 导出、架构说明和测试；通用 ToolSpec/ToolHandler/ToolResult 公共契约不变，Composition/Application/CLI 正式入口继续关闭，2.5.4 Generation/Lease 未提前实现。
+- 验证或依据：[Phase 2.5 §7、§8、§12.3](phase-2.5.md)、[MCP 变更记录](../src/runtime/mcp/changes.md)。
+- 现行规范：[架构设计](architecture.md)、[MCP Runtime](../src/runtime/mcp/README.md)。
+
+### 2026-12-01 — Phase 2.5.4 Execution Tool Binding 与 Server Generation
+
+- 主题 ID：`runtime.mcp.generation.phase-2.5.4`
+- 变更前：MCP Tool 只能从一次性目录发布，Execution 的模型声明与调用 Handler/连接可能随实时 Registry 漂移。
+- 变更后：增加 MCP 无关的 ToolCatalog/BindingLease/Executor bind；DefaultAgentLoop 在实际启动、首次模型请求前固定 Spec、Handler 与 Generation Lease。Manager/Adapter 原子发布 generation/tool revision，disable/update/remove 将旧代置为 DRAINING，引用归零后关闭。
+- 修改原因：落实已确认的 Execution Binding 时点与 2.5.4 动态代次隔离，保证旧执行可排空、新执行不获取已撤下工具。
+- 公共契约调整：ToolRegistry/ToolExecutor 仅增加可选通用能力；ToolHandler/ToolResult 增加 `tool_unavailable` / `tool_contract_changed`，用于明确报告绑定资源失效和远端旧 Schema 不兼容，不包含 MCP 类型。
+- 影响范围：Harness Tool、Runtime Tool/MCP、Execution Loop、架构与测试；2.5.5 持久化 MCP Registry、Workspace 活动、Artifact、Composition/Application/CLI 正式入口均未实现。
+- 验证或依据：[Phase 2.5 §9、§12.4](phase-2.5.md)、[MCP 记录](../src/runtime/mcp/changes.md)、[Loop 记录](../src/execution/loops/changes.md)。
+
+### 2026-12-01 — Phase 2.5.5 MCP Registry 纳入全局 Journal
+
+- 主题 ID：`runtime.mcp.registry.phase-2.5.5`
+- 变更前：MCP 动态配置和 Manager 增删改启停只存在进程内，Workspace 删除只检查 Session 引用。
+- 变更后：`mcp/registry.jsonl` 成为第三类持久化 Operation，仍以 Phase 2.4 全局 Journal COMMITTED 为唯一可见边界；首次空配置也提交初始化标记，之后启动 JSON 不覆盖 Registry；MCP 注册/更新与 Workspace 删除共用 lifecycle 锁，DISABLED 继续保留配置引用，DRAINING Generation 通过进程内 lifecycle Lease 保留旧绑定引用。
+- 修改原因：完成 2.5.5 的重启一致性与引用竞态要求，不建立第二套事务或把动态配置写进 Session Event Log。
+- 发布边界：Composition 恢复 Registry 并连接 enabled Server，但在 2.5.6 写活动 intent/UNSAFE 完成前不发布到正式 ToolRegistry。
+- 影响范围：Runtime MCP/Persistence、Application Workspace 删除、Composition 启动与测试；公共 Harness Tool/Context/Capabilities 契约不引入 MCP 类型。
+- 模块记录：[MCP](../src/runtime/mcp/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Application](../src/application/changes.md)、[Composition](../src/composition/changes.md)。
+- 现行规范：[phase-2.5.md](phase-2.5.md)。

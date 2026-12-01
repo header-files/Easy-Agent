@@ -27,9 +27,17 @@ export class WorkspaceAccessCoordinator {
   private readonly gates = new Map<string, Gate>();
   /** In-process Terminal activities with committed intent but not yet settled. */
   private readonly liveTerminalActivities = new Map<string, Set<string>>();
+  /** In-process MCP write activities with committed intent but not yet returned. */
+  private readonly liveMcpActivities = new Map<string, Set<string>>();
 
   safety(workspaceId: string): WorkspaceSafety {
     return this.gate(workspaceId).safety;
+  }
+
+  /** Recovery guard: true while a Handler currently holds read/write access. */
+  hasActiveAccess(workspaceId: string): boolean {
+    const gate = this.gates.get(workspaceId);
+    return gate !== undefined && (gate.writer || gate.readers > 0);
   }
 
   markUnsafe(workspaceId: string): void {
@@ -72,6 +80,19 @@ export class WorkspaceAccessCoordinator {
     return set === undefined ? [] : [...set];
   }
 
+  beginMcpActivity(workspaceId: string, activityId: string): void {
+    this.beginActivity(this.liveMcpActivities, workspaceId, activityId);
+  }
+
+  endMcpActivity(workspaceId: string, activityId: string): void {
+    this.endActivity(this.liveMcpActivities, workspaceId, activityId);
+  }
+
+  listLiveMcpActivities(workspaceId: string): readonly string[] {
+    const set = this.liveMcpActivities.get(workspaceId);
+    return set === undefined ? [] : [...set];
+  }
+
   forget(workspaceId: string): void {
     const gate = this.gates.get(workspaceId);
     if (!gate) return;
@@ -81,6 +102,36 @@ export class WorkspaceAccessCoordinator {
     );
     this.gates.delete(workspaceId);
     this.liveTerminalActivities.delete(workspaceId);
+    this.liveMcpActivities.delete(workspaceId);
+  }
+
+  private beginActivity(
+    activities: Map<string, Set<string>>,
+    workspaceId: string,
+    activityId: string,
+  ): void {
+    if (
+      typeof workspaceId !== 'string' ||
+      workspaceId.length === 0 ||
+      typeof activityId !== 'string' ||
+      activityId.length === 0
+    ) {
+      throw new WorkspaceError('invalid_request');
+    }
+    const set = activities.get(workspaceId) ?? new Set<string>();
+    set.add(activityId);
+    activities.set(workspaceId, set);
+  }
+
+  private endActivity(
+    activities: Map<string, Set<string>>,
+    workspaceId: string,
+    activityId: string,
+  ): void {
+    const set = activities.get(workspaceId);
+    if (!set) return;
+    set.delete(activityId);
+    if (set.size === 0) activities.delete(workspaceId);
   }
 
   async run<T>(options: RunAccessOptions<T>): Promise<T> {

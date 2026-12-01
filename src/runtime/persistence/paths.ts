@@ -8,6 +8,9 @@ export interface PersistenceLayout {
   sessionsDir: string;
   workspacesDir: string;
   workspaceRegistryFile: string;
+  mcpDir: string;
+  mcpRegistryFile: string;
+  artifactsDir: string;
   lockFile: string;
 }
 
@@ -19,6 +22,8 @@ export function resolveLayout(dataRoot: string): PersistenceLayout {
   const journalDir = path.join(root, 'journal');
   const sessionsDir = path.join(root, 'sessions');
   const workspacesDir = path.join(root, 'workspaces');
+  const mcpDir = path.join(root, 'mcp');
+  const artifactsDir = path.join(root, 'artifacts');
   return {
     root,
     journalDir,
@@ -26,6 +31,9 @@ export function resolveLayout(dataRoot: string): PersistenceLayout {
     sessionsDir,
     workspacesDir,
     workspaceRegistryFile: path.join(workspacesDir, 'registry.jsonl'),
+    mcpDir,
+    mcpRegistryFile: path.join(mcpDir, 'registry.jsonl'),
+    artifactsDir,
     lockFile: path.join(root, '.write.lock'),
   };
 }

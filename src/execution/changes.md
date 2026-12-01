@@ -28,6 +28,14 @@
 
 Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 
+### 2026-12-01 — DefaultAgentLoop 接入通用 Tool Binding
+
+- 主题 ID：`execution.loop.tool-binding.phase-2.5.4`
+- 变更前：模型声明快照与工具调用时的实时 Registry 查询可能不是同一版本。
+- 变更后：Execution 实际启动时固定声明、Handler 和资源 Lease，结束后统一释放。
+- 修改原因：完成 Phase 2.5.4 的跨 Execution 代次隔离，不把 MCP 生命周期写入 Engine。
+- 影响范围：Loops 子模块；Engine/Agent 公共协议不变。详见 [Loop 时间线](loops/changes.md)。
+
 ### 2026-11-22 — 新增 DefaultAgentLoop 策略能力
 
 - 主题 ID：`execution.default-agent-loop`

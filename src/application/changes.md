@@ -28,6 +28,24 @@
 
 Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加演进记录。
 
+### 2026-12-01 — Workspace 恢复拒绝 live MCP 写活动
+
+- 主题 ID：`application.mcp-workspace-recovery.phase-2.5.6`
+- 变更前：人工恢复只拒绝本进程 live Terminal intent。
+- 变更后：同时检查 live MCP write activity；活动返回前不能用 recovered 记录覆盖其 intent。
+- 修改原因：防止不确定外部写仍在运行时错误解除 UNSAFE。
+- 影响范围：默认 Application Service recoverWorkspace；公共契约不变。
+- 验证：MCP activity/恢复测试与 Phase 2.4 Terminal 回归。
+
+### 2026-12-01 — Workspace 删除检查 MCP Registry 引用
+
+- 主题 ID：`application.mcp-workspace-reference.phase-2.5.5`
+- 变更前：持久化 Workspace 删除只检查 Session Projection 引用。
+- 变更后：同一 lifecycle 独占锁内同时检查 `workspaceSessionRefs` 与 `workspaceMcpRefs`；已禁用但未移除/改绑的 Server 仍阻止删除。
+- 修改原因：避免 MCP 配置在重启后指向已删除 Workspace。
+- 影响范围：DefaultAgentApplicationService；不新增 MCP 管理公共契约或 CLI 命令。
+- 验证：`tests/mcp-registry.test.ts` 禁用引用用例。
+
 ### 2026-11-24 — Phase 1.6-A 统一应用服务
 
 - 主题 ID：`application.shared-service`

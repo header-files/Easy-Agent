@@ -10,11 +10,13 @@ import {
   PERSISTENCE_SCHEMA_VERSION,
   type PersistOperation,
   type PreparedTransaction,
+  type McpRegistryRecord,
   type SessionEventEnvelope,
   type WorkspaceRegistryRecord,
 } from './types.ts';
 
 const WORKSPACE_SCOPE = '__workspace_registry__';
+const MCP_SCOPE = '__mcp_registry__';
 
 export type CommitOutcome =
   | { status: 'committed'; transactionId: string }
@@ -32,6 +34,11 @@ export interface WorkspaceRecordDraft {
   payload: unknown;
 }
 
+export interface McpRecordDraft {
+  type: string;
+  payload: unknown;
+}
+
 /**
  * Runtime-level manager: global journal serialization + per-session FIFO queues
  * and sequence allocation. Workspace registry sequences are allocated separately.
@@ -42,6 +49,7 @@ export class SessionWriteCoordinator {
   private readonly sessionQueues = new Map<string, Promise<unknown>>();
   private readonly sessionSequences = new Map<string, number>();
   private workspaceSequence = 0;
+  private mcpSequence = 0;
   private readonly committedIds = new Set<string>();
   /** Scopes frozen after COMMIT_UNCERTAIN until process restart / recovery. */
   private readonly frozenScopes = new Set<string>();
@@ -79,6 +87,10 @@ export class SessionWriteCoordinator {
     if (lastSequence > this.workspaceSequence) {
       this.workspaceSequence = lastSequence;
     }
+  }
+
+  seedMcpSequence(lastSequence: number): void {
+    if (lastSequence > this.mcpSequence) this.mcpSequence = lastSequence;
   }
 
   async commitSessionEvents(
@@ -122,7 +134,7 @@ export class SessionWriteCoordinator {
         };
       });
       return this.commitPreparedFixed(
-        sessionId,
+        [sessionId],
         {
           transactionId,
           state: 'PREPARED',
@@ -169,7 +181,7 @@ export class SessionWriteCoordinator {
         };
       });
       return this.commitPreparedFixed(
-        WORKSPACE_SCOPE,
+        [WORKSPACE_SCOPE],
         {
           transactionId,
           state: 'PREPARED',
@@ -180,6 +192,132 @@ export class SessionWriteCoordinator {
         hooks,
       );
     });
+  }
+
+  async commitMcpRecords(
+    drafts: readonly McpRecordDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome> {
+    if (drafts.length === 0) {
+      return {
+        status: 'not_prepared',
+        error: new PersistenceError('invalid_request'),
+      };
+    }
+    return this.enqueueSession(MCP_SCOPE, async () => {
+      const frozen = this.rejectIfFrozen(MCP_SCOPE);
+      if (frozen) return frozen;
+      const transactionId = randomUUID();
+      const timestamp = new Date().toISOString();
+      const operations: PersistOperation[] = drafts.map((draft) => {
+        const record: McpRegistryRecord = {
+          id: randomUUID(),
+          sequence: ++this.mcpSequence,
+          transactionId,
+          type: draft.type,
+          payload: structuredClone(draft.payload),
+          timestamp,
+          schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+        };
+        return {
+          operationId: randomUUID(),
+          target: 'mcp_registry',
+          record,
+        };
+      });
+      return this.commitPreparedFixed(
+        [MCP_SCOPE],
+        {
+          transactionId,
+          state: 'PREPARED',
+          schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+          operations,
+          createdAt: timestamp,
+        },
+        hooks,
+      );
+    });
+  }
+
+  /** One Journal transaction spanning a Session Event Log and Workspace Registry. */
+  async commitSessionAndWorkspace(
+    sessionId: string,
+    sessionDrafts: readonly SessionEventDraft[],
+    workspaceDrafts: readonly WorkspaceRecordDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome> {
+    if (sessionDrafts.length === 0 || workspaceDrafts.length === 0) {
+      return {
+        status: 'not_prepared',
+        error: new PersistenceError('invalid_request'),
+      };
+    }
+    return this.enqueueScopes([sessionId, WORKSPACE_SCOPE], async () => {
+      const frozen = this.rejectIfAnyFrozen([sessionId, WORKSPACE_SCOPE]);
+      if (frozen) return frozen;
+      await ensureDir(path.dirname(sessionEventsPath(this.layout, sessionId)));
+      const transactionId = randomUUID();
+      const timestamp = new Date().toISOString();
+      const operations: PersistOperation[] = [];
+      for (const draft of sessionDrafts) {
+        const sequence = (this.sessionSequences.get(sessionId) ?? 0) + 1;
+        this.sessionSequences.set(sessionId, sequence);
+        operations.push({
+          operationId: randomUUID(),
+          target: 'session_events',
+          sessionId,
+          record: {
+            id: randomUUID(),
+            sessionId,
+            sequence,
+            transactionId,
+            type: draft.type,
+            payload: structuredClone(draft.payload),
+            timestamp,
+            schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+            ...(draft.executionId === undefined
+              ? {}
+              : { executionId: draft.executionId }),
+          },
+        });
+      }
+      for (const draft of workspaceDrafts) {
+        operations.push({
+          operationId: randomUUID(),
+          target: 'workspace_registry',
+          record: {
+            id: randomUUID(),
+            sequence: ++this.workspaceSequence,
+            transactionId,
+            type: draft.type,
+            payload: structuredClone(draft.payload),
+            timestamp,
+            schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+          },
+        });
+      }
+      return this.commitPreparedFixed(
+        [sessionId, WORKSPACE_SCOPE],
+        {
+          transactionId,
+          state: 'PREPARED',
+          schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+          operations,
+          createdAt: timestamp,
+        },
+        hooks,
+      );
+    });
+  }
+
+  private rejectIfAnyFrozen(
+    scopes: readonly string[],
+  ): CommitOutcome | undefined {
+    for (const scope of scopes) {
+      const rejected = this.rejectIfFrozen(scope);
+      if (rejected) return rejected;
+    }
+    return undefined;
   }
 
   private rejectIfFrozen(scope: string): CommitOutcome | undefined {
@@ -204,7 +342,7 @@ export class SessionWriteCoordinator {
   }
 
   private async commitPreparedFixed(
-    scope: string,
+    scopes: readonly string[],
     prepared: PreparedTransaction,
     hooks?: DurableFsHooks,
   ): Promise<CommitOutcome> {
@@ -218,7 +356,7 @@ export class SessionWriteCoordinator {
       if (pe.code === 'commit_uncertain' || pe.code === 'io_failed') {
         // Journal itself failed — stop all new durable transactions.
         this.freezeJournal();
-        this.freezeScope(scope);
+        for (const scope of scopes) this.freezeScope(scope);
         return { status: 'commit_uncertain', error: pe };
       }
       return { status: 'not_prepared', error: pe };
@@ -228,7 +366,7 @@ export class SessionWriteCoordinator {
       await writeAllOperations(this.layout, prepared.operations, hooks);
     } catch (error) {
       // Target store failure freezes the affected scope only.
-      this.freezeScope(scope);
+      for (const scope of scopes) this.freezeScope(scope);
       return {
         status: 'commit_uncertain',
         error:
@@ -242,7 +380,7 @@ export class SessionWriteCoordinator {
       await this.journal.appendCommitted(prepared.transactionId, hooks);
     } catch (error) {
       this.freezeJournal();
-      this.freezeScope(scope);
+      for (const scope of scopes) this.freezeScope(scope);
       return {
         status: 'commit_uncertain',
         error:
@@ -260,15 +398,23 @@ export class SessionWriteCoordinator {
     sessionId: string,
     work: () => Promise<T>,
   ): Promise<T> {
-    const previous = this.sessionQueues.get(sessionId) ?? Promise.resolve();
-    const next = previous.then(work, work);
-    this.sessionQueues.set(
-      sessionId,
-      next.then(
-        () => undefined,
-        () => undefined,
-      ),
+    return this.enqueueScopes([sessionId], work);
+  }
+
+  private enqueueScopes<T>(
+    scopes: readonly string[],
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const keys = [...new Set(scopes)].sort();
+    const previous = Promise.all(
+      keys.map((scope) => this.sessionQueues.get(scope) ?? Promise.resolve()),
     );
+    const next = previous.then(work, work);
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    for (const scope of keys) this.sessionQueues.set(scope, tail);
     return next;
   }
 }

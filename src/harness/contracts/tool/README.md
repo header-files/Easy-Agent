@@ -2,7 +2,7 @@
 
 ## 定位与当前状态
 
-**Phase 1.2 已实现工具公共契约。** 本模块定义可替换的本地 TypeScript 工具调用接口，由 Runtime 提供具体注册、参数校验和执行实现；不依赖 Provider SDK、Agent Loop、具体工具或日志后端。
+**Phase 1.2 已实现基础工具公共契约；Phase 2.5.4 补充通用 Execution Binding，Phase 2.5.7 补充通用富结果事实。** 本模块定义可替换的工具调用接口，由 Runtime 提供具体注册、参数校验和执行实现；不依赖 Provider/MCP SDK、Agent Loop、具体工具或日志后端。
 
 公共入口为 [`index.ts`](index.ts)。Phase 1.1 的 [Model Contracts](../model/README.md) 保持不变；工具执行与模型访问是独立能力，不在本模块形成模型—工具—模型循环。
 
@@ -11,30 +11,32 @@
 | 契约与文件                         | 字段及行为                                                                                                   |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | [`ToolSpec`](tool-spec.ts)         | name、description、parameters；仅工具元数据和对象型 JSON Schema，不包含执行函数或 MCP/Skill/Sandbox 来源字段 |
-| [`ToolHandler`](tool-handler.ts)   | 函数，接收已解析并通过 Schema 校验的对象与 ToolExecutionContext，同步或异步返回 `{ content: string }`        |
-| [`ToolRegistry`](tool-registry.ts) | register、unregister、get、list；RegisteredTool 包含 spec 与 handler                                         |
-| [`ToolExecutor`](tool-executor.ts) | 可复用组件，execute(call, options?) 返回 Promise<ToolResult>；ToolCall 包含 id、name、argumentsJson          |
-| [`ToolResult`](tool-result.ts)     | 通过 status 区分 success/error；两者都保留 toolCallId、name、content，error 分支额外包含 ToolErrorInfo       |
+| [`ToolHandler`](tool-handler.ts)   | 接收已校验参数与 ToolExecutionContext；返回文本投影及可选通用 ToolResultData / isError                       |
+| [`ToolRegistry`](tool-registry.ts) | register、unregister、get、list；可选 acquireBindings 原子取得只读 ToolBindingLease                          |
+| [`ToolExecutor`](tool-executor.ts) | execute 返回 Promise<ToolResult>；可选 bind 将后续调用固定到指定 ToolCatalog                                 |
+| [`ToolResult`](tool-result.ts)     | status 区分 success/error；content 是安全文本投影，data 可保留文本、Artifact、资源与结构化 JSON 完整事实     |
 
 ToolExecutionContext 包含当前 `toolCallId` 与有效 `AbortSignal`；每次调用都有自己的上下文。ToolExecutionOptions 包含可选 signal 与 timeoutMs，用于执行控制，不属于工具业务参数。
 
 ## 注册与执行约定
 
-Registry 注册时校验声明与 Schema，重复名称必须明确报错，不能静默覆盖。注册参数、get 和 list 返回的声明不应允许外部修改影响内部状态。执行器获取注册信息后保留该次执行所需的稳定引用，随后 unregister 不得中断在途调用；注销之后的新调用不能继续取得该工具。
+Registry 注册时校验声明与 Schema，重复名称必须明确报错，不能静默覆盖。注册参数、get 和 list 返回的声明不应允许外部修改影响内部状态。支持 Binding 的 Registry 在 Execution 实际启动时原子返回 ToolSpec、ToolHandler 与资源引用的只读快照；`release()` 幂等释放相关 Lease。旧 Execution 不受随后 unregister/replace 影响，新 Execution 只能看到最新目录。
 
 Executor 负责查找工具、解析 argumentsJson、Schema 校验、创建上下文、调用 Handler 和转换结果。校验遵循严格输入语义：不补默认值、不转换类型、不删除字段；是否接受额外字段由工具 Schema 决定。解析结果必须是符合声明的参数对象，校验失败不得调用 Handler。
 
-Handler 不负责注册、参数校验或错误映射，只提供实际工具函数。输出当前仅支持文本 content；不提前加入多模态或工具调度接口。注册无效输入或重复名称的具体异常实现属于 Runtime，本契约不额外定义注册错误类。
+Handler 不负责注册、参数校验或调度，只提供实际工具函数。`content` 始终是当前模型链可消费的安全文本投影；可选 `data` 是不丢失原始事实的通用内容块，支持内联文本、不可变 Artifact 引用、Resource Link、Embedded Resource 和 JSON `structuredContent`。Artifact 只含 ID/Hash/Size/Media Type，不含路径或存储实现。`isError` 表示已确认的业务错误；绑定资源仍可额外报告稳定的 `tool_unavailable` / `tool_contract_changed`。这些契约没有 MCP/SDK/Provider 字段，模型能力适配留给 Context 层。
 
 ## 业务错误与执行控制
 
 普通失败返回 `status: 'error'` 的 ToolResult，并包含可理解的 content 与 error.message：
 
-| ToolErrorCode     | 语义                            |
-| ----------------- | ------------------------------- |
-| tool_not_found    | 找不到当前工具                  |
-| invalid_arguments | 调用参数无法解析或不满足 Schema |
-| execution_failed  | Handler 的业务执行失败          |
+| ToolErrorCode         | 语义                            |
+| --------------------- | ------------------------------- |
+| tool_not_found        | 找不到当前工具                  |
+| invalid_arguments     | 调用参数无法解析或不满足 Schema |
+| tool_unavailable      | 已绑定资源不再可用              |
+| tool_contract_changed | 远端契约与绑定快照不再兼容      |
+| execution_failed      | Handler 的业务执行失败          |
 
 取消与超时通过 [`ToolExecutionError`](tool-execution-error.ts) 异常传播，构造方式为 `new ToolExecutionError(code, message)`，code 仅为 aborted 或 timeout。它们不是普通 ToolResult，不伪装为工具业务错误。构造器使用显式 readonly code 字段赋值，保持与 Node.js 原生 TypeScript 擦除及工程 `erasableSyntaxOnly` 兼容。
 
@@ -101,6 +103,6 @@ npm run typecheck
 node --test tests/tool-contracts.test.ts
 ```
 
-不实现 Agent Loop、Execution Engine、Session、CLI、MCP、Skill、Sandbox、Approval、持久化、复杂调度或完整插件框架。完成 Phase 1.2 后不自动进入 Phase 1.3。
+不实现 Agent Loop、Execution Engine、Session、CLI、MCP、Skill、Sandbox、Approval、Artifact 存储、持久化、能力投影、复杂调度或完整插件框架。
 
 相关资料：[Harness](../../README.md)、[阶段范围](../../../../docs/phase-1.2.md)、[架构](../../../../docs/architecture.md)、[本模块变更记录](changes.md)。

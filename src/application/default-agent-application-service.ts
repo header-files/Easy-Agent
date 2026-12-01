@@ -17,6 +17,18 @@ import type {
   ApprovalService,
 } from '../runtime/approval/index.ts';
 import {
+  createMcpRegisteredName,
+  McpConfigurationError,
+  McpRegistryError,
+  parseMcpConfig,
+  parseStoredMcpApprovalConfig,
+  type McpClientManager,
+  type McpRegistry,
+  type McpRegisteredServer,
+  type McpServerSnapshot,
+  type McpToolDefinition,
+} from '../runtime/mcp/index.ts';
+import {
   isCommitUncertain,
   isDurableCommittedFailure,
   type ExecutionProjection,
@@ -32,6 +44,10 @@ import {
   AgentApplicationError,
   type AgentApplicationService,
   type ExecutionInfo,
+  type McpServerInfo,
+  type McpServerRegistrationInput,
+  type McpToolCallTrace,
+  type McpToolInfo,
   type SessionInfo,
 } from './agent-application-service.ts';
 
@@ -45,6 +61,8 @@ export interface DefaultAgentApplicationServiceOptions {
   terminalShell?: string;
   defaultWorkspaceId?: string;
   persistence?: PersistenceBridge;
+  mcpRegistry?: McpRegistry;
+  mcpManager?: McpClientManager;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -164,6 +182,8 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
   private readonly terminalShell: string;
   private readonly defaultWorkspaceId: string | undefined;
   private readonly persistence: PersistenceBridge | undefined;
+  private readonly mcpRegistry: McpRegistry | undefined;
+  private readonly mcpManager: McpClientManager | undefined;
 
   constructor(
     manager: AgentManager,
@@ -194,6 +214,11 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
     this.terminalShell = options.terminalShell ?? '';
     this.defaultWorkspaceId = options.defaultWorkspaceId;
     this.persistence = options.persistence;
+    if ((options.mcpRegistry === undefined) !== (options.mcpManager === undefined)) {
+      invalid();
+    }
+    this.mcpRegistry = options.mcpRegistry;
+    this.mcpManager = options.mcpManager;
   }
 
   async createSession(options?: CreateSessionOptions): Promise<SessionInfo> {
@@ -461,8 +486,12 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
     if (!this.coordinator || !this.workspaces?.get(workspaceId)) {
       throw new AgentApplicationError('operation_failed');
     }
-    // Refuse while any Terminal intent is still running in this process.
-    if (this.coordinator.listLiveTerminalActivities(workspaceId).length > 0) {
+    // Never let manual recovery cover an activity still running in this process.
+    if (
+      this.coordinator.hasActiveAccess(workspaceId) ||
+      this.coordinator.listLiveTerminalActivities(workspaceId).length > 0 ||
+      this.coordinator.listLiveMcpActivities(workspaceId).length > 0
+    ) {
       throw new AgentApplicationError('operation_failed');
     }
     if (this.persistence) {
@@ -494,14 +523,21 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
     if (!this.workspaces) throw new AgentApplicationError('operation_failed');
     try {
       if (this.persistence) {
+        const hasDurableRefs = (): boolean =>
+          (this.persistence!.projections.workspaceSessionRefs.get(workspaceId)
+            ?.size ?? 0) > 0 ||
+          (this.persistence!.projections.workspaceMcpRefs.get(workspaceId)
+            ?.size ?? 0) > 0;
+        // Active MCP Generations hold a long shared lifecycle lease. Reject
+        // known durable references before waiting for exclusive acquisition;
+        // then re-check under the lock to close the create/register race.
+        if (hasDurableRefs()) {
+          throw new AgentApplicationError('operation_failed');
+        }
         return await this.persistence.lifecycle.withExclusive(
           workspaceId,
           async () => {
-            const refs =
-              this.persistence!.projections.workspaceSessionRefs.get(
-                workspaceId,
-              );
-            if (refs && refs.size > 0) {
+            if (hasDurableRefs()) {
               throw new AgentApplicationError('operation_failed');
             }
             try {
@@ -552,6 +588,392 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
   subscribeApprovals(listener: (request: ApprovalRequest) => void): () => void {
     if (!this.approval) throw new AgentApplicationError('operation_failed');
     return this.approval.subscribe(listener);
+  }
+
+  listMcpServers(): readonly McpServerInfo[] {
+    const { registry, manager } = this.mcp();
+    try {
+      return Object.freeze(
+        registry.list().map((item) =>
+          this.mcpServerInfo(item, manager.getServer(item.serverId)),
+        ),
+      );
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  getMcpServer(serverId: string): McpServerInfo | undefined {
+    validId(serverId);
+    const { registry, manager } = this.mcp();
+    try {
+      const item = registry.get(serverId);
+      return item === undefined
+        ? undefined
+        : this.mcpServerInfo(item, manager.getServer(serverId));
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  async registerMcpServer(
+    serverId: string,
+    input: McpServerRegistrationInput,
+  ): Promise<McpServerInfo> {
+    const { registry } = this.mcp();
+    const parsed = this.parseMcpRegistration(serverId, input);
+    try {
+      const approval =
+        parsed.approval ??
+        parseStoredMcpApprovalConfig(
+          this.persistence?.projections.mcpApproval ?? {
+            default: 'always',
+            tools: {},
+          },
+        );
+      await registry.register(serverId, parsed.config, approval);
+      return this.requiredMcpServer(serverId);
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  async updateMcpServer(
+    serverId: string,
+    input: McpServerRegistrationInput,
+  ): Promise<McpServerInfo> {
+    const { registry } = this.mcp();
+    const parsed = this.parseMcpRegistration(serverId, input);
+    try {
+      const current = registry.get(serverId);
+      if (!current) throw new McpRegistryError('not_found');
+      await registry.update(
+        serverId,
+        parsed.config,
+        parsed.approval ?? current.approval,
+      );
+      return this.requiredMcpServer(serverId);
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  async enableMcpServer(serverId: string): Promise<McpServerInfo> {
+    return this.changeMcpServer(serverId, 'enable');
+  }
+
+  async disableMcpServer(serverId: string): Promise<McpServerInfo> {
+    return this.changeMcpServer(serverId, 'disable');
+  }
+
+  async removeMcpServer(serverId: string): Promise<boolean> {
+    validId(serverId);
+    const { registry } = this.mcp();
+    try {
+      if (!registry.get(serverId)) {
+        throw new McpRegistryError('not_found');
+      }
+      await registry.remove(serverId);
+      return true;
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  async reconnectMcpServer(serverId: string): Promise<McpServerInfo> {
+    validId(serverId);
+    const { manager } = this.mcp();
+    try {
+      if (!this.mcpRegistry?.get(serverId)) {
+        throw new McpRegistryError('not_found');
+      }
+      await manager.reconnect(serverId);
+      return this.requiredMcpServer(serverId);
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  async refreshMcpServerTools(serverId: string): Promise<McpServerInfo> {
+    validId(serverId);
+    const { manager } = this.mcp();
+    try {
+      if (!this.mcpRegistry?.get(serverId)) {
+        throw new McpRegistryError('not_found');
+      }
+      await manager.refreshTools(serverId);
+      return this.requiredMcpServer(serverId);
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  listMcpTools(serverId?: string): readonly McpToolInfo[] {
+    if (serverId !== undefined) validId(serverId);
+    const { registry, manager } = this.mcp();
+    try {
+      const directory = manager.getDirectory();
+      const tools: McpToolInfo[] = [];
+      for (const registration of registry.list()) {
+        if (serverId !== undefined && registration.serverId !== serverId) {
+          continue;
+        }
+        const snapshot = manager.getServer(registration.serverId);
+        const published = directory.servers[registration.serverId];
+        const definitions = published?.tools ?? snapshot?.lastKnownTools ?? [];
+        for (const definition of definitions) {
+          const registeredName = createMcpRegisteredName(
+            registration.serverId,
+            definition.name,
+          );
+          const available = published?.tools.some(
+            (item) => item.name === definition.name,
+          ) === true;
+          tools.push(
+            this.mcpToolInfo(
+              registration,
+              snapshot,
+              definition,
+              registeredName,
+              available,
+              published?.generationId,
+              published?.toolRevisions[definition.name],
+            ),
+          );
+        }
+      }
+      return Object.freeze(
+        tools.sort((left, right) =>
+          left.registeredName.localeCompare(right.registeredName),
+        ),
+      );
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  getMcpTool(registeredName: string): McpToolInfo | undefined {
+    validId(registeredName);
+    return this.listMcpTools().find(
+      (item) => item.registeredName === registeredName,
+    );
+  }
+
+  listMcpToolCallTraces(sessionId?: string): readonly McpToolCallTrace[] {
+    if (sessionId !== undefined) {
+      validId(sessionId);
+      this.session(sessionId);
+    }
+    if (!this.persistence) return Object.freeze([]);
+    try {
+      const key = (value: {
+        sessionId: string;
+        executionId?: string;
+        toolCallId: string;
+      }) =>
+        `${value.sessionId}\0${value.executionId ?? ''}\0${value.toolCallId}`;
+      const results = new Map(
+        [...this.persistence.projections.toolResults.values()].map((item) => [
+          key(item),
+          item,
+        ]),
+      );
+      const approvals = new Map<string, string[]>();
+      for (const item of this.persistence.projections.approvals) {
+        const list = approvals.get(key(item)) ?? [];
+        list.push(
+          item.type === 'requested'
+            ? 'requested'
+            : `resolved:${item.status ?? 'unknown'}`,
+        );
+        approvals.set(key(item), list);
+      }
+      return Object.freeze(
+        this.persistence.projections.toolCalls
+          .filter(
+            (item) =>
+              item.name.startsWith('mcp__') &&
+              (sessionId === undefined || item.sessionId === sessionId),
+          )
+          .map((item): McpToolCallTrace => {
+            const result = results.get(key(item));
+            const artifacts =
+              result?.data?.content.flatMap((block) =>
+                block.type === 'artifact'
+                  ? [block.artifact]
+                  : block.type === 'embedded_resource' && block.artifact
+                    ? [block.artifact]
+                    : [],
+              ) ?? [];
+            const error = record(result?.error) ? result.error : undefined;
+            return Object.freeze({
+              timestamp: item.timestamp,
+              sessionId: item.sessionId,
+              ...(item.executionId === undefined
+                ? {}
+                : { executionId: item.executionId }),
+              toolCallId: item.toolCallId,
+              toolName: item.name,
+              ...(result === undefined
+                ? {}
+                : { resultStatus: result.status }),
+              ...(typeof error?.code === 'string'
+                ? { errorCode: error.code }
+                : {}),
+              uncertain: result === undefined,
+              approvalHistory: Object.freeze([...(approvals.get(key(item)) ?? [])]),
+              artifactReferences: Object.freeze(
+                artifacts.map((artifact) => structuredClone(artifact)),
+              ),
+            });
+          })
+          .sort((left, right) => left.timestamp.localeCompare(right.timestamp)),
+      );
+    } catch (error) {
+      if (error instanceof AgentApplicationError) throw error;
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  private mcp(): { registry: McpRegistry; manager: McpClientManager } {
+    if (!this.mcpRegistry || !this.mcpManager) {
+      throw new AgentApplicationError('operation_failed');
+    }
+    return { registry: this.mcpRegistry, manager: this.mcpManager };
+  }
+
+  private parseMcpRegistration(
+    serverId: string,
+    input: McpServerRegistrationInput,
+  ): McpServerRegistrationInput {
+    validId(serverId);
+    try {
+      if (!record(input) || !('config' in input)) invalid();
+      const parsed = parseMcpConfig({
+        servers: { [serverId]: input.config },
+        ...(input.approval === undefined ? {} : { approval: input.approval }),
+      });
+      return {
+        config: parsed.servers[serverId]!,
+        ...(input.approval === undefined ? {} : { approval: parsed.approval }),
+      };
+    } catch {
+      invalid();
+    }
+  }
+
+  private async changeMcpServer(
+    serverId: string,
+    action: 'enable' | 'disable',
+  ): Promise<McpServerInfo> {
+    validId(serverId);
+    const { registry } = this.mcp();
+    try {
+      await registry[action](serverId);
+      return this.requiredMcpServer(serverId);
+    } catch (error) {
+      throw this.mapMcpError(error);
+    }
+  }
+
+  private requiredMcpServer(serverId: string): McpServerInfo {
+    const item = this.getMcpServer(serverId);
+    if (!item) throw new AgentApplicationError('mcp_server_not_found');
+    return item;
+  }
+
+  private mcpServerInfo(
+    registration: McpRegisteredServer,
+    snapshot: McpServerSnapshot | undefined,
+  ): McpServerInfo {
+    return Object.freeze({
+      serverId: registration.serverId,
+      transport: registration.config.transport,
+      protocolMode: registration.config.protocol.mode,
+      enabled: registration.config.enabled,
+      state: snapshot?.state ?? 'CLOSED',
+      ...(snapshot?.negotiatedProtocolVersion === undefined
+        ? {}
+        : { negotiatedProtocolVersion: snapshot.negotiatedProtocolVersion }),
+      ...(snapshot?.protocolEra === undefined
+        ? {}
+        : { protocolEra: snapshot.protocolEra }),
+      ...(snapshot?.lastError === undefined
+        ? {}
+        : { lastError: structuredClone(snapshot.lastError) }),
+      reconnectAttempt: snapshot?.reconnectAttempt ?? 0,
+      ...(snapshot?.nextReconnectAt === undefined
+        ? {}
+        : { nextReconnectAt: snapshot.nextReconnectAt }),
+      toolCount: snapshot?.lastKnownTools.length ?? 0,
+      ...(snapshot?.currentGenerationId === undefined
+        ? {}
+        : { currentGenerationId: snapshot.currentGenerationId }),
+      drainingGenerationCount: snapshot?.drainingGenerationCount ?? 0,
+      ...(registration.config.workspace === undefined
+        ? {}
+        : { workspaceId: registration.config.workspace.id }),
+    });
+  }
+
+  private mcpToolInfo(
+    registration: McpRegisteredServer,
+    snapshot: McpServerSnapshot | undefined,
+    definition: McpToolDefinition,
+    registeredName: string,
+    available: boolean,
+    generationId: string | undefined,
+    toolRevision: string | undefined,
+  ): McpToolInfo {
+    const workspace = registration.config.workspace;
+    const workspaceAccess =
+      workspace === undefined
+        ? 'none'
+        : (workspace.toolAccess[definition.name] ?? workspace.defaultAccess);
+    const approval =
+      registration.approval.tools[registeredName] ??
+      registration.approval.default;
+    return Object.freeze({
+      registeredName,
+      serverId: registration.serverId,
+      originalName: definition.name,
+      available,
+      ...(definition.title === undefined ? {} : { title: definition.title }),
+      ...(definition.description === undefined
+        ? {}
+        : { description: definition.description }),
+      approval,
+      workspaceAccess,
+      ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
+      ...(generationId === undefined ? {} : { generationId }),
+      ...(toolRevision === undefined ? {} : { toolRevision }),
+      inputSchema: structuredClone(definition.inputSchema),
+      ...(definition.outputSchema === undefined
+        ? {}
+        : { outputSchema: structuredClone(definition.outputSchema) }),
+      ...(!available
+        ? {
+            unavailableReason:
+              snapshot?.lastError?.code ?? snapshot?.state ?? 'CLOSED',
+          }
+        : {}),
+    });
+  }
+
+  private mapMcpError(error: unknown): AgentApplicationError {
+    if (error instanceof AgentApplicationError) return error;
+    if (error instanceof McpConfigurationError) {
+      return new AgentApplicationError('invalid_input');
+    }
+    if (error instanceof McpRegistryError) {
+      if (error.code === 'not_found') {
+        return new AgentApplicationError('mcp_server_not_found');
+      }
+      if (error.code === 'already_exists' || error.code === 'invalid_workspace') {
+        return new AgentApplicationError('invalid_input');
+      }
+    }
+    return new AgentApplicationError('operation_failed');
   }
 
   private session(sessionId: string): SessionAgent {

@@ -66,11 +66,11 @@ SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同
 
 ### 2.4 Harness
 
-提供 Contracts、Context Management、Extension System、Execution Services、Governance 等横向支撑，**不是第五条纵向业务调用链**。模型、工具与 Loop 契约分别位于 `src/harness/contracts/model/`、`src/harness/contracts/tool/`、`src/harness/contracts/agent-loop/`，Execution 运行契约位于 `src/harness/contracts/execution/`；当前 Agent 管理契约落于 `src/harness/contracts/agent/`，直接复用前述类型。其他契约随真实能力落地，不建立巨型接口包。
+提供 Contracts、Context Management、Extension System、Execution Services、Governance 等横向支撑，**不是第五条纵向业务调用链**。模型、工具、Artifact、Context 与 Loop 契约分别位于 `src/harness/contracts/model/`、`tool/`、`artifact/`、`context/`、`agent-loop/`；Execution 与 Agent 管理契约继续独立。Context Manager 只定义单次模型请求派生视图，不拥有 Session 或持久化。其他契约随真实能力落地，不建立巨型接口包。
 
 ### 2.5 Runtime
 
-具体能力按领域划分，例如 Model、Tool、MCP、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/logging/` 已提供供应商无关的 Logger 门面。当前 `src/runtime/model/` 通过 Harness 的 ModelClient 契约提供 OpenAI-compatible Chat Completions、OpenAI Responses，以及启动期 Model Registry / Router；Composition 按 Provider `type` 选择工厂并按 Provider ID 创建独立实例。`src/runtime/tool/` 通过 ToolRegistry/ToolExecutor 契约提供独立工具注册、校验、`GuardedToolExecutor` 前置链、FileSystem/Terminal 内置工具与轻量模型数据桥接；`src/runtime/workspace/` 与 `src/runtime/approval/` 提供进程内 Workspace 锁/UNSAFE 与审批。模型与工具不自行互相调用，循环策略由 Execution 的 DefaultAgentLoop 实现，不放入 Runtime。
+具体能力按领域划分，例如 Model、Tool、MCP、Artifact、Context、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/model/` 提供两个文本-only Provider Adapter 与 Model Registry/Router；`src/runtime/tool/` 提供 Registry/Executor、Execution Binding、富结果事实与受控内置工具；`src/runtime/mcp/` 在 Phase 2.5.1～2.5.8 提供 SDK/Transport、Client Manager、Tool Adapter/Generation、严格持久化 Registry、Workspace 写安全、Artifact 结果与模型投影接入；`src/runtime/artifact/` 保存不可变 Blob；`src/runtime/context/` 按模型能力和 Token Budget 生成请求级派生 ToolResult。Composition 只在有效持久化安全链路下发布 MCP Tool，并显式装配 Context/Capabilities。模型与工具不自行互相调用，循环策略仍由 Execution 的 DefaultAgentLoop 实现。
 
 ### 2.6 Composition / Bootstrap
 
@@ -145,6 +145,8 @@ easy-agent/
 │   │   └── contracts/
 │   │       ├── model/             # 既有模型公共契约与就近文档
 │   │       ├── tool/              # 既有工具公共契约与就近文档
+│   │       ├── artifact/          # 不可变内容引用
+│   │       ├── context/           # Context/Capabilities/Token Budget
 │   │       ├── agent-loop/        # 既有通用 AgentLoop 契约
 │   │       ├── execution/         # 既有 Engine/Request/Event/Result/Snapshot 契约
 │   │       └── agent/             # 既有 AgentManager/SessionAgent 等契约
@@ -152,7 +154,10 @@ easy-agent/
 │   │   ├── README.md / changes.md
 │   │   ├── logging/               # 既有 Logger 门面、Pino 适配及就近文档
 │   │   ├── model/                 # 既有模型 Adapter 与就近文档
-│   │   └── tool/                  # Registry/Executor、Schema 校验与桥接
+│   │   ├── tool/                  # Registry/Executor、Schema 校验与桥接
+│   │   ├── artifact/              # 内容寻址 Blob
+│   │   ├── context/               # ToolResult 请求级投影
+│   │   └── mcp/                   # MCP Client、Registry、Adapter 与 Generation
 │   └── composition/               # 配置解析、Bootstrap、生命周期及安全演示工具
 └── tests/                         # 工程与所有已实现模块的离线验证
 ```
@@ -162,20 +167,21 @@ easy-agent/
 - ModelClient 是可复用实例。只共享固定配置及 HTTP 能力；每次调用独立持有响应、文本/工具增量缓存、AbortController 与超时状态，不使用全局锁串行化请求。
 - ModelClient 使用既有 Logger 门面，默认提供统一日志并支持构造时注入。生命周期日志只记录诊断元数据，日志不成为响应事件或消息历史，也不泄露模型消息、工具参数和认证配置。
 - 模型取消与超时属于单次模型请求；不等同于 Agent Execution 的取消、排队或恢复。
-- ToolRegistry 保存防御性复制的声明；ToolExecutor 获取一次注册快照、严格校验对象参数并执行 Handler。注销或重注册不改变已开始的调用，各调用取消/超时独立，无全局锁或自动重试。
+- ToolRegistry 保存防御性复制的声明，并可在 Execution 实际启动时原子固定 ToolSpec、ToolHandler 与资源 Lease；绑定 ToolExecutor 不再查询最新 Handler。注销、disable 或更新不改变旧 Execution，新 Execution 只获取最新目录；各调用取消/超时独立，无自动迁移或重试。
 - Tool 业务失败返回 ToolResult，取消/超时抛出 ToolExecutionError；协作式取消不承诺终止任意代码或回滚副作用。Model Bridge 复用既有模型类型，不调用模型或执行循环。
 - Harness AgentLoop 接口统一为 run(context) 的 AsyncIterable；自定义实现无需模型/工具。DefaultAgentLoop 通过已注入的 ModelClient/Registry/Executor 实现流式模型、串行工具、结果回填和再次模型调用。
 - 默认策略从 Context 扩展读取，模型额外重试默认 2 且受已公开输出边界约束；工具不自动重试。没有模型/工具/迭代总次数上限，也没有默认全局超时。
+- DefaultAgentLoop 在每次模型请求前按已固定 Model ID 的 Capabilities 与 `maxToolResultTokens` 生成派生 ToolResult；裁剪不写回权威 Session/Event，图片/音频在当前内置文本 Provider 上使用 Artifact 引用明确降级。
 - Loop 正常结果由唯一 loop_end 返回，默认策略保留完整历史，异常通过迭代抛出；Engine 校验 Loop 协议并在自然 EOF 后归一 Execution 终态，不重写 Loop 策略。
 - Engine execute 是惰性、单消费者、单次消费的 AsyncIterable；启动前错误不产生事件或新快照。启动后通过 execution_start、loop_event、execution_end 输出实时通知。
 - completed 映射 COMPLETED；stopped 映射 FAILED/loop_stopped 并保留 LoopResult。运行异常/协议违例使用安全错误结果，接受的取消请求在收尾后映射 CANCELLED；单次模型/工具 timeout 不自动视为取消。
 - Engine 独立保存内存状态与有界终态快照，运行中记录不淘汰。复制普通数据图；外部函数/闭包/带私有状态对象保留能力引用，不承诺隔离这些对象的内部状态。
 - 消费者提前退出请求取消并清理公开 Loop 迭代器与 Engine 自有资源；不能承诺已退出消费者收到末尾事件，不能强制结束任意更底层资源或回滚副作用。
-- ExecutionEvent 是内存通知，不是持久化事实；当前不读写 Session Event Log JSONL，不创建事务日志、事件重放、恢复或 Runtime Event Bus/SSE；Session FIFO 由 Agent 层负责。
+- ExecutionEvent 仍是内存通知；关键 Session/LLM/Tool/终态事实另经 Phase 2.4 Session Event Log 与全局 Journal 严格提交，重放只重建 Projection，不重新执行 LLM/Tool。Runtime Event Bus/SSE 仍未实现；Session FIFO 由 Agent 层负责。
 - Agent 层已统一 Session 生命周期、提交和内存 FIFO，不把调度放入 Engine 或 Loop；同 Session 在结果结算/上下文提交后才启动下一项，不同 Session 可并发。
 - Session 内部消费与外部观察解耦，观察流关闭/溢出不取消任务，最终结果独立可取。仅成功的完整 updatedContext 提交；失败/取消不更新历史。
 - Model、Tool、Loop、Engine 与 Manager 仍可独立复用；Composition 通过其已有构造函数装配，不调整既有签名。Service 和 CLI 不重复实现调度、上下文或 Loop 策略。
-- `node_modules/` 和 `dist/` 为忽略的生成目录；私有单包结构、ESM 与工程工具链保持不变。本阶段通过统一 Service 与 Bootstrap 接入本地 CLI；Session 日志读写和持久化恢复仍未实现。
+- `node_modules/` 和 `dist/` 为忽略的生成目录；私有单包结构、ESM 与工程工具链保持不变。统一 Service/Bootstrap 接入本地 CLI 与持久化恢复；Phase 2.3 HTTP/SSE 仍暂缓。
 - 能力子模块随真实实现创建本地 README/changes，不为其他未来能力建立空目录或占位接口。
 
 Logging 配置与安全规则见 [Runtime Logging](../src/runtime/logging/README.md)。模型细则见 [Model Contracts](../src/harness/contracts/model/README.md) / [Runtime Model](../src/runtime/model/README.md)，工具细则见 [Tool Contracts](../src/harness/contracts/tool/README.md) / [Runtime Tool](../src/runtime/tool/README.md)，Loop 规则见 [Phase 1.3](phase-1.3.md) 与 [Execution Loops](../src/execution/loops/README.md)；Engine 基线见 [Phase 1.4](phase-1.4.md) 和 [Execution Engine](../src/execution/engine/README.md)。Agent 行为见 [Phase 1.5](phase-1.5.md)、[Agent 模块](../src/agent/README.md) / [Agent Contracts](../src/harness/contracts/agent/README.md)。当前唯一阶段依据为 [Phase 2.1](phase-2.1.md)，应用接口与装配细节分别见 [Application](../src/application/README.md) 和 [Composition](../src/composition/README.md)。
@@ -205,7 +211,7 @@ CLI 本地模式不经过 HTTP。Service 不依赖终端、HTTP 或 Runtime；Bo
 
 未来 HTTP 可接入同一个应用实例的 service，不预先固定路由、SSE 或远程协议。
 
-Session Event Log 的物理读写唯一归 Runtime/Persistence，Engine/Agent 未来只提交领域事实。可靠提交、序列、幂等和“提交后发布”时序留待后续设计；不能把当前 AsyncIterable 直接接到 JSONL 写入器就宣称具有事件溯源或恢复能力。
+Session Event Log、Workspace Registry 与 MCP Registry 的物理读写唯一归 Runtime/Persistence，并以全局 Journal 的 COMMITTED 作为唯一可见边界。一个 PREPARED 可以固定多个目标 Operation；确认的 Workspace 写 ToolResult 与对应 settled 使用这一组合边界，避免分裂可见。Artifact Blob 在引用事务前原子发布，Event 保存不可变 Hash/Size/Media Type；Roll Forward 先于引用/孤儿判断，已提交引用缺失或损坏时 fail-closed。Engine/Agent/MCP 业务侧只提交领域事实；Event Replay 不重新执行模型或工具，动态 MCP 配置不写入任一 Session Event Log。
 
 ### 后续扩展目录方向（Phase 2/3+）
 
@@ -220,6 +226,7 @@ Session Event Log 的物理读写唯一归 Runtime/Persistence，Engine/Agent �
    harness/extension/            # Extension System
    harness/governance/           # Governance
    runtime/mcp/
+   runtime/artifact/
    runtime/skill/
    runtime/memory/
    runtime/event/

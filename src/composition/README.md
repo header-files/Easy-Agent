@@ -18,18 +18,23 @@
 | `models`                      | —                              | 必填显式列表，格式 `providerId/modelId`                                                                                                                   |
 | `defaultModel`                | `EASY_AGENT_DEFAULT_MODEL`     | 必须已在 `models` 中注册                                                                                                                                  |
 | `agent.maxModelRetries`       | `EASY_AGENT_MAX_MODEL_RETRIES` | `2`                                                                                                                                                       |
+| `agent.maxToolResultTokens`   | —                              | `4096`；正安全整数，限制模型请求中的派生 ToolResult 文本，不裁剪持久化事实                                                                                |
 | `cli.stream`                  | `EASY_AGENT_STREAM`            | `true`                                                                                                                                                    |
 | `logging.level`               | `LOG_LEVEL`                    | `info`                                                                                                                                                    |
 | `workspace.path`              | —                              | 可选默认 Workspace 根目录；存在则 register，否则 create；若持久化登记已存在但目录丢失则保留登记且不重建；支持前导 `~/`；相对路径/链接按物理路径判重与恢复 |
 | `workspace.approvalTimeoutMs` | —                              | 可选审批等待上限（与 toolTimeout 独立）                                                                                                                   |
 | `terminal.shell`              | —                              | 可选覆盖默认 Shell（POSIX `/bin/sh`，Windows `ComSpec`→`cmd.exe`）                                                                                        |
 | `persistence.dataDir`         | —                              | 可选本地数据目录；配置后启用 Journal/Event Log/Registry 与冷启动恢复；支持前导 `~/`                                                                       |
+| `mcp.servers.<id>`            | 字段内使用 `${ENV}` 引用       | 可选 MCP 首次 Bootstrap 配置；要求 `persistence.dataDir`，Registry 初始化后不再覆盖动态事实                                                               |
+| `mcp.approval`                | —                              | 默认 `always`；`tools` 可按工具名设 `always` / `never`，仅持久化策略                                                                                      |
 
 Provider ID 只表示配置实例身份，**不能**决定协议实现；实现由 `type` 选择。模型标识按第一个 `/` 拆分，上游 Model ID 可继续含 `/`。未知 `type`、未知 Provider、重复模型、未注册默认模型、非法 URL/密钥在启动时拒绝。不保留 Phase 1 单 `model` 配置兼容层。
 
 布尔环境值支持 true/false/1/0，日志级别忽略大小写和首尾空白。配置错误只返回固定字段说明，不回显原值、文件路径或 JSON 正文。
 
 示例见 [JSON 配置](../../easy-agent.config.example.json)。密钥可用配置明文或 `${ENV}` 引用进程环境变量，不写入会提交的示例或日志；本地 `easy-agent.config.json`、`easy-agent.config.local.json` 与 `.env` 已被 Git 忽略，仍需通过 `--config` 显式选取 JSON。连接信息不会进入 Session Context。
+
+MCP 配置使用项目现有 JSON Loader。stdio 默认 `legacy`，Streamable HTTP 默认 `auto`，可显式覆盖为 `legacy` / `auto` / `modern`；MCP Header/stdio env 只保存环境引用，不保存解析后的凭据。Bootstrap 必须有有效 `persistence.dataDir` 才接受 MCP 配置：先完成全局 Journal Roll Forward 与 Workspace 恢复，再首次导入或恢复 MCP Registry、校验 Workspace 绑定、构建 Manager 并连接 enabled Server。Registry 一旦写入初始化标记，后续启动 JSON 变化不会静默覆盖它。
 
 ## 装配与替换
 
@@ -51,7 +56,7 @@ try {
 
 默认关联链路：
 
-`Provider Type → Factory → Provider Instance → Model Registry → Model Router → DefaultAgentLoop`
+`Provider Type → Factory → Provider Instance → Model Registry → Model Router → Text-only Capabilities / Context Manager → DefaultAgentLoop`
 
 内置工厂（**按协议 type 选实现，绝不按 Provider ID 推断厂商；不内置厂商 baseURL**）：
 
@@ -77,7 +82,7 @@ bootstrap(config, {
 
 ## 生命周期与所有权
 
-应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的 Execution 句柄和异步变更操作用于关闭，不复制 Session 历史、队列或调度状态。
+应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的 Execution 句柄和异步变更操作用于关闭，不复制 Session 历史、队列或调度状态。MCP Client Manager 由 Composition 所有；仅在 Persistence、Registry、Workspace 安全协调均可用时把 MCP 目录附加到默认 ToolRegistry，并把该 Persistence Runtime 的 Artifact Store 注入结果适配器；退出逆序先撤下发布器再关闭 Manager。
 
 `dispose()` 同步关闭应用操作入口、返回同一个 Promise，然后取消全部已登记运行/排队任务、等待各自 `result`，并等待关闭前已受理的 Session/模型/Workspace 异步变更结算，再逆序释放 Persistence 与自有 Provider。清理采用既有协作语义，不设置隐藏超时。重复或取消回调重入 dispose 不会重复释放。退出后 Service 返回 `application_disposed`。
 
@@ -91,6 +96,6 @@ bootstrap(config, {
 - [bootstrap.ts](bootstrap.ts)：工厂映射、Registry/Router 装配与所有权；[lifecycle.ts](lifecycle.ts)：Service 关闭门及活跃句柄收尾。
 - [配置测试](../../tests/composition-config.test.ts)、[装配测试](../../tests/bootstrap.test.ts)：离线优先级、装配、失败回滚、自有资源、幂等/重入及协作清理。
 
-执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。阶段验收见 [Phase 2.4](../../docs/phase-2.4.md) §17 与 [Phase 2.2](../../docs/phase-2.2.md)，历史决策见 [changes.md](changes.md)。
+执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.4](../../docs/phase-2.4.md) §17 与 [Phase 2.2](../../docs/phase-2.2.md)，当前 MCP 范围见 [Phase 2.5](../../docs/phase-2.5.md)，历史决策见 [changes.md](changes.md)。
 
-配置 `persistence.dataDir` 时，Bootstrap 打开 Journal、**先**落盘冷启动 `interrupted_detected`、再登记默认 Workspace / 恢复 Session Projection，并注入严格提交门槛；详见 [Persistence README](../runtime/persistence/README.md)。HTTP Server、Provider 热更新、Docker/OS 沙箱及后续能力未实现。
+配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记默认 Workspace / 恢复 Session Projection、恢复/首次导入 MCP Registry、启动 MCP Client Manager，并以持久化配置把 MCP Tool 发布到默认通用执行链；详见 [Persistence README](../runtime/persistence/README.md)。Bootstrap 同时装配 Phase 2.5.8 的文本-only Capabilities Resolver 与默认 Context Manager。Application/CLI 的 MCP 管理命令、HTTP Server、Provider 热更新、完整多模态 Provider、复杂上下文压缩及后续能力未实现。

@@ -4,6 +4,7 @@ import type { PersistenceRuntime } from './persistence-runtime.ts';
 import type {
   SessionEventDraft,
   WorkspaceRecordDraft,
+  McpRecordDraft,
 } from './session-write-coordinator.ts';
 
 /**
@@ -29,6 +30,10 @@ export class PersistenceBridge {
 
   get lifecycle() {
     return this.runtime.lifecycle;
+  }
+
+  get artifacts() {
+    return this.runtime.artifacts;
   }
 
   /** @internal Test-only: next `count` refreshes after commit throw. */
@@ -72,6 +77,37 @@ export class PersistenceBridge {
     }
     await this.refreshAfterCommit(outcome.transactionId);
     return outcome.transactionId;
+  }
+
+  async requireMcpRecords(drafts: readonly McpRecordDraft[]): Promise<string> {
+    const outcome = await this.runtime.commitMcpRecords(
+      drafts,
+      this.takeCommitHooks(),
+    );
+    if (outcome.status !== 'committed') throw outcome.error;
+    await this.refreshAfterCommit(outcome.transactionId);
+    return outcome.transactionId;
+  }
+
+  async requireSessionAndWorkspace(
+    sessionId: string,
+    sessionDrafts: readonly SessionEventDraft[],
+    workspaceDrafts: readonly WorkspaceRecordDraft[],
+  ): Promise<string> {
+    const outcome = await this.runtime.commitSessionAndWorkspace(
+      sessionId,
+      sessionDrafts,
+      workspaceDrafts,
+      this.takeCommitHooks(),
+    );
+    if (outcome.status !== 'committed') throw outcome.error;
+    await this.refreshAfterCommit(outcome.transactionId);
+    return outcome.transactionId;
+  }
+
+  /** Non-destructive orphan audit; committed/roll-forward references are retained. */
+  async listArtifactOrphans() {
+    return this.runtime.listArtifactOrphans();
   }
 
   private takeCommitHooks(): DurableFsHooks | undefined {

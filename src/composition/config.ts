@@ -1,4 +1,10 @@
 import type { LogLevel } from '../runtime/logging/index.ts';
+import {
+  McpConfigurationError,
+  parseMcpConfig,
+  type McpConfig,
+  type McpConfigInput,
+} from '../runtime/mcp/index.ts';
 import { parseModelId } from '../runtime/model/index.ts';
 
 /** Protocol implementation id — never a vendor name. */
@@ -21,7 +27,7 @@ export interface EasyAgentConfig {
   providers: Readonly<Record<string, ProviderConfig>>;
   models: readonly string[];
   defaultModel: string;
-  agent: { maxModelRetries: number };
+  agent: { maxModelRetries: number; maxToolResultTokens: number };
   cli: { stream: boolean };
   logging: { level: LogLevel };
   workspace?: {
@@ -35,6 +41,8 @@ export interface EasyAgentConfig {
     /** Local data directory for Journal / Event Log / Workspace Registry. */
     dataDir: string;
   };
+  /** First-bootstrap MCP input; durable Registry becomes authoritative. */
+  mcp?: McpConfig;
 }
 
 export interface EasyAgentConfigInput {
@@ -47,6 +55,7 @@ export interface EasyAgentConfigInput {
   workspace?: EasyAgentConfig['workspace'];
   terminal?: EasyAgentConfig['terminal'];
   persistence?: EasyAgentConfig['persistence'];
+  mcp?: McpConfigInput;
 }
 
 export class ConfigurationError extends Error {
@@ -231,12 +240,16 @@ export function resolveConfig(
     let providerSource: unknown;
     let modelSource: unknown;
     let defaultModel: unknown;
-    let agent: Record<string, unknown> = { maxModelRetries: 2 };
+    let agent: Record<string, unknown> = {
+      maxModelRetries: 2,
+      maxToolResultTokens: 4096,
+    };
     let cli: Record<string, unknown> = { stream: true };
     let logging: Record<string, unknown> = { level: 'info' };
     let workspace: Record<string, unknown> = {};
     let terminal: Record<string, unknown> = {};
     let persistence: Record<string, unknown> = {};
+    let mcpSource: unknown;
     for (const source of sources) {
       const root = section(source, [
         'providers',
@@ -248,11 +261,15 @@ export function resolveConfig(
         'workspace',
         'terminal',
         'persistence',
+        'mcp',
       ]);
       if (root.providers !== undefined) providerSource = root.providers;
       if (root.models !== undefined) modelSource = root.models;
       if (root.defaultModel !== undefined) defaultModel = root.defaultModel;
-      agent = { ...agent, ...section(root.agent, ['maxModelRetries']) };
+      agent = {
+        ...agent,
+        ...section(root.agent, ['maxModelRetries', 'maxToolResultTokens']),
+      };
       cli = { ...cli, ...section(root.cli, ['stream']) };
       logging = { ...logging, ...section(root.logging, ['level']) };
       workspace = {
@@ -264,6 +281,7 @@ export function resolveConfig(
         ...persistence,
         ...section(root.persistence, ['dataDir']),
       };
+      if (root.mcp !== undefined) mcpSource = root.mcp;
     }
     const resolvedProviders = providers(providerSource, env);
     const resolvedModels = models(modelSource, resolvedProviders);
@@ -279,6 +297,14 @@ export function resolveConfig(
       agent.maxModelRetries < 0
     ) {
       invalid('agent.maxModelRetries');
+    }
+    if (
+      typeof agent.maxToolResultTokens !== 'number' ||
+      !Number.isSafeInteger(agent.maxToolResultTokens) ||
+      agent.maxToolResultTokens <= 0 ||
+      agent.maxToolResultTokens > 100_000_000
+    ) {
+      invalid('agent.maxToolResultTokens');
     }
     if (typeof cli.stream !== 'boolean') invalid('cli.stream');
     if (
@@ -318,7 +344,10 @@ export function resolveConfig(
       providers: resolvedProviders,
       models: resolvedModels,
       defaultModel,
-      agent: { maxModelRetries: agent.maxModelRetries },
+      agent: {
+        maxModelRetries: agent.maxModelRetries,
+        maxToolResultTokens: agent.maxToolResultTokens,
+      },
       cli: { stream: cli.stream },
       logging: { level: logging.level as LogLevel },
       ...(workspace.path === undefined &&
@@ -344,9 +373,13 @@ export function resolveConfig(
       ...(terminal.shell === undefined
         ? {}
         : { terminal: { shell: terminal.shell as string } }),
+      ...(mcpSource === undefined ? {} : { mcp: parseMcpConfig(mcpSource) }),
     };
   } catch (error) {
     if (error instanceof ConfigurationError) throw error;
+    if (error instanceof McpConfigurationError) {
+      throw new ConfigurationError(error.message);
+    }
     throw new ConfigurationError();
   }
 }

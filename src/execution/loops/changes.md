@@ -2,6 +2,24 @@
 
 > 当前实现见 [README.md](README.md)。按真实日期追加，保留同主题演进，不把未来能力写成已完成。
 
+## 2026-12-01 — Phase 2.5.8 请求前 Context 投影
+
+- 主题 ID：`execution.context.phase-2.5.8`
+- 变更前：Loop 将 ToolResult 的既有 content 直接回填，完整 data 不进入 Session 消息。
+- 变更后：权威历史保留完整 data；每次模型请求前按固定 Model ID 的 Capabilities 和 `maxToolResultTokens` 生成派生消息，完整 data 不传 Provider。
+- 修改原因：预算裁剪和多模态降级不能覆盖可靠 ToolResult 事实，重启续聊也不能丢结构化内容。
+- 兼容取舍：默认注入文本-only Resolver；现有自定义 Loop 不受影响，不新增模型/工具重试或完整多模态 Provider。
+- 验证：`tests/context-manager.test.ts`、`tests/agent-loop-integration.test.ts`。
+
+## 2026-12-01 — Phase 2.5.7 保留富 ToolResult 事件事实
+
+- 主题 ID：`execution.tool-result.phase-2.5.7`
+- 变更前：Loop 的防御性 ToolResult 快照只复制字符串，新增 data 会在 tool_result 事件中丢失。
+- 变更后：快照验证并复制通用 ToolResultData 与完整稳定错误码；当前 ModelMessage 仍只使用 content/isError 安全投影。
+- 修改原因：原始结果应由 Event/Artifact 可靠保存，不能因 Loop 防御性复制被静默裁剪；能力投影不在本阶段提前实现。
+- 影响范围：DefaultAgentLoop 快照与事件；模型请求协议不变。
+- 验证：`tests/artifact-store.test.ts` 及 Agent Loop 回归。
+
 ## 2026-11-22 — 建立 Phase 1.3 DefaultAgentLoop 实现基线
 
 - 主题 ID：`execution.default-agent-loop`
@@ -41,3 +59,12 @@
 - 修改原因：Session 可并发共享默认 Loop，持久化事件必须始终归属实际执行。
 - 验证：`tests/agent-loop-control.test.ts` 并发执行回归用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-01 — Execution 启动时固定 Tool Binding
+
+- 主题 ID：`execution.loop.tool-binding.phase-2.5.4`
+- 变更前：Loop 只固定模型可见声明，Executor 在工具调用时仍查实时 Registry，可能出现 Spec 与 Handler 漂移。
+- 变更后：惰性 run 真正开始时、首次模型请求前取得一次 ToolBindingLease；prepare 与绑定 Executor 共用该快照，全部退出路径释放 Lease。
+- 修改原因：保证 ToolSpec/ToolHandler 同版本，并让 MCP Generation 在 disable/update/uninstall 后安全排空旧 Execution。
+- 兼容取舍：ToolRegistry/Executor 新能力为可选；旧实现使用静态兼容目录。Loop 不依赖 MCP 类型、不增加工具重试或参数迁移。
+- 验证：既有 Loop 控制/并发回归，以及 `tests/agent-loop-integration.test.ts` 的运行中注销快照用例。

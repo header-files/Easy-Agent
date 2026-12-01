@@ -5,6 +5,13 @@ import type {
   SessionSummary,
 } from '../harness/contracts/agent/index.ts';
 import type { ModelDescriptor } from '../harness/contracts/model/index.ts';
+import type { ArtifactReference } from '../harness/contracts/artifact/index.ts';
+import type {
+  McpApprovalConfig,
+  McpServerConfig,
+  McpServerConnectionState,
+  McpSafeErrorSnapshot,
+} from '../runtime/mcp/index.ts';
 import type {
   ApprovalDecision,
   ApprovalRequest,
@@ -27,6 +34,61 @@ export interface ExecutionInfo {
   readonly result?: unknown;
   /** Present for failed executions when a durable error was recorded. */
   readonly error?: unknown;
+}
+
+/** Credential-free MCP server view for management surfaces. */
+export interface McpServerInfo {
+  readonly serverId: string;
+  readonly transport: McpServerConfig['transport'];
+  readonly protocolMode: McpServerConfig['protocol']['mode'];
+  readonly enabled: boolean;
+  readonly state: McpServerConnectionState;
+  readonly negotiatedProtocolVersion?: string;
+  readonly protocolEra?: 'legacy' | 'modern';
+  readonly lastError?: McpSafeErrorSnapshot;
+  readonly reconnectAttempt: number;
+  readonly nextReconnectAt?: number;
+  readonly toolCount: number;
+  readonly currentGenerationId?: string;
+  readonly drainingGenerationCount: number;
+  readonly workspaceId?: string;
+}
+
+/** SDK-independent MCP tool diagnostics; schemas are trusted discovery output. */
+export interface McpToolInfo {
+  readonly registeredName: string;
+  readonly serverId: string;
+  readonly originalName: string;
+  readonly available: boolean;
+  readonly title?: string;
+  readonly description?: string;
+  readonly approval: 'always' | 'never';
+  readonly workspaceAccess: 'none' | 'read' | 'write';
+  readonly workspaceId?: string;
+  readonly generationId?: string;
+  readonly toolRevision?: string;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  readonly outputSchema?: Readonly<Record<string, unknown>>;
+  readonly unavailableReason?: string;
+}
+
+/** Safe durable call history. Arguments, result content and credentials are omitted. */
+export interface McpToolCallTrace {
+  readonly timestamp: string;
+  readonly sessionId: string;
+  readonly executionId?: string;
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly resultStatus?: 'success' | 'error';
+  readonly errorCode?: string;
+  readonly uncertain: boolean;
+  readonly approvalHistory: readonly string[];
+  readonly artifactReferences: readonly ArtifactReference[];
+}
+
+export interface McpServerRegistrationInput {
+  readonly config: McpServerConfig;
+  readonly approval?: McpApprovalConfig;
 }
 
 /** Transport-neutral application entry; queue, context and execution stay in Agent. */
@@ -65,17 +127,38 @@ export interface AgentApplicationService {
   listPendingApprovals(): readonly ApprovalRequest[];
   decideApproval(id: string, decision: ApprovalDecision): ApprovalRequest;
   subscribeApprovals(listener: (request: ApprovalRequest) => void): () => void;
+
+  listMcpServers(): readonly McpServerInfo[];
+  getMcpServer(serverId: string): McpServerInfo | undefined;
+  registerMcpServer(
+    serverId: string,
+    input: McpServerRegistrationInput,
+  ): Promise<McpServerInfo>;
+  updateMcpServer(
+    serverId: string,
+    input: McpServerRegistrationInput,
+  ): Promise<McpServerInfo>;
+  enableMcpServer(serverId: string): Promise<McpServerInfo>;
+  disableMcpServer(serverId: string): Promise<McpServerInfo>;
+  removeMcpServer(serverId: string): Promise<boolean>;
+  reconnectMcpServer(serverId: string): Promise<McpServerInfo>;
+  refreshMcpServerTools(serverId: string): Promise<McpServerInfo>;
+  listMcpTools(serverId?: string): readonly McpToolInfo[];
+  getMcpTool(registeredName: string): McpToolInfo | undefined;
+  listMcpToolCallTraces(sessionId?: string): readonly McpToolCallTrace[];
 }
 
 export type AgentApplicationErrorCode =
   | 'invalid_input'
   | 'session_not_found'
+  | 'mcp_server_not_found'
   | 'operation_failed'
   | 'application_disposed';
 
 const messages: Record<AgentApplicationErrorCode, string> = {
   invalid_input: 'Application input or session options are invalid.',
   session_not_found: 'Session was not found.',
+  mcp_server_not_found: 'MCP server was not found.',
   operation_failed: 'Application operation failed.',
   application_disposed: 'Application is shutting down or has been disposed.',
 };

@@ -5,6 +5,7 @@ import type {
 } from '../harness/contracts/execution/index.ts';
 import { record, invalidInput } from './session-config.ts';
 import { snapshot } from './snapshots.ts';
+import { normalizeToolResultData } from '../runtime/tool/tool-result-data.ts';
 
 function normalized(
   source: Record<string, unknown>,
@@ -66,14 +67,27 @@ function captureContext(
       }
       fields = { role, content, toolCalls };
     } else if (role === 'tool') {
-      const { toolCallId, isError } = message;
+      const { toolCallId, isError, data } = message;
       if (
         typeof content !== 'string' ||
         typeof toolCallId !== 'string' ||
         (isError !== undefined && typeof isError !== 'boolean')
       )
         return invalidInput();
-      fields = { role, content, toolCallId, isError };
+      let normalizedData;
+      try {
+        normalizedData =
+          data === undefined ? undefined : normalizeToolResultData(data);
+      } catch {
+        return invalidInput();
+      }
+      fields = {
+        role,
+        content,
+        toolCallId,
+        isError,
+        data: normalizedData,
+      };
     } else return invalidInput();
     materialized.set(message, normalized(message, fields));
     copied.push(message);

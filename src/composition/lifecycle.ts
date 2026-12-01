@@ -115,6 +115,54 @@ export function manageLifecycle(delegate: AgentApplicationService) {
       check();
       return delegate.subscribeApprovals(listener);
     },
+    listMcpServers() {
+      check();
+      return delegate.listMcpServers();
+    },
+    getMcpServer(id) {
+      check();
+      return delegate.getMcpServer(id);
+    },
+    registerMcpServer(id, input) {
+      check();
+      return track(Promise.resolve(delegate.registerMcpServer(id, input)));
+    },
+    updateMcpServer(id, input) {
+      check();
+      return track(Promise.resolve(delegate.updateMcpServer(id, input)));
+    },
+    enableMcpServer(id) {
+      check();
+      return track(Promise.resolve(delegate.enableMcpServer(id)));
+    },
+    disableMcpServer(id) {
+      check();
+      return track(Promise.resolve(delegate.disableMcpServer(id)));
+    },
+    removeMcpServer(id) {
+      check();
+      return track(Promise.resolve(delegate.removeMcpServer(id)));
+    },
+    reconnectMcpServer(id) {
+      check();
+      return track(Promise.resolve(delegate.reconnectMcpServer(id)));
+    },
+    refreshMcpServerTools(id) {
+      check();
+      return track(Promise.resolve(delegate.refreshMcpServerTools(id)));
+    },
+    listMcpTools(id) {
+      check();
+      return delegate.listMcpTools(id);
+    },
+    getMcpTool(name) {
+      check();
+      return delegate.getMcpTool(name);
+    },
+    listMcpToolCallTraces(id) {
+      check();
+      return delegate.listMcpToolCallTraces(id);
+    },
   };
   return {
     service,

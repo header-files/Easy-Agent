@@ -12,8 +12,11 @@
 - Model Runtime：模型适配、调用与 Provider 实现，通过既有 Logger 门面记录请求生命周期。
 - Tool Runtime：本地工具注册、参数校验、执行控制和 Model 数据桥接。
 - Workspace / Approval：进程内 Workspace 管理、读写锁、UNSAFE 与审批门控（Phase 2.2）。
-- Persistence：Transaction Journal、Session Event Log、Workspace Registry、Roll Forward 与 Projection（Phase 2.4）。
-- MCP / Skill，以及 Event Bus、Resource、Sandbox 等实际服务，在后续对应阶段开发。
+- Persistence：Transaction Journal、Session Event Log、Workspace/MCP Registry、跨目标结果事务、Roll Forward 与 Projection（Phase 2.4、2.5.5、2.5.7）。
+- Artifact：Phase 2.5.7 提供 SHA-256 内容寻址、原子发布、容量/完整性校验与非破坏性孤儿审计。
+- Context：Phase 2.5.8 提供能力感知、受 Token Budget 约束的 ToolResult 请求级派生投影。
+- MCP：Phase 2.5.1～2.5.7 已提供官方 SDK v2、Transport/协议策略、Client Manager、原子目录/Tool Adapter、Execution Binding、Server Generation、严格持久化 Registry、Workspace 写活动安全与完整多类型结果；正式 Application/CLI 管理仍未开放。
+- Skill，以及 Event Bus、Resource、Sandbox 等实际服务，在后续对应阶段开发。
 
 ## 不负责的内容
 
@@ -23,7 +26,7 @@
 
 ## 当前实现状态
 
-**Logging、Model System（含 Registry/Router 与 Responses）、Tool Runtime、Workspace、Approval 与 Persistence 已完成，由 Composition 统一装配。**
+**Logging、Model System（含 Registry/Router 与 Responses）、Tool Runtime、Workspace、Approval、Persistence 与最小 Context Manager 已完成，由 Composition 统一装配；MCP 已完成 Phase 2.5.1～2.5.8 的连接、可靠执行、Artifact 结果与能力感知模型投影，并仅在有效 dataDir 下正式发布工具。**
 
 - [`logging/index.ts`](logging/index.ts) 提供供应商无关的 Logger 与 Pino 实现，支持四级结构化日志、错误信息、子 logger、环境级别、stderr 和脱敏，行为详见 [Logging README](logging/README.md)。
 - [`model/index.ts`](model/index.ts) 提供 `OpenAICompatibleModelClient`、`OpenAIResponsesModelClient`、`DefaultModelRegistry` 与 `ModelRouter`，行为详见 [Model README](model/README.md)。
@@ -31,13 +34,16 @@
 - [`workspace/index.ts`](workspace/index.ts) 提供 WorkspaceManager、AccessCoordinator、PathResolver；详见 [Workspace README](workspace/README.md)。
 - [`approval/index.ts`](approval/index.ts) 提供进程内 ApprovalService；详见 [Approval README](approval/README.md)。
 - [`persistence/index.ts`](persistence/index.ts) 提供 Journal、Coordinator、Roll Forward、Projection 与 PersistenceBridge；详见 [Persistence README](persistence/README.md)。
+- [`mcp/index.ts`](mcp/index.ts) 提供 MCP 配置、SDK/Transport Adapter、Client Manager、不可变工具目录、稳定名称映射、原子 ToolRegistry 发布、Generation Lease 和严格持久化 Registry；详见 [MCP README](mcp/README.md)。
+- [`artifact/index.ts`](artifact/index.ts) 提供不解释 MCP 的不可变内容寻址 Blob；详见 [Artifact README](artifact/README.md)。
+- [`context/index.ts`](context/index.ts) 提供默认 Context Manager 与当前 Provider 的文本-only 能力声明；详见 [Context README](context/README.md)。
 - Model 与 Tool 复用既有 Logger，默认提供生命周期日志并允许构造时注入。日志只记录可诊断的白名单元数据；日志故障不改变结果或清理语义。
 
 不新增 Event Bus、Docker/OS 沙箱或 HTTP 事件订阅。
 
 ## 后续实现范围
 
-按后续授权逐步增加其他模型协议、MCP / Skill 等能力；本模块不提供队列、自动重试、热更新或智能 Fallback。模型—工具—模型策略已由 Execution 的 DefaultAgentLoop 实现，Engine 负责独立运行机制，均不下沉到 Runtime。
+下一授权步骤为 Phase 2.5.9 Application/CLI MCP 管理入口。Artifact 保存原始事实，Context Manager 生成请求级派生视图；当前内置 Provider 仍为文本-only，不实现完整多模态编码或复杂上下文压缩。模型—工具—模型策略仍由 Execution 的 DefaultAgentLoop 实现。
 
 ## 协作与边界
 
@@ -55,10 +61,13 @@ Model 与 Tool 分别通过 Harness 的 ModelClient / ToolRegistry / ToolExecuto
 `npm test` 执行 Logging、Model/Tool 公共契约、Adapter、Schema、工具执行、并发隔离、生命周期日志及工程 smoke 离线测试，不需要真实密钥或外部服务。完整质量命令见 [工程规范](../../docs/conventions.md)。
 
 - [全局架构](../../docs/architecture.md)
-- [当前阶段范围](../../docs/phase-2.2.md)
+- [当前阶段范围](../../docs/phase-2.5.md)
 - [Logging 说明](logging/README.md) / [时间线](logging/changes.md)
 - [Model 说明](model/README.md) / [时间线](model/changes.md)
 - [Tool 说明](tool/README.md) / [时间线](tool/changes.md)
 - [Workspace 说明](workspace/README.md) / [时间线](workspace/changes.md)
 - [Approval 说明](approval/README.md) / [时间线](approval/changes.md)
+- [MCP 说明](mcp/README.md) / [时间线](mcp/changes.md)
+- [Artifact 说明](artifact/README.md) / [时间线](artifact/changes.md)
+- [Context 说明](context/README.md) / [时间线](context/changes.md)
 - [Runtime 变更时间线](changes.md)

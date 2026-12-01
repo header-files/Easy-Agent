@@ -3,7 +3,7 @@ import type {
   ModelParameters,
   ModelToolDefinition,
 } from '../../harness/contracts/model/index.ts';
-import type { ToolRegistry } from '../../harness/contracts/tool/index.ts';
+import type { ToolCatalog } from '../../harness/contracts/tool/index.ts';
 import { toModelToolDefinition } from '../../runtime/tool/model-bridge.ts';
 import {
   copyData,
@@ -18,9 +18,10 @@ export interface DefaultAgentLoopOptions {
   maxModelRetries?: number;
   modelTimeoutMs?: number;
   toolTimeoutMs?: number;
+  maxToolResultTokens?: number;
 }
 
-export function prepare(context: AgentLoopContext, registry: ToolRegistry) {
+export function prepare(context: AgentLoopContext, registry: ToolCatalog) {
   if (!object(context)) return invalidContext();
   const { input, context: history, config, control } = context;
   if (!object(input) || !object(history) || !object(config) || !object(control))
@@ -43,12 +44,26 @@ export function prepare(context: AgentLoopContext, registry: ToolRegistry) {
   if (extension !== undefined && !object(extension)) return invalidContext();
   const raw = extension === undefined ? {} : copyData(extension);
   if (!object(raw)) return invalidContext();
-  const { maxModelRetries: retries, modelTimeoutMs, toolTimeoutMs } = raw;
+  const {
+    maxModelRetries: retries,
+    modelTimeoutMs,
+    toolTimeoutMs,
+    maxToolResultTokens: rawToolResultTokens,
+  } = raw;
   const maxModelRetries = retries === undefined ? 2 : retries;
+  const maxToolResultTokens =
+    rawToolResultTokens === undefined ? 4096 : rawToolResultTokens;
   if (
     typeof maxModelRetries !== 'number' ||
     !Number.isSafeInteger(maxModelRetries) ||
     maxModelRetries < 0
+  )
+    return invalidContext();
+  if (
+    typeof maxToolResultTokens !== 'number' ||
+    !Number.isSafeInteger(maxToolResultTokens) ||
+    maxToolResultTokens <= 0 ||
+    maxToolResultTokens > 100_000_000
   )
     return invalidContext();
   for (const value of [modelTimeoutMs, toolTimeoutMs]) {
@@ -64,6 +79,7 @@ export function prepare(context: AgentLoopContext, registry: ToolRegistry) {
   const options: Required<Pick<DefaultAgentLoopOptions, 'maxModelRetries'>> &
     DefaultAgentLoopOptions = {
     maxModelRetries,
+    maxToolResultTokens,
     ...(modelTimeoutMs === undefined
       ? {}
       : { modelTimeoutMs: modelTimeoutMs as number }),

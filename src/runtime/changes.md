@@ -28,6 +28,81 @@
 
 Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追加如下。
 
+### 2026-12-01 — Phase 2.5.8 最小 Context Manager
+
+- 主题 ID：`runtime.context.phase-2.5.8`
+- 变更前：Runtime 保存完整 Artifact/ToolResult，但模型链只消费既有字符串。
+- 变更后：新增通用 Context 能力域；文本/JSON 投影、重复 JSON 抑制、Resource Link 不抓取、图片/音频 Artifact 降级、最新结果优先预算裁剪与文本-only Provider 声明。
+- 修改原因：完整结果是事实，模型可见输入必须是能力和预算约束下的派生视图。
+- 影响范围：Runtime Context/Model、Execution Loop、Persistence Message Projection 与 Composition。
+- 现行说明：[Context](context/README.md)、[Model](model/README.md)。
+
+### 2026-12-01 — Phase 2.5.7 Artifact 与可靠 ToolResult
+
+- 主题 ID：`runtime.tool-result.phase-2.5.7`
+- 变更前：多类型 MCP 结果无法可靠保存，确认结果与 Workspace settled 是分离事务。
+- 变更后：新增通用 Artifact Store、多类型 ToolResult Materializer、完整结果 Projection/重启校验及 Session+Workspace 组合提交；孤儿仅审计不自动删除。
+- 修改原因：落实 Phase 2.5 完整结果、Hash 一致性、写失败不产生成功和 Roll Forward 安全边界。
+- 影响范围：Runtime Artifact/MCP/Tool/Persistence、Harness 通用契约、Execution 快照与 Composition 注入。
+- 现行说明：[Artifact](artifact/README.md)、[MCP](mcp/README.md)、[Persistence](persistence/README.md)。
+
+### 2026-12-01 — Phase 2.5.6 MCP 可靠调用边界
+
+- 主题 ID：`runtime.mcp.reliable-call.phase-2.5.6`
+- 变更前：MCP Registry/Generation 已完成，正式工具执行因 Workspace 写安全缺口保持关闭。
+- 变更后：MCP 写调用复用统一审批、锁、超时/取消并增加持久化 intent/settled/UNSAFE；固定 Workspace 策略生效，正式默认执行链开放且不自动重发。
+- 修改原因：满足 Phase 2.5 第六步可靠执行与冷启动安全要求。
+- 影响范围：MCP、Tool、Workspace、Persistence、Composition/Application；Artifact 未提前实现。
+- 现行说明：[MCP README](mcp/README.md)。
+
+### 2026-12-01 — Phase 2.5.5 MCP Registry 与持久化投影
+
+- 主题 ID：`runtime.mcp.registry.phase-2.5.5`
+- 变更前：MCP 动态管理仅进程内；Persistence 只处理 Session/Workspace 目标。
+- 变更后：MCP Registry 复用全局 Journal/Projection，严格提交后才同步 Client Manager；Workspace lifecycle 同时协调 Session 与 MCP 引用。
+- 修改原因：完成重启一致性、首次导入与 Workspace 删除竞态要求，同时保持 MCP 细节不进入通用 Harness 契约。
+- 影响范围：Runtime MCP/Persistence；详见 [MCP 时间线](mcp/changes.md) 与 [Persistence 时间线](persistence/changes.md)。
+- 现行说明：[README.md](README.md)、[MCP README](mcp/README.md)、[Persistence README](persistence/README.md)。
+
+### 2026-12-01 — Phase 2.5.4 Tool Binding 与 MCP Generation
+
+- 主题 ID：`runtime.mcp.generation.phase-2.5.4`
+- 变更前：MCP 目录静态发布且调用当前连接，Tool Runtime 无 Execution 级资源 Lease。
+- 变更后：通用 Registry/Executor 支持 Binding；MCP Manager/Adapter 以 Generation 原子发布并排空旧引用，支持进程内 Server 增删改启停。
+- 修改原因：旧 Execution 必须在 disable/update/remove 后继续使用原 Spec、Handler 和连接，新 Execution 只见最新目录。
+- 影响范围：Runtime Tool/MCP、Execution Loop 与 Harness Tool；正式入口和持久化 Registry 留到 2.5.5。
+- 现行说明：[MCP README](mcp/README.md)、[Tool README](tool/README.md)。
+
+### 2026-11-30 — Phase 2.5.3 MCP Tool Adapter 与统一执行链
+
+- 主题 ID：`runtime.mcp.tool-adapter.phase-2.5.3`
+- 变更前：MCP Client Manager 只提供连接和发现目录，不能通过现有 Tool Runtime 调用。
+- 变更后：新增稳定名称/原始名映射、Schema 与审批策略预检、单次 SDK Tool Call、Tool Handler 及安全结果投影；MCP Tool 进入既有 Registry/Guarded Executor/Approval/Loop 链路。
+- 修改原因：完成 Phase 2.5.3，同时保持 MCP SDK 与 Harness 通用 Tool 契约解耦。
+- 影响范围：Runtime MCP 公共导出和测试；未修改 Harness Tool 公共契约，未接入默认 Composition/Application/CLI，也未提前实现 2.5.4 Generation。
+- 依据/验证：详见 [MCP 时间线](mcp/changes.md) 与本次任务交付。
+- 现行说明：[README.md](README.md)、[MCP README](mcp/README.md)。
+
+### 2026-11-30 — Phase 2.5.2 MCP Client Manager 与工具发现
+
+- 主题 ID：`runtime.mcp.client-manager.phase-2.5.2`
+- 变更前：MCP 只有单连接 SDK/Transport 基础设施。
+- 变更后：Runtime 增加共享 Client Manager，提供多 Server 故障隔离、有限退避重连、分页工具发现、限制校验、变化通知和原子不可变目录；断连工具只保留诊断描述，不再对新调用方发布。
+- 修改原因：完成 Phase 2.5.2，同时把 SDK 生命周期与后续 Tool Adapter/Execution Binding 隔离。
+- 影响范围：Runtime MCP 公共导出和测试；未修改 Harness Tool 公共契约，未接入 Composition Bootstrap、Application 或持久化。
+- 依据/验证：详见 [MCP 时间线](mcp/changes.md) 与本次任务交付。
+- 现行说明：[README.md](README.md)、[MCP README](mcp/README.md)。
+
+### 2026-11-30 — Phase 2.5.1 MCP 连接基础设施
+
+- 主题 ID：`runtime.mcp.transport.phase-2.5.1`
+- 变更前：Runtime 仅将 MCP 列为未来能力，没有 SDK、Transport 或连接抽象。
+- 变更后：新增独立 `runtime/mcp` 能力域，使用官方 Client SDK v2.4.0，提供安全配置、stdio / Streamable HTTP、Legacy / Auto / Modern、最小 Capabilities、关闭自动 `input_required`、连接清理及错误映射。
+- 修改原因：按 Phase 2.5.1 建立后续 Client Manager 与 Tool Adapter 可复用的 SDK 边界，同时不把 SDK 类型泄漏到 Harness/Execution。
+- 影响范围：Runtime MCP、Composition 配置、依赖与测试；没有 ToolRegistry、Application、Registry 或持久化行为。
+- 依据/验证：详见 [MCP 时间线](mcp/changes.md) 与本次任务交付。
+- 现行说明：[README.md](README.md)、[MCP README](mcp/README.md)。
+
 ### 2026-11-21 — 新增 Logging 基础设施
 
 - 主题 ID：`runtime.logging`

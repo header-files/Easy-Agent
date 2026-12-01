@@ -10,6 +10,8 @@
 
 统一实现 [Harness ModelClient](../../harness/contracts/model/README.md) 的 `generate()` / `stream()`。使用 Node.js 内置 `fetch` 和标准 Web Streams，复用已完成的 [Logging 基础设施](../logging/README.md)。模型认证配置由调用方/Composition 显式传入。
 
+当前两种内置 Adapter 的真实输入能力均为文本-only。若请求含 Context Manager 为支持多模态的自定义 Provider 准备的 `artifactInputs`，内置 Adapter 在网络请求前返回 `unsupported_capability`，不会静默丢弃或把 Artifact/Base64 当文字发送。
+
 本模块负责模型请求、协议映射、流式组装、错误归一、请求资源生命周期以及启动期模型路由。它不管理 Session 当前模型，不执行 ToolCall，不提供 Agent Loop、Execution Engine、CLI、自动 Fallback 或热更新。
 
 ## 对外入口

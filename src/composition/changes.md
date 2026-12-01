@@ -26,6 +26,52 @@
 
 ## 变更时间线
 
+### 2026-12-01 — Phase 2.5.8 装配 Context 与文本能力
+
+- 主题 ID：`composition.context.phase-2.5.8`
+- 变更前：Bootstrap 将 Router 直接注入 Loop，配置只有模型重试预算。
+- 变更后：显式装配 DefaultContextManager 与文本-only Capabilities Resolver；JSON 增加 `agent.maxToolResultTokens`，默认 4096，并写入 defaultAgentLoop 扩展。
+- 修改原因：请求级 ToolResult 投影需要稳定能力声明和可配置预算，且沿用既有 JSON/Composition 边界。
+- 影响范围：配置、Bootstrap、示例与测试；未增加 2.5.9 MCP 管理命令。
+- 验证：`tests/composition-config.test.ts`、`tests/context-manager.test.ts`。
+
+### 2026-12-01 — Phase 2.5.7 注入持久化 Artifact Store
+
+- 主题 ID：`composition.mcp-artifact.phase-2.5.7`
+- 变更前：MCP Adapter 只获得 Registry/Workspace 安全依赖，正式入口无法保存富结果。
+- 变更后：Bootstrap 将同一 Persistence Runtime 所有的 Artifact Store 注入 MCP Result Adapter；启动时已完成 Roll Forward 与引用完整性校验。
+- 修改原因：正式 MCP 工具的多类型结果必须与其 Event Log/Journal 使用同一 dataDir 生命周期。
+- 影响范围：默认 Bootstrap 装配；不增加 Application/CLI 管理入口，也不实现 2.5.8 能力投影。
+- 验证：`tests/artifact-store.test.ts` 及正式 MCP Composition 回归。
+
+### 2026-12-01 — Phase 2.5.6 正式 MCP Tool 安全发布
+
+- 主题 ID：`composition.mcp-tool-publication.phase-2.5.6`
+- 变更前：Bootstrap 启动 Manager 但不附加 ToolRegistry。
+- 变更后：有效 Persistence/Registry/Workspace Coordinator 全部就绪后，以持久化审批和 Workspace 策略创建 Adapter并附加默认 ToolRegistry；释放时先撤发布再关闭 Manager。
+- 修改原因：写 activity intent/UNSAFE 已落地，满足正式执行入口的安全前置条件。
+- 影响范围：默认 Composition；自定义 Loop/Manager 不被强制注入 MCP 分支，CLI 管理命令仍未实现。
+- 验证：`tests/mcp-call-safety.test.ts` 真实 stdio → Bootstrap → DefaultLoop 闭环。
+
+### 2026-12-01 — Phase 2.5.5 MCP Registry 冷启动装配
+
+- 主题 ID：`composition.mcp-registry.phase-2.5.5`
+- 变更前：Composition 只解析 MCP JSON，不连接 Server，也没有动态配置事实来源。
+- 变更后：MCP 配置要求有效 `persistence.dataDir`；Workspace 恢复后首次导入或恢复 MCP Registry，校验引用，再从 durable Projection 构建并启动 Client Manager；退出时统一关闭。
+- 设计取舍：Registry 初始化后启动 JSON 不覆盖；为遵守阶段安全边界，Manager 尚不附加 ToolRegistry，待 2.5.6 intent/UNSAFE 完成后再开放正式执行。
+- 影响范围：config/bootstrap/lifecycle 所有权说明；未增加 Application/CLI 管理入口。
+- 验证：`tests/mcp-registry.test.ts` 与 Bootstrap/Persistence 全量回归。
+
+### 2026-11-30 — Phase 2.5.1 识别 MCP JSON 初始配置
+
+- 主题 ID：`composition.mcp-config.phase-2.5.1`
+- 变更前：配置根节点不接受 `mcp`，没有 Transport 或协议策略配置。
+- 变更后：`resolveConfig`/`loadConfig` 接受 `mcp.servers`，复用 Runtime MCP 解析器生成只含环境引用的配置；stdio 默认 Legacy、HTTP 默认 Auto。
+- 修改原因：为 Phase 2.5 后续 Runtime 装配提供安全、稳定的 JSON 配置模型。
+- 影响范围：配置类型、解析与测试；Bootstrap 仍不创建 MCP 连接，不开放 Tool 执行，也不要求或写入 MCP Registry。
+- 验证：MCP 配置默认值、协议覆盖、HTTPS/loopback、凭据引用和非法字段测试。
+- 现行说明：[README.md](README.md)；Runtime 细节见 [MCP README](../runtime/mcp/README.md)。
+
 Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加演进记录。
 
 ### 2026-11-24 — 统一配置、默认装配与应用生命周期

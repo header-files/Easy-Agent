@@ -99,6 +99,59 @@ function registry() {
   return value;
 }
 
+test('DefaultAgentLoop事件保留富ToolResult，模型请求使用能力感知派生投影', async () => {
+  const requests: WireRequest[] = [];
+  const client = new OpenAICompatibleModelClient({
+    baseURL: 'https://provider.invalid/v1',
+    logger,
+    fetch: async (_input, init) => {
+      const request = JSON.parse(String(init?.body)) as WireRequest;
+      requests.push(request);
+      return requests.length === 1
+        ? tools([{ id: 'rich', name: 'rich_tool', arguments: '{}' }])
+        : answer('done');
+    },
+  });
+  const toolsRegistry = new DefaultToolRegistry();
+  toolsRegistry.register(
+    {
+      name: 'rich_tool',
+      description: 'Return a rich result',
+      parameters: { type: 'object', additionalProperties: false },
+    },
+    () => ({
+      content: '[Image artifact sha256:abc]',
+      data: {
+        content: [{ type: 'text', text: 'complete fact' }],
+        structuredContent: { answer: 42 },
+      },
+    }),
+  );
+  const events = await collect(
+    new DefaultAgentLoop(
+      client,
+      toolsRegistry,
+      new DefaultToolExecutor(toolsRegistry, { logger }),
+    ).run(context()),
+  );
+  const toolResult = events.find((event) => event.type === 'tool_result');
+  assert.equal(toolResult?.type, 'tool_result');
+  if (toolResult?.type === 'tool_result') {
+    assert.deepEqual(toolResult.result.data, {
+      content: [{ type: 'text', text: 'complete fact' }],
+      structuredContent: { answer: 42 },
+    });
+  }
+  const secondToolMessage = requests[1]?.messages.find(
+    (message) => message.role === 'tool',
+  );
+  assert.equal(
+    secondToolMessage?.content,
+    'complete fact\n\nStructured JSON:\n{"answer":42}',
+  );
+  assert.equal(JSON.stringify(secondToolMessage).includes('"data"'), false);
+});
+
 test('真实Model和Tool Runtime闭环：批次业务错误继续回填，最终正文不重复累加展示增量', async () => {
   const requests: WireRequest[] = [];
   const client = new OpenAICompatibleModelClient({
@@ -357,7 +410,7 @@ test('空白工具标识片段经过真实Runtime完成多工具组装、执行�
   });
 });
 
-test('工具可见声明在run内固定，注销产生真实tool_not_found，新工具只在下次run可见', async () => {
+test('Execution启动时固化工具声明与Handler，注销不影响旧run且新工具只在下次run可见', async () => {
   const registered = registry();
   const requests: WireRequest[] = [];
   const client = new OpenAICompatibleModelClient({
@@ -390,11 +443,12 @@ test('工具可见声明在run内固定，注销产生真实tool_not_found，新
       );
     }
   }
-  const failure = events.find((event) => event.type === 'tool_result');
-  assert.equal(failure?.type, 'tool_result');
-  if (failure?.type === 'tool_result' && failure.result.status === 'error')
-    assert.equal(failure.result.error.code, 'tool_not_found');
-  else assert.fail('Expected a missing-tool result');
+  const bound = events.find((event) => event.type === 'tool_result');
+  assert.equal(bound?.type, 'tool_result');
+  if (bound?.type === 'tool_result') {
+    assert.equal(bound.result.status, 'success');
+    assert.equal(bound.result.content, 'echo:x');
+  }
   assert.equal(end(events).status, 'completed');
   assert.deepEqual(
     requests.map((request) => request.tools?.map((tool) => tool.function.name)),

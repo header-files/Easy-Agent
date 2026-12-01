@@ -4,6 +4,7 @@ export { ModelError } from './model-error.ts';
 export type { ModelErrorCode, ModelErrorInfo } from './model-error.ts';
 export type {
   AssistantMessage,
+  ModelArtifactInput,
   ModelMessage,
   SystemMessage,
   ToolResultMessage,

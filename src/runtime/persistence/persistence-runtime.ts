@@ -1,8 +1,15 @@
 import { PersistenceError } from './errors.ts';
+import type { ArtifactReference } from '../../harness/contracts/artifact/index.ts';
+import { normalizeToolResultData } from '../tool/tool-result-data.ts';
+import { ArtifactStore, ArtifactStoreError } from '../artifact/index.ts';
 import { ensureDir, type DurableFsHooks } from './durable-fs.ts';
 import { TransactionJournal } from './journal.ts';
 import { WorkspaceLifecycleCoordinator } from './lifecycle-coordinator.ts';
-import { parseSessionEvent, parseWorkspaceRecord } from './operation-writer.ts';
+import {
+  parseMcpRecord,
+  parseSessionEvent,
+  parseWorkspaceRecord,
+} from './operation-writer.ts';
 import { readJsonlFile } from './jsonl-store.ts';
 import {
   resolveLayout,
@@ -16,6 +23,7 @@ import { acquireWriteLock, type WriteLock } from './write-lock.ts';
 import type {
   SessionEventDraft,
   WorkspaceRecordDraft,
+  McpRecordDraft,
 } from './session-write-coordinator.ts';
 import type { CommitOutcome } from './session-write-coordinator.ts';
 
@@ -23,6 +31,7 @@ export interface PersistenceRuntime {
   readonly layout: PersistenceLayout;
   readonly coordinator: PersistenceCoordinatorView;
   readonly lifecycle: WorkspaceLifecycleCoordinator;
+  readonly artifacts: ArtifactStore;
   readonly projections: ProjectionState;
   commitSessionEvents(
     sessionId: string,
@@ -33,7 +42,18 @@ export interface PersistenceRuntime {
     drafts: readonly WorkspaceRecordDraft[],
     hooks?: DurableFsHooks,
   ): Promise<CommitOutcome>;
+  commitMcpRecords(
+    drafts: readonly McpRecordDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome>;
+  commitSessionAndWorkspace(
+    sessionId: string,
+    sessionDrafts: readonly SessionEventDraft[],
+    workspaceDrafts: readonly WorkspaceRecordDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome>;
   refreshProjections(): Promise<ProjectionState>;
+  listArtifactOrphans(): Promise<readonly ArtifactReference[]>;
   dispose(): Promise<void>;
 }
 
@@ -150,6 +170,8 @@ export async function openPersistenceRuntime(
   await ensureDir(layout.journalDir);
   await ensureDir(layout.sessionsDir);
   await ensureDir(layout.workspacesDir);
+  await ensureDir(layout.mcpDir);
+  await ensureDir(layout.artifactsDir);
 
   let lock: WriteLock;
   try {
@@ -167,11 +189,14 @@ export async function openPersistenceRuntime(
       coordinator.markCommitted(id);
     }
     await seedSequences(layout, coordinator, recovery.committedTransactionIds);
+    const artifacts = new ArtifactStore(layout.artifactsDir);
+    await artifacts.initialize();
     const projections = await replayProjections(
       layout,
       recovery.committedTransactionIds,
       { interruptUnfinished: true },
     );
+    await verifyProjectionArtifacts(artifacts, projections);
     // Cold-start interrupt upgrades must survive later refreshProjections
     // (e.g. Bootstrap registering a default Workspace) until interrupted_detected
     // is durably committed and visible in replay.
@@ -203,6 +228,19 @@ export async function openPersistenceRuntime(
       projections.workspaceSessionRefs.clear();
       for (const [k, v] of next.workspaceSessionRefs)
         projections.workspaceSessionRefs.set(k, v);
+      projections.mcpServers.clear();
+      for (const [k, v] of next.mcpServers) projections.mcpServers.set(k, v);
+      projections.workspaceMcpRefs.clear();
+      for (const [k, v] of next.workspaceMcpRefs)
+        projections.workspaceMcpRefs.set(k, v);
+      projections.mcpRegistryInitialized = next.mcpRegistryInitialized;
+      if (next.mcpApproval === undefined) delete projections.mcpApproval;
+      else projections.mcpApproval = next.mcpApproval;
+      projections.toolResults.clear();
+      for (const [k, v] of next.toolResults) projections.toolResults.set(k, v);
+      projections.artifactReferences.clear();
+      for (const [k, v] of next.artifactReferences)
+        projections.artifactReferences.set(k, v);
     };
 
     const reapplyColdInterrupts = (state: ProjectionState): void => {
@@ -239,6 +277,7 @@ export async function openPersistenceRuntime(
       layout,
       coordinator: coordinatorView,
       lifecycle,
+      artifacts,
       projections,
       commitSessionEvents: (sessionId, drafts, hooks) =>
         ioGate.withCommit(() =>
@@ -247,6 +286,22 @@ export async function openPersistenceRuntime(
       commitWorkspaceRecords: (drafts, hooks) =>
         ioGate.withCommit(() =>
           coordinator.commitWorkspaceRecords(drafts, hooks),
+        ),
+      commitMcpRecords: (drafts, hooks) =>
+        ioGate.withCommit(() => coordinator.commitMcpRecords(drafts, hooks)),
+      commitSessionAndWorkspace: (
+        sessionId,
+        sessionDrafts,
+        workspaceDrafts,
+        hooks,
+      ) =>
+        ioGate.withCommit(() =>
+          coordinator.commitSessionAndWorkspace(
+            sessionId,
+            sessionDrafts,
+            workspaceDrafts,
+            hooks,
+          ),
         ),
       async refreshProjections() {
         return ioGate.withReplay(async () => {
@@ -257,9 +312,53 @@ export async function openPersistenceRuntime(
               .map((item) => item.transactionId),
           );
           const next = await replayProjections(layout, committed);
+          await verifyProjectionArtifacts(artifacts, next);
           reapplyColdInterrupts(next);
           applyProjectionState(next);
           return projections;
+        });
+      },
+      async listArtifactOrphans() {
+        return ioGate.withReplay(async () => {
+          const referenced = new Set(projections.artifactReferences.keys());
+          const latest = await journal.readAll();
+          for (const record of latest.records) {
+            if (record.state !== 'PREPARED') continue;
+            for (const operation of record.operations) {
+              if (
+                operation.target !== 'session_events' ||
+                operation.record.type !== 'tool/result'
+              ) {
+                continue;
+              }
+              const payload = operation.record.payload;
+              if (
+                typeof payload !== 'object' ||
+                payload === null ||
+                Array.isArray(payload) ||
+                !('data' in payload) ||
+                payload.data === undefined
+              ) {
+                continue;
+              }
+              let data;
+              try {
+                data = normalizeToolResultData(payload.data);
+              } catch {
+                throw new PersistenceError('corrupt_store');
+              }
+              for (const block of data.content) {
+                const artifact =
+                  block.type === 'artifact'
+                    ? block.artifact
+                    : block.type === 'embedded_resource'
+                      ? block.artifact
+                      : undefined;
+                if (artifact) referenced.add(artifact.id);
+              }
+            }
+          }
+          return artifacts.listOrphans(referenced);
         });
       },
       dispose() {
@@ -272,6 +371,25 @@ export async function openPersistenceRuntime(
     };
   } catch (error) {
     await lock.release();
+    throw error;
+  }
+}
+
+async function verifyProjectionArtifacts(
+  artifacts: ArtifactStore,
+  projections: ProjectionState,
+): Promise<void> {
+  try {
+    for (const reference of projections.artifactReferences.values()) {
+      await artifacts.verify(reference);
+    }
+  } catch (error) {
+    if (error instanceof ArtifactStoreError) {
+      throw new PersistenceError(
+        'corrupt_store',
+        'A committed tool result references a missing or corrupt Artifact.',
+      );
+    }
     throw error;
   }
 }
@@ -292,6 +410,18 @@ async function seedSequences(
     }
   }
   coordinator.seedWorkspaceSequence(maxWorkspace);
+
+  const mcpRegistry = await readJsonlFile(
+    layout.mcpRegistryFile,
+    parseMcpRecord,
+  );
+  let maxMcp = 0;
+  for (const record of mcpRegistry.records) {
+    if (committed.has(record.transactionId) && record.sequence > maxMcp) {
+      maxMcp = record.sequence;
+    }
+  }
+  coordinator.seedMcpSequence(maxMcp);
 
   let sessions: string[];
   try {

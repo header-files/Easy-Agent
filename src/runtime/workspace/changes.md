@@ -2,6 +2,15 @@
 
 > 当前行为见 [README.md](README.md)。
 
+### 2026-12-01 — live MCP 写活动与人工恢复门槛
+
+- 主题 ID：`runtime.workspace.mcp-activity.phase-2.5.6`
+- 变更前：只追踪 live Terminal intent。
+- 变更后：增加 MCP activity begin/end/list；Application 在 Terminal 或 MCP 活动仍运行时均拒绝 recover，结果不确定则保持 UNSAFE。
+- 修改原因：人工恢复不得覆盖仍可能改变 Workspace 的外部 MCP 调用。
+- 影响范围：AccessCoordinator、Application recover 与 MCP Adapter。
+- 验证：`tests/mcp-call-safety.test.ts`。
+
 ### 2026-11-25 — 建立 WorkspaceManager 与 AccessCoordinator
 
 - 主题 ID：`runtime.workspace-baseline`

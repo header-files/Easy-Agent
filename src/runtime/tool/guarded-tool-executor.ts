@@ -5,6 +5,7 @@ import {
   type ToolErrorCode,
   type ToolExecutor,
   type ToolExecutionOptions,
+  type ToolCatalog,
   type ToolResult,
 } from '../../harness/contracts/tool/index.ts';
 import { ApprovalError, type ApprovalService } from '../approval/index.ts';
@@ -12,6 +13,7 @@ import { createLogger, type Logger, type LogLevel } from '../logging/index.ts';
 import { safeFields } from '../logging/redact.ts';
 import {
   isPersistenceFailure,
+  PersistenceError,
   type PersistenceBridge,
 } from '../persistence/index.ts';
 import {
@@ -19,8 +21,14 @@ import {
   type WorkspaceAccessCoordinator,
 } from '../workspace/index.ts';
 import type { DefaultToolRegistry } from './default-tool-registry.ts';
+import {
+  bindingResultCommit,
+  bindingRuntimeMeta,
+  type ToolResultCommitContext,
+} from './default-tool-registry.ts';
 import { ExecutionControl, copyOptions } from './execution-control.ts';
 import { DEFAULT_TOOL_META } from './tool-meta.ts';
+import { normalizeToolResultData } from './tool-result-data.ts';
 import {
   argumentObject,
   compileToolSchema,
@@ -42,6 +50,8 @@ export interface GuardedToolExecutorOptions {
 const errorMessages: Record<ToolErrorCode, string> = {
   tool_not_found: 'Tool was not found.',
   invalid_arguments: 'Tool arguments or execution options are invalid.',
+  tool_unavailable: 'Tool is no longer available.',
+  tool_contract_changed: 'Tool contract changed after binding.',
   execution_failed: 'Tool execution failed.',
 };
 
@@ -127,6 +137,21 @@ export class GuardedToolExecutor implements ToolExecutor {
     call: ToolCall,
     options?: ToolExecutionOptions,
   ): Promise<ToolResult> {
+    return this.executeFrom(this.registry, call, options);
+  }
+
+  bind(tools: ToolCatalog): ToolExecutor {
+    return Object.freeze({
+      execute: (call: ToolCall, options?: ToolExecutionOptions) =>
+        this.executeFrom(tools, call, options),
+    });
+  }
+
+  private async executeFrom(
+    tools: ToolCatalog,
+    call: ToolCall,
+    options?: ToolExecutionOptions,
+  ): Promise<ToolResult> {
     const executionId = randomUUID();
     const started = performance.now();
     let toolCallId = '';
@@ -182,14 +207,15 @@ export class GuardedToolExecutor implements ToolExecutor {
       if (executionOptions.signal?.aborted) {
         throw new ToolExecutionError('aborted', 'Tool execution was aborted.');
       }
-      const registered = this.registry.get(name);
+      const registered = tools.get(name);
       if (registered === undefined) {
         result = errorResult(toolCallId, name, 'tool_not_found');
         return result;
       }
       const spec = copyToolSpec(registered.spec);
       const handler = registered.handler;
-      const meta = this.registry.getMeta(name) ?? DEFAULT_TOOL_META;
+      const meta = bindingRuntimeMeta(registered) ?? DEFAULT_TOOL_META;
+      const resultCommit = bindingResultCommit(registered);
       if (typeof handler !== 'function' || spec.name !== name)
         throw new Error();
       const validate = compileToolSchema(spec.parameters);
@@ -221,36 +247,103 @@ export class GuardedToolExecutor implements ToolExecutor {
         throw error;
       }
 
+      const commitContext: ToolResultCommitContext = {
+        toolCallId,
+        ...(executionOptions.workspaceId === undefined
+          ? {}
+          : { workspaceId: executionOptions.workspaceId }),
+        ...(executionOptions.sessionId === undefined
+          ? {}
+          : { sessionId: executionOptions.sessionId }),
+        executionId: executionOptions.executionId ?? executionId,
+      };
+
       const finishWithResult = async (
         value: ToolResult,
       ): Promise<ToolResult> => {
+        const event = {
+          type: 'tool/result',
+          payload: {
+            toolCallId,
+            name,
+            status: value.status,
+            content: value.content,
+            ...(value.data === undefined
+              ? {}
+              : { data: structuredClone(value.data) }),
+            ...(value.status === 'error'
+              ? {
+                  error: {
+                    code: value.error.code,
+                    message: value.error.message,
+                  },
+                }
+              : {}),
+          },
+          ...(executionOptions.executionId === undefined
+            ? {}
+            : { executionId: executionOptions.executionId }),
+        };
+        let workspaceRecords;
         try {
-          await this.persistSession(
-            executionOptions.sessionId,
-            executionOptions.executionId,
-            'tool/result',
-            {
-              toolCallId,
-              name,
-              status: value.status,
-              content: value.content,
-              ...(value.status === 'error'
-                ? {
-                    error: {
-                      code: value.error.code,
-                      message: value.error.message,
-                    },
-                  }
-                : {}),
-            },
+          workspaceRecords = resultCommit?.workspaceRecords(
+            commitContext,
+            value,
           );
+          if (workspaceRecords && workspaceRecords.length > 0) {
+            if (!this.persistence) {
+              throw new PersistenceError(
+                'unavailable',
+                'Reliable tool result commit requires persistence.',
+              );
+            }
+            if (executionOptions.sessionId) {
+              await this.persistence.requireSessionAndWorkspace(
+                executionOptions.sessionId,
+                [event],
+                workspaceRecords,
+              );
+            } else {
+              // Direct ToolExecutor calls have no Session Event Log. They still
+              // require a durable settled record before returning the result.
+              await this.persistence.requireWorkspaceRecords(workspaceRecords);
+            }
+          } else {
+            await this.persistSession(
+              executionOptions.sessionId,
+              executionOptions.executionId,
+              event.type,
+              event.payload,
+            );
+          }
         } catch (error) {
           // Tool side effects may already have happened; fail closed without retry.
+          try {
+            await resultCommit?.commitFailed(commitContext);
+          } catch {
+            // Preserve the original persistence / contract failure.
+          }
           if (isPersistenceFailure(error)) throw error;
           throw error;
         }
+        await resultCommit?.committed(commitContext);
         return value;
       };
+
+      if (
+        meta.fixedWorkspaceId !== undefined &&
+        executionOptions.workspaceId !== meta.fixedWorkspaceId
+      ) {
+        result = await finishWithResult(
+          errorResult(
+            toolCallId,
+            name,
+            'execution_failed',
+            'Tool is bound to a different Workspace.',
+          ),
+        );
+        return result;
+      }
 
       if (meta.approval === 'always') {
         if (this.approval === undefined) {
@@ -358,20 +451,12 @@ export class GuardedToolExecutor implements ToolExecutor {
             ? {}
             : { timeoutMs: executionOptions.timeoutMs }),
         });
+        let abandoned = false;
         try {
           control.check();
           const context = {
-            toolCallId,
+            ...commitContext,
             signal: control.signal,
-            ...(executionOptions.workspaceId === undefined
-              ? {}
-              : { workspaceId: executionOptions.workspaceId }),
-            ...(executionOptions.sessionId === undefined
-              ? {}
-              : { sessionId: executionOptions.sessionId }),
-            ...(executionOptions.executionId === undefined
-              ? {}
-              : { executionId: executionOptions.executionId }),
           };
           // Hold the Workspace lock until the handler settles (or grace+UNSAFE).
           // Plain Promise.race would release the lock while Terminal/FS may still run.
@@ -380,6 +465,10 @@ export class GuardedToolExecutor implements ToolExecutor {
             {
               graceMs: this.handlerSettleGraceMs,
               onAbandoned: () => {
+                abandoned = true;
+                void Promise.resolve(
+                  resultCommit?.abandoned(commitContext),
+                ).catch(() => {});
                 if (
                   holdsWorkspace &&
                   executionOptions.workspaceId !== undefined &&
@@ -395,12 +484,73 @@ export class GuardedToolExecutor implements ToolExecutor {
             ? output.content
             : undefined;
           if (typeof content !== 'string') throw new Error();
+          const rawData = argumentObject(output) ? output.data : undefined;
+          const data =
+            rawData === undefined
+              ? undefined
+              : normalizeToolResultData(rawData);
+          const isError = argumentObject(output) ? output.isError : undefined;
+          if (isError !== undefined && typeof isError !== 'boolean') {
+            throw new Error();
+          }
           control.check();
-          return { toolCallId, name, status: 'success', content };
+          const reported = argumentObject(output) ? output.error : undefined;
+          if (reported !== undefined) {
+            if (
+              !argumentObject(reported) ||
+              (reported.code !== 'tool_unavailable' &&
+                reported.code !== 'tool_contract_changed') ||
+              typeof reported.message !== 'string' ||
+              reported.message.length === 0
+            ) {
+              throw new Error();
+            }
+            return {
+              ...errorResult(toolCallId, name, reported.code),
+              ...(data === undefined ? {} : { data }),
+            };
+          }
+          if (isError === true) {
+            return {
+              toolCallId,
+              name,
+              status: 'error',
+              content,
+              ...(data === undefined ? {} : { data }),
+              error: {
+                code: 'execution_failed',
+                message: errorMessages.execution_failed,
+              },
+            };
+          }
+          return {
+            toolCallId,
+            name,
+            status: 'success',
+            content,
+            ...(data === undefined ? {} : { data }),
+          };
         } catch (error) {
           const interruption = control.interruption();
-          if (interruption) throw interruption;
+          if (interruption) {
+            if (!abandoned) {
+              try {
+                await resultCommit?.commitFailed(commitContext);
+              } catch {
+                // Preserve the cancellation/timeout result.
+              }
+            }
+            throw interruption;
+          }
           if (error instanceof ToolExecutionError) throw error;
+          if (isPersistenceFailure(error)) throw error;
+          if (!abandoned) {
+            try {
+              await resultCommit?.commitFailed(commitContext);
+            } catch {
+              // The generic failure result remains authoritative.
+            }
+          }
           return errorResult(toolCallId, name, 'execution_failed');
         } finally {
           control.dispose();

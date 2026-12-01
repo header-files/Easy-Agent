@@ -4,6 +4,15 @@
 
 ## 设计基线
 
+### 2026-12-01 — Phase 2.5.7 通用 ToolResultData
+
+- 主题 ID：`harness.tool-result.phase-2.5.7`
+- 修改前后：ToolHandler/ToolResult 只有字符串结果；现在保留兼容 `content` 文本投影，并增加可选 `data`，通用表达文本、Artifact 引用、Resource Link、Embedded Resource 与结构化 JSON；Handler 可用 `isError` 表达确认业务错误。
+- 原因：完整多类型工具结果必须独立于当前模型输入格式可靠保存，且不能让 MCP SDK 类型进入公共契约。
+- 兼容性：既有只返回 `{content}` 的 Handler 与字符串消费方不变；Artifact/Context/Capabilities 的实现仍在各自能力域。
+- 影响范围：Harness Artifact/Tool、Runtime Tool/MCP/Persistence 与 DefaultAgentLoop 事件快照。
+- 关联：[Artifact 契约](../artifact/README.md)、[项目级记录](../../../../docs/changes.md)。
+
 ### 2026-11-22 — Phase 1.2 工具注册与执行契约
 
 - 主题 ID：`harness.tool-contracts`
@@ -15,3 +24,12 @@
 - 验证：独立严格类型检查通过，`node --test tests/tool-contracts.test.ts` 6 项通过，定向 ESLint 与格式检查通过；先完成基础契约验证再进入 Runtime 编码。
 - 非目标：不加入 Agent Loop、完整模型—工具循环、MCP、Skill、Sandbox、调度器或重试框架。
 - 关联：[Harness 时间线](../../changes.md)、[项目级记录](../../../../docs/changes.md)。
+
+### 2026-12-01 — Phase 2.5.4 通用 Execution Tool Binding 契约
+
+- 主题 ID：`harness.tool-binding.phase-2.5.4`
+- 修改前后：ToolRegistry/Executor 只保证单次调用查找稳定；现在增加 MCP 无关的只读 `ToolCatalog`、`ToolBindingLease`、可选 `acquireBindings()` 与 `bind()`，并增加资源失效/契约变化两类稳定 ToolResult 错误。
+- 原因：Execution 必须在首次模型请求前同时固定 ToolSpec、ToolHandler 与资源代次，不能让后续调用重新查找最新 Handler。
+- 兼容性：新方法均为可选；外部 Registry/Executor 仍可按原接口工作。通用契约不包含 MCP server/generation 类型，富结果与 Capabilities 也未提前耦合。
+- 影响范围：Harness Tool、DefaultAgentLoop、Runtime Tool/MCP；不改变 Model、Engine 或 Session 公共协议。
+- 关联：[Runtime MCP 时间线](../../../runtime/mcp/changes.md)、[项目级记录](../../../../docs/changes.md)。

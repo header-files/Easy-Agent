@@ -9,6 +9,34 @@ import type {
   ToolCall,
   ToolResult,
 } from '../../harness/contracts/tool/index.ts';
+import { normalizeToolResultData } from '../../runtime/tool/tool-result-data.ts';
+
+const artifactHash = /^[a-f0-9]{64}$/;
+
+function copyArtifactInputs(value: unknown, invalid: () => never) {
+  if (!Array.isArray(value)) return invalid();
+  return value.map((input: unknown) => {
+    if (!object(input) || !['image', 'audio'].includes(String(input.modality)))
+      return invalid();
+    const artifact = input.artifact;
+    if (!object(artifact)) return invalid();
+    const { id, sha256, size, mediaType } = artifact;
+    if (
+      typeof sha256 !== 'string' ||
+      !artifactHash.test(sha256) ||
+      id !== `sha256:${sha256}` ||
+      !Number.isSafeInteger(size) ||
+      (size as number) < 0 ||
+      typeof mediaType !== 'string' ||
+      mediaType.length === 0
+    )
+      return invalid();
+    return {
+      modality: input.modality as 'image' | 'audio',
+      artifact: { id, sha256, size: size as number, mediaType },
+    };
+  });
+}
 
 export function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -110,7 +138,7 @@ export function copyMessage(
     return { role, content, ...(toolCalls === undefined ? {} : { toolCalls }) };
   }
   if (role === 'tool') {
-    const { toolCallId, isError } = value;
+    const { toolCallId, isError, data, artifactInputs } = value;
     if (
       !text(toolCallId) ||
       typeof content !== 'string' ||
@@ -122,6 +150,10 @@ export function copyMessage(
       toolCallId,
       content,
       ...(isError === undefined ? {} : { isError }),
+      ...(data === undefined ? {} : { data: normalizeToolResultData(data) }),
+      ...(artifactInputs === undefined
+        ? {}
+        : { artifactInputs: copyArtifactInputs(artifactInputs, invalid) }),
     };
   }
   return invalid();
@@ -238,22 +270,35 @@ export function copyEvent(value: unknown): ModelStreamEvent {
 export function copyToolResult(value: unknown, call: ToolCall): ToolResult {
   if (!object(value))
     throw new Error('Tool executor violated the result contract.');
-  const { toolCallId, name, content, status, error } = value;
+  const { toolCallId, name, content, status, error, data: rawData } = value;
   if (
     toolCallId !== call.id ||
     name !== call.name ||
     typeof content !== 'string'
   )
     throw new Error('Tool executor violated the result contract.');
-  if (status === 'success') return { toolCallId, name, status, content };
+  const data =
+    rawData === undefined ? undefined : normalizeToolResultData(rawData);
+  if (status === 'success')
+    return {
+      toolCallId,
+      name,
+      status,
+      content,
+      ...(data === undefined ? {} : { data }),
+    };
   if (status !== 'error' || !object(error))
     throw new Error('Tool executor violated the result contract.');
   const { code, message } = error;
   if (
     typeof code !== 'string' ||
-    !['tool_not_found', 'invalid_arguments', 'execution_failed'].includes(
-      code,
-    ) ||
+    ![
+      'tool_not_found',
+      'invalid_arguments',
+      'tool_unavailable',
+      'tool_contract_changed',
+      'execution_failed',
+    ].includes(code) ||
     typeof message !== 'string'
   )
     throw new Error('Tool executor violated the result contract.');
@@ -262,8 +307,14 @@ export function copyToolResult(value: unknown, call: ToolCall): ToolResult {
     name,
     status,
     content,
+    ...(data === undefined ? {} : { data }),
     error: {
-      code: code as 'tool_not_found' | 'invalid_arguments' | 'execution_failed',
+      code: code as
+        | 'tool_not_found'
+        | 'invalid_arguments'
+        | 'tool_unavailable'
+        | 'tool_contract_changed'
+        | 'execution_failed',
       message,
     },
   };

@@ -1,10 +1,21 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { ArtifactReference } from '../../harness/contracts/artifact/index.ts';
+import type { ToolResultData } from '../../harness/contracts/tool/index.ts';
+import { normalizeToolResultData } from '../tool/tool-result-data.ts';
 import { PersistenceError } from './errors.ts';
 import { readJsonlFile } from './jsonl-store.ts';
-import { parseSessionEvent, parseWorkspaceRecord } from './operation-writer.ts';
+import {
+  parseMcpRecord,
+  parseSessionEvent,
+  parseWorkspaceRecord,
+} from './operation-writer.ts';
 import type { PersistenceLayout } from './paths.ts';
-import type { SessionEventEnvelope, WorkspaceRegistryRecord } from './types.ts';
+import type {
+  McpRegistryRecord,
+  SessionEventEnvelope,
+  WorkspaceRegistryRecord,
+} from './types.ts';
 
 export type ExecutionTerminalStatus =
   'COMPLETED' | 'FAILED' | 'CANCELLED' | 'INTERRUPTED';
@@ -56,6 +67,7 @@ export interface MessageProjectionItem {
   toolCallId?: string;
   toolCalls?: unknown;
   isError?: boolean;
+  data?: ToolResultData;
   executionId: string;
 }
 
@@ -69,6 +81,45 @@ export interface WorkspaceProjection {
   recoveredThrough?: string[];
 }
 
+export interface McpServerProjection {
+  serverId: string;
+  config: Record<string, unknown>;
+  approval: Record<string, unknown>;
+  removed: boolean;
+}
+
+export interface ToolResultProjection {
+  eventId: string;
+  sessionId: string;
+  executionId?: string;
+  toolCallId: string;
+  name: string;
+  status: 'success' | 'error';
+  content: string;
+  data?: ToolResultData;
+  error?: unknown;
+}
+
+export interface ToolCallProjection {
+  eventId: string;
+  sessionId: string;
+  executionId?: string;
+  timestamp: string;
+  toolCallId: string;
+  name: string;
+}
+
+export interface ApprovalProjection {
+  eventId: string;
+  sessionId: string;
+  executionId?: string;
+  timestamp: string;
+  toolCallId: string;
+  type: 'requested' | 'resolved';
+  approvalId?: string;
+  status?: string;
+}
+
 export interface ProjectionState {
   sessions: Map<string, SessionProjection>;
   executions: Map<string, ExecutionProjection>;
@@ -77,6 +128,18 @@ export interface ProjectionState {
   workspaces: Map<string, WorkspaceProjection>;
   /** Derived from committed session facts. */
   workspaceSessionRefs: Map<string, Set<string>>;
+  /** Durable MCP configuration facts; never contains Client/connection state. */
+  mcpServers: Map<string, McpServerProjection>;
+  workspaceMcpRefs: Map<string, Set<string>>;
+  mcpRegistryInitialized: boolean;
+  mcpApproval?: Record<string, unknown>;
+  /** Complete committed tool result facts, keyed by durable Event ID. */
+  toolResults: Map<string, ToolResultProjection>;
+  /** Safe call facts only; argumentsJson is deliberately not projected. */
+  toolCalls: ToolCallProjection[];
+  approvals: ApprovalProjection[];
+  /** Artifact references reachable from committed tool result facts. */
+  artifactReferences: Map<string, ArtifactReference>;
 }
 
 export interface ReplayProjectionsOptions {
@@ -99,10 +162,18 @@ export async function replayProjections(
     messagesBySession: new Map(),
     workspaces: new Map(),
     workspaceSessionRefs: new Map(),
+    mcpServers: new Map(),
+    workspaceMcpRefs: new Map(),
+    mcpRegistryInitialized: false,
+    toolResults: new Map(),
+    toolCalls: [],
+    approvals: [],
+    artifactReferences: new Map(),
   };
 
   await replayWorkspaceRegistry(layout, committedTransactionIds, state);
   await replayAllSessions(layout, committedTransactionIds, state);
+  await replayMcpRegistry(layout, committedTransactionIds, state);
   deriveWorkspaceRefs(state);
   if (options.interruptUnfinished === true) {
     markInterruptedExecutions(state);
@@ -136,6 +207,92 @@ export function assertProjectionReferences(state: ProjectionState): void {
       );
     }
   }
+  for (const server of state.mcpServers.values()) {
+    if (server.removed) continue;
+    const workspaceId = mcpWorkspaceId(server.config);
+    if (workspaceId === undefined) continue;
+    const workspace = state.workspaces.get(workspaceId);
+    if (!workspace || workspace.removed || !workspace.rootPath) {
+      throw new PersistenceError(
+        'corrupt_store',
+        `MCP Server ${server.serverId} references missing workspace ${workspaceId}.`,
+      );
+    }
+  }
+}
+
+async function replayMcpRegistry(
+  layout: PersistenceLayout,
+  committed: ReadonlySet<string>,
+  state: ProjectionState,
+): Promise<void> {
+  const { records } = await readJsonlFile(
+    layout.mcpRegistryFile,
+    parseMcpRecord,
+  );
+  for (const record of records
+    .filter((item) => committed.has(item.transactionId))
+    .sort((a, b) => a.sequence - b.sequence)) {
+    applyMcpRecord(state, record);
+  }
+}
+
+function applyMcpRecord(
+  state: ProjectionState,
+  record: McpRegistryRecord,
+): void {
+  if (record.type === 'mcp/registry_initialized') {
+    if (state.mcpRegistryInitialized) {
+      throw new PersistenceError('conflict');
+    }
+    const payload = asRecord(record.payload);
+    const approval = asOptionalRecord(payload.approval);
+    if (!approval) throw new PersistenceError('invalid_record');
+    state.mcpRegistryInitialized = true;
+    state.mcpApproval = structuredClone(approval);
+    return;
+  }
+  if (!state.mcpRegistryInitialized) {
+    throw new PersistenceError('corrupt_store');
+  }
+  const payload = asRecord(record.payload);
+  const serverId = optionalString(payload.serverId);
+  if (!serverId) throw new PersistenceError('invalid_record');
+  const current = state.mcpServers.get(serverId);
+  if (record.type === 'mcp/server_registered') {
+    if (current && !current.removed) throw new PersistenceError('conflict');
+    const config = asOptionalRecord(payload.config);
+    const approval = asOptionalRecord(payload.approval);
+    if (!config || !approval) throw new PersistenceError('invalid_record');
+    state.mcpServers.set(serverId, {
+      serverId,
+      config: structuredClone(config),
+      approval: structuredClone(approval),
+      removed: false,
+    });
+    return;
+  }
+  if (!current || current.removed) throw new PersistenceError('conflict');
+  if (record.type === 'mcp/server_updated') {
+    const config = asOptionalRecord(payload.config);
+    const approval = asOptionalRecord(payload.approval);
+    if (!config || !approval) throw new PersistenceError('invalid_record');
+    current.config = structuredClone(config);
+    current.approval = structuredClone(approval);
+    return;
+  }
+  if (
+    record.type === 'mcp/server_enabled' ||
+    record.type === 'mcp/server_disabled'
+  ) {
+    current.config.enabled = record.type === 'mcp/server_enabled';
+    return;
+  }
+  if (record.type === 'mcp/server_removed') {
+    current.removed = true;
+    return;
+  }
+  throw new PersistenceError('invalid_record');
 }
 
 async function replayWorkspaceRegistry(
@@ -221,12 +378,18 @@ function applyWorkspaceRecord(
     current.removed = true;
     return;
   }
-  if (record.type === 'workspace/terminal_intent') {
+  if (
+    record.type === 'workspace/terminal_intent' ||
+    record.type === 'workspace/mcp_call_intent'
+  ) {
     const activityId = String(payload.activityId ?? '');
     if (activityId) current.openIntents.add(activityId);
     return;
   }
-  if (record.type === 'workspace/terminal_settled') {
+  if (
+    record.type === 'workspace/terminal_settled' ||
+    record.type === 'workspace/mcp_call_settled'
+  ) {
     const activityId = String(payload.activityId ?? '');
     if (activityId) current.openIntents.delete(activityId);
     return;
@@ -297,6 +460,84 @@ function applySessionEvent(
     });
     return;
   }
+  if (event.type === 'tool/result') {
+    const toolCallId = optionalString(payload.toolCallId);
+    const name = optionalString(payload.name);
+    const content = optionalString(payload.content);
+    const status = payload.status;
+    if (
+      !toolCallId ||
+      !name ||
+      content === undefined ||
+      (status !== 'success' && status !== 'error')
+    ) {
+      throw new PersistenceError('invalid_record');
+    }
+    let data: ToolResultData | undefined;
+    try {
+      data =
+        payload.data === undefined
+          ? undefined
+          : normalizeToolResultData(payload.data);
+    } catch {
+      throw new PersistenceError('invalid_record');
+    }
+    if (data) collectArtifactReferences(state, data);
+    state.toolResults.set(event.id, {
+      eventId: event.id,
+      sessionId: event.sessionId,
+      ...(event.executionId === undefined
+        ? {}
+        : { executionId: event.executionId }),
+      toolCallId,
+      name,
+      status,
+      content,
+      ...(data === undefined ? {} : { data }),
+      ...(payload.error === undefined
+        ? {}
+        : { error: structuredClone(payload.error) }),
+    });
+    return;
+  }
+  if (event.type === 'tool/call') {
+    const toolCallId = optionalString(payload.toolCallId);
+    const name = optionalString(payload.name);
+    if (!toolCallId || !name) throw new PersistenceError('invalid_record');
+    state.toolCalls.push({
+      eventId: event.id,
+      sessionId: event.sessionId,
+      ...(event.executionId === undefined
+        ? {}
+        : { executionId: event.executionId }),
+      timestamp: event.timestamp,
+      toolCallId,
+      name,
+    });
+    return;
+  }
+  if (
+    event.type === 'approval/requested' ||
+    event.type === 'approval/resolved'
+  ) {
+    const toolCallId = optionalString(payload.toolCallId);
+    if (!toolCallId) throw new PersistenceError('invalid_record');
+    const approvalId = optionalString(payload.approvalId);
+    const status = optionalString(payload.status);
+    state.approvals.push({
+      eventId: event.id,
+      sessionId: event.sessionId,
+      ...(event.executionId === undefined
+        ? {}
+        : { executionId: event.executionId }),
+      timestamp: event.timestamp,
+      toolCallId,
+      type: event.type === 'approval/requested' ? 'requested' : 'resolved',
+      ...(approvalId === undefined ? {} : { approvalId }),
+      ...(status === undefined ? {} : { status }),
+    });
+    return;
+  }
   if (!event.executionId) return;
   const execution = state.executions.get(event.executionId);
   if (!execution) return;
@@ -330,6 +571,31 @@ function applySessionEvent(
   }
 }
 
+function collectArtifactReferences(
+  state: ProjectionState,
+  data: ToolResultData,
+): void {
+  for (const block of data.content) {
+    const reference =
+      block.type === 'artifact'
+        ? block.artifact
+        : block.type === 'embedded_resource'
+          ? block.artifact
+          : undefined;
+    if (!reference) continue;
+    const existing = state.artifactReferences.get(reference.id);
+    if (
+      existing &&
+      (existing.sha256 !== reference.sha256 || existing.size !== reference.size)
+    ) {
+      throw new PersistenceError('corrupt_store');
+    }
+    if (!existing) {
+      state.artifactReferences.set(reference.id, structuredClone(reference));
+    }
+  }
+}
+
 function applyCompletedMessages(
   state: ProjectionState,
   event: SessionEventEnvelope,
@@ -345,6 +611,16 @@ function applyCompletedMessages(
       const message = raw as Record<string, unknown>;
       const role = message.role;
       if (role !== 'user' && role !== 'assistant' && role !== 'tool') continue;
+      let data: ToolResultData | undefined;
+      try {
+        data =
+          role !== 'tool' || message.data === undefined
+            ? undefined
+            : normalizeToolResultData(message.data);
+      } catch {
+        throw new PersistenceError('invalid_record');
+      }
+      if (data) collectArtifactReferences(state, data);
       list.push({
         role,
         ...(message.content === undefined
@@ -359,6 +635,7 @@ function applyCompletedMessages(
         ...(message.isError === undefined
           ? {}
           : { isError: Boolean(message.isError) }),
+        ...(data === undefined ? {} : { data }),
         executionId: event.executionId!,
       });
     }
@@ -413,6 +690,20 @@ function deriveWorkspaceRefs(state: ProjectionState): void {
     set.add(session.sessionId);
     state.workspaceSessionRefs.set(session.workspaceId, set);
   }
+  state.workspaceMcpRefs.clear();
+  for (const server of state.mcpServers.values()) {
+    if (server.removed) continue;
+    const workspaceId = mcpWorkspaceId(server.config);
+    if (!workspaceId) continue;
+    const set = state.workspaceMcpRefs.get(workspaceId) ?? new Set<string>();
+    set.add(server.serverId);
+    state.workspaceMcpRefs.set(workspaceId, set);
+  }
+}
+
+function mcpWorkspaceId(config: Record<string, unknown>): string | undefined {
+  const workspace = asOptionalRecord(config.workspace);
+  return workspace === undefined ? undefined : optionalString(workspace.id);
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

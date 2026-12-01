@@ -47,17 +47,18 @@ for await (const event of loop.run(context)) {
 
 `context.config.extensions.defaultAgentLoop` 支持：
 
-| 字段                       | 默认与校验                                  |
-| -------------------------- | ------------------------------------------- |
-| `maxModelRetries?: number` | 默认 2；非负安全整数；0 禁止自动重试        |
-| `modelTimeoutMs?: number`  | 不设置默认值；如提供为 1..2147483647 的整数 |
-| `toolTimeoutMs?: number`   | 不设置默认值；如提供为 1..2147483647 的整数 |
+| 字段                           | 默认与校验                                                  |
+| ------------------------------ | ----------------------------------------------------------- |
+| `maxModelRetries?: number`     | 默认 2；非负安全整数；0 禁止自动重试                        |
+| `modelTimeoutMs?: number`      | 不设置默认值；如提供为 1..2147483647 的整数                 |
+| `toolTimeoutMs?: number`       | 不设置默认值；如提供为 1..2147483647 的整数                 |
+| `maxToolResultTokens?: number` | 默认 4096；正安全整数，限制单次请求中的工具结果派生文本预算 |
 
 唯一方案使用“正数”描述 timeout；实际实现沿用 Phase 1.1/1.2 已有 Runtime 的整数范围，运行前清晰拒绝不兼容数值，保持既有接口和行为。安全整数检查用于避免数字精度问题，不引入额外的业务次数上限。
 
-每次 run 只调用一次 ToolRegistry.list，通过现有 toModelToolDefinition 生成工具声明快照。allowedNames 省略表示当时所有工具，空数组表示没有工具，显式名单只暴露对应声明；未知名称在首次模型调用前报错，不退回全部工具。运行中新增工具不会自动进入模型可见集合。
+每次 run 在 AsyncIterable 实际开始消费、首次模型请求之前调用一次 `acquireBindings()`（外部旧 Registry 使用兼容静态快照），原子固定 ToolSpec、ToolHandler 与资源 Lease。allowedNames 省略表示该 Binding 中所有工具，空数组表示没有工具，显式名单只暴露对应声明；未知名称在首次模型调用前报错。
 
-这只是**可见定义集合**固定，并不冻结 Registry 的跨轮版本。若工具执行前被注销，ToolExecutor 仍可按 Phase 1.2 语义返回 tool_not_found。Loop 不重新实现 Registry 或 Handler 管理。
+Loop 将同一只读 Binding 交给支持 `bind()` 的 Executor。运行中新增、注销、disable 或 update 不改变旧 Execution 的模型声明和 Handler；新 Execution 获取最新目录。所有退出路径在模型/工具工作结束后释放 Lease，资源清理失败不能伪装成功。Loop 不包含 MCP generation 逻辑，也不重新实现 Registry。
 
 ## 模型事件、完整流确认与重试
 
@@ -84,7 +85,7 @@ for await (const event of loop.run(context)) {
 | length / content_filter / other                   | stopped，reason 为相应名称，output 可携带部分文本          |
 | stop 携带工具、tool_calls 没有工具，或无效流/结果 | 抛出明确错误，不执行该批工具，不发 loop_end                |
 
-每批先验证**全部**调用及允许范围，再执行第一项。未允许的工具是 Loop 运行错误，不假造 Phase 1.2 业务错误码。工具逐个输出 tool_start、等待 execute、输出 tool_result，再将 toToolResultMessage 结果写入历史；没有 Promise.all 并行执行。
+每批先验证**全部**调用及允许范围，再执行第一项。未允许的工具是 Loop 运行错误，不假造 Phase 1.2 业务错误码。工具逐个输出 tool_start、等待 execute、输出 tool_result，再将包含完整可选 ToolResultData 的消息写入权威历史；没有 Promise.all 并行执行。每次模型请求前由注入的 Context Manager 生成派生副本：文本/JSON 去重、按预算裁剪、图片/音频按当前 Provider 能力传递 Artifact 引用或明确降级。完整 data 不直接传给 Provider。
 
 普通 ToolResult.status=error 仍回填 isError=true，并继续该批剩余工具；整批完成后再请求模型。ToolExecutionError（取消/超时）或其他异常直接终止，不回填虚假结果，不执行后续工具，不发 loop_end。
 
@@ -95,6 +96,8 @@ for await (const event of loop.run(context)) {
 消息和模型参数在启动时复制，模型请求、模型事件、工具事件、能力调用参数及最终结果之间不共享可变消息/工具对象。输入、依赖或消费者修改自己的对象，不能篡改 Loop 工作历史或下一轮请求。参数只复制 JSON 数据，不执行自定义 toJSON 或参数 getter。
 
 原历史必须保持工具调用与结果闭合；新的当前 user 只追加一次。completed 的 updatedContext 是原历史、本次用户输入、所有完整 assistant/成对工具结果和最终 assistant 的完整快照。stopped 返回此前已闭合历史及本次用户输入，保留之前完成的工具往返，不把本次截断 assistant/工具交互写进可复用历史。
+
+Context 投影只影响当前 `ModelRequest`，不写回 `updatedContext`、Session Event Log 或 Artifact；因此临时裁剪不构成正式摘要。只有持久化层已确认采用的 `context/summary_committed` 才能改变权威历史，本阶段不自动创建摘要。
 
 context.data 是不透明 readonly 数据：原样携带引用，不遍历、序列化、改写或传给模型/工具，不要求它只能包含 JSON。此字段没有被扩充为执行实体或持久化协议。
 
@@ -120,6 +123,7 @@ details 是默认实现的可选统计：modelCalls 计物理 stream 尝试（�
 | ----------------------- | ------------------------------------------------ |
 | `default-agent-loop.ts` | 默认模型/工具往返策略、事件、结果与重试          |
 | `prepare.ts`            | Context 运行配置及可见工具快照                   |
+| `tool-bindings.ts`      | 通用 Binding 获取与旧 Registry 兼容快照          |
 | `snapshots.ts`          | Model/Tool 契约验证、独立消息/事件复制           |
 | `control.ts`            | 惰性消费、linked signal、取消竞态和提前 return   |
 | `index.ts`              | DefaultAgentLoop 与 DefaultAgentLoopOptions 导出 |

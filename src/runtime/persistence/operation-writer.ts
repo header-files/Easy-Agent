@@ -4,6 +4,7 @@ import { stableStringify, type DurableFsHooks } from './durable-fs.ts';
 import { sessionEventsPath, type PersistenceLayout } from './paths.ts';
 import {
   PERSISTENCE_SCHEMA_VERSION,
+  type McpRegistryRecord,
   type PersistOperation,
   type SessionEventEnvelope,
   type WorkspaceRegistryRecord,
@@ -55,6 +56,25 @@ export async function writeOperation(
       );
     }
     await appendJsonlRecord(layout.workspaceRegistryFile, record, hooks);
+    return 'written';
+  }
+
+  if (operation.target === 'mcp_registry') {
+    const record = operation.record as McpRegistryRecord;
+    assertMcpRecord(record);
+    const { records } = await readJsonlFile(
+      layout.mcpRegistryFile,
+      parseMcpRecord,
+    );
+    const existing = findById(records, record.id, record);
+    if (existing) return 'skipped';
+    if (records.some((item) => item.sequence === record.sequence)) {
+      throw new PersistenceError(
+        'conflict',
+        `MCP registry sequence ${record.sequence} already used.`,
+      );
+    }
+    await appendJsonlRecord(layout.mcpRegistryFile, record, hooks);
     return 'written';
   }
 
@@ -116,6 +136,21 @@ export async function verifyCommittedOperations(
       }
       continue;
     }
+    if (operation.target === 'mcp_registry') {
+      const record = operation.record as McpRegistryRecord;
+      const { records } = await readJsonlFile(
+        layout.mcpRegistryFile,
+        parseMcpRecord,
+      );
+      const found = findById(records, record.id, record);
+      if (!found) {
+        throw new PersistenceError(
+          'corrupt_store',
+          `Committed MCP operation ${record.id} is missing from Registry.`,
+        );
+      }
+      continue;
+    }
     throw new PersistenceError('corrupt_store');
   }
 }
@@ -151,6 +186,10 @@ function assertWorkspaceRecord(record: WorkspaceRegistryRecord): void {
   }
 }
 
+function assertMcpRecord(record: McpRegistryRecord): void {
+  assertWorkspaceRecord(record);
+}
+
 export function parseSessionEvent(value: unknown): SessionEventEnvelope {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new PersistenceError('invalid_record');
@@ -166,6 +205,15 @@ export function parseWorkspaceRecord(value: unknown): WorkspaceRegistryRecord {
   }
   const record = value as WorkspaceRegistryRecord;
   assertWorkspaceRecord(record);
+  return record;
+}
+
+export function parseMcpRecord(value: unknown): McpRegistryRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new PersistenceError('invalid_record');
+  }
+  const record = value as McpRegistryRecord;
+  assertMcpRecord(record);
   return record;
 }
 

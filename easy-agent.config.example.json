@@ -39,7 +39,7 @@
     "deepseek-responses/deepseek-flash"
   ],
   "defaultModel": "local/example-model",
-  "agent": { "maxModelRetries": 2 },
+  "agent": { "maxModelRetries": 2, "maxToolResultTokens": 4096 },
   "cli": { "stream": true },
   "logging": { "level": "info" },
   "workspace": {

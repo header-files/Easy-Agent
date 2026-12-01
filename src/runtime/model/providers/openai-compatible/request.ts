@@ -90,6 +90,11 @@ function message(value: unknown): Record<string, unknown> {
       };
     }
     case 'tool':
+      if (value.artifactInputs !== undefined)
+        throw failure(
+          'unsupported_capability',
+          'This model adapter does not support image or audio Artifact inputs.',
+        );
       if (
         !nonempty(value.toolCallId) ||
         typeof value.content !== 'string' ||

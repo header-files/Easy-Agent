@@ -17,4 +17,5 @@ export {
   type ProviderType,
   type ResolveConfigOptions,
 } from './config.ts';
+export type { McpConfigInput } from '../runtime/mcp/index.ts';
 export { loadConfig, type LoadConfigOptions } from './load-config.ts';

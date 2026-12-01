@@ -47,7 +47,7 @@ Agent 不重复拼接当前输入，不解析模型策略，不新增 Loop 次�
 
 只有唯一合法的 Engine `execution_end` 且迭代确认 EOF/完成清理后，任务才能结算。`COMPLETED` 且 `loopResult.updatedContext` 存在时，先原子替换**完整**上下文，再 resolve `result`，然后放行下一项。成功但没有更新时保留旧上下文；`FAILED`、`CANCELLED` 和 Loop stopped 的更新均不提交。不依赖 `Engine.getSnapshot()`，兼容终态快照保留量为 0 的 Engine。
 
-创建输入、默认配置、提交配置、Loop 工作上下文、观察事件、最终结果和 `getContext()` 各有独立副本。已知消息、ToolCall、上下文及结果字段校验类型并单次物化；不把 DefaultAgentLoop 的历史配对、模型名或工具参数规则施加给自定义 Loop。
+创建输入、默认配置、提交配置、Loop 工作上下文、观察事件、最终结果和 `getContext()` 各有独立副本。已知消息、ToolCall、富 ToolResultData、上下文及结果字段校验类型并单次物化；不把 DefaultAgentLoop 的历史配对、模型名或工具参数规则施加给自定义 Loop。权威 completed context 中的富 ToolResult 会由 Persistence Message Projection 恢复，供续聊重新派生模型视图。
 
 配置按“本次提交覆盖 > Session 默认值”解析，并在 **submit 入队时固化**：
 
@@ -87,4 +87,4 @@ Agent 不重复拼接当前输入，不解析模型策略，不新增 Loop 次�
 
 离线基础测试为 [`tests/default-agent-manager.test.ts`](../../tests/default-agent-manager.test.ts)，独立集成与控制回归见项目 tests 目录。可执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm test`、`npm run build`。实际验收记录见 [changes.md](changes.md)。
 
-本模块不实现 Session Event Log、Transaction Journal、Write Coordinator、Recovery、Memory、Inbox、Steer/Follow-up、Workspace、复杂调度或 CLI/HTTP/UI。当前 Phase 1.6 通过统一 Application Service 和 Bootstrap 复用 Manager/SessionAgent，不在本模块复制应用交互或装配逻辑。
+本模块复用 Runtime Persistence 的 Session Event Log、Transaction Journal 与恢复投影，但不自行实现存储协议、Memory、Inbox、Steer/Follow-up、Workspace、复杂调度或 CLI/HTTP/UI。统一 Application Service 和 Bootstrap 负责应用交互与装配。

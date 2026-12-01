@@ -16,6 +16,32 @@ export class WorkspaceLifecycleCoordinator {
     }
   }
 
+  /** Long-lived reference lease, used by DRAINING MCP Generations. */
+  async acquireSharedLease(workspaceId: string): Promise<{ release(): void }> {
+    await this.acquire(workspaceId, 'shared');
+    let released = false;
+    return Object.freeze({
+      release: () => {
+        if (released) return;
+        released = true;
+        this.release(workspaceId, 'shared');
+      },
+    });
+  }
+
+  /** Acquire multiple Workspace reference locks in stable order. */
+  async withSharedMany<T>(
+    workspaceIds: readonly string[],
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const ids = [...new Set(workspaceIds)].sort();
+    const run = (index: number): Promise<T> =>
+      index >= ids.length
+        ? work()
+        : this.withShared(ids[index]!, () => run(index + 1));
+    return run(0);
+  }
+
   async withExclusive<T>(
     workspaceId: string,
     work: () => Promise<T>,

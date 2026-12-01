@@ -1700,6 +1700,31 @@ test('运行中 Terminal intent 拒绝人工恢复；结束后可覆盖', async 
     );
 
     coordinator.endTerminalActivity(ws.id, 'act-live');
+    let enterAccess!: () => void;
+    let releaseAccess!: () => void;
+    const enteredAccess = new Promise<void>((resolve) => {
+      enterAccess = resolve;
+    });
+    const releasedAccess = new Promise<void>((resolve) => {
+      releaseAccess = resolve;
+    });
+    const activeAccess = coordinator.run({
+      workspaceId: ws.id,
+      access: 'write',
+      task: async () => {
+        enterAccess();
+        await releasedAccess;
+      },
+    });
+    await enteredAccess;
+    await assert.rejects(
+      () => service.recoverWorkspace(ws.id),
+      (error: unknown) =>
+        error instanceof AgentApplicationError &&
+        error.code === 'operation_failed',
+    );
+    releaseAccess();
+    await activeAccess;
     await service.recoverWorkspace(ws.id);
     await runtime.refreshProjections();
     assert.equal(runtime.projections.workspaces.get(ws.id)?.safety, 'NORMAL');

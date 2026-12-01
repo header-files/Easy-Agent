@@ -1,4 +1,5 @@
 import type { ToolResult } from './tool-result.ts';
+import type { ToolCatalog } from './tool-registry.ts';
 
 /** Structurally compatible with the existing ModelToolCall contract. */
 export interface ToolCall {
@@ -22,4 +23,6 @@ export interface ToolExecutionOptions {
 export interface ToolExecutor {
   /** Business failures return ToolResult; cancellation/timeout throw ToolExecutionError. */
   execute(call: ToolCall, options?: ToolExecutionOptions): Promise<ToolResult>;
+  /** Bind future execute calls to an immutable execution-scoped catalog. */
+  bind?(tools: ToolCatalog): ToolExecutor;
 }

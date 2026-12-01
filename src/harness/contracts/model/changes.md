@@ -4,6 +4,14 @@
 
 ## 设计基线
 
+### 2026-12-01 — ToolResultMessage 保留事实与派生 Artifact 输入
+
+- 主题 ID：`harness.model-context.phase-2.5.8`
+- 变更前：模型工具结果消息只有字符串与 isError，Session 历史无法携带完整富结果。
+- 变更后：增加可选通用 `data` 与 `artifactInputs`；Context Manager 负责从前者生成单次请求视图，Provider 仅接收后者或文本。
+- 修改原因：重启续聊不能丢 ToolResult 事实，且不支持图片的 Provider 不应收到 Base64 文本。
+- 兼容性：字段均可选，既有 ModelClient 方法和纯文本消息保持兼容。
+
 ### 2026-11-21 — Phase 1.1 V1.1 模型契约基线
 
 - 主题 ID：`harness.model-contracts`

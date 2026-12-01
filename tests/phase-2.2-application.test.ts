@@ -76,7 +76,7 @@ function baseConfig(workspacePath: string): EasyAgentConfig {
       },
       models: ['fixture/offline-model'],
       defaultModel: 'fixture/offline-model',
-      agent: { maxModelRetries: 0 },
+      agent: { maxModelRetries: 0, maxToolResultTokens: 4096 },
       workspace: { path: workspacePath, approvalTimeoutMs: 5_000 },
     },
   });

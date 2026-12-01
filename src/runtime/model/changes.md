@@ -2,6 +2,14 @@
 
 > 当前设计见 [README.md](README.md)。按真实日期追加，保留同主题时间线；项目级只保留关联摘要。
 
+## 2026-12-01 — 内置 Provider 明确声明文本输入边界
+
+- 主题 ID：`runtime.model-capabilities.phase-2.5.8`
+- 变更前：Adapter 只消费已知 ToolResult 文本字段，对未来派生 Artifact 输入没有显式行为。
+- 变更后：OpenAI-compatible 与 Responses 在收到 `artifactInputs` 时以 `unsupported_capability` 拒绝且不发网络请求；Composition 使用文本-only Capabilities Resolver。
+- 修改原因：不支持图片/音频的 Provider 不能静默丢弃内容或把 Base64 伪装成文字，同时本阶段不扩展完整多模态协议。
+- 验证：`tests/context-manager.test.ts`。
+
 ## 2026-11-21 — Phase 1.1 Model System 实现基线
 
 - 主题 ID：`runtime.model-system`

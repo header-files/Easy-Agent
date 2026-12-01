@@ -4,12 +4,14 @@ import {
   type ToolErrorCode,
   type ToolExecutor,
   type ToolExecutionOptions,
+  type ToolCatalog,
   type ToolRegistry,
   type ToolResult,
 } from '../../harness/contracts/tool/index.ts';
 import { createLogger, type Logger, type LogLevel } from '../logging/index.ts';
 import { safeFields } from '../logging/redact.ts';
 import { ExecutionControl, copyOptions } from './execution-control.ts';
+import { normalizeToolResultData } from './tool-result-data.ts';
 import {
   argumentObject,
   compileToolSchema,
@@ -24,6 +26,8 @@ export interface DefaultToolExecutorOptions {
 const errorMessages: Record<ToolErrorCode, string> = {
   tool_not_found: 'Tool was not found.',
   invalid_arguments: 'Tool arguments or execution options are invalid.',
+  tool_unavailable: 'Tool is no longer available.',
+  tool_contract_changed: 'Tool contract changed after binding.',
   execution_failed: 'Tool execution failed.',
 };
 
@@ -63,6 +67,21 @@ export class DefaultToolExecutor implements ToolExecutor {
   }
 
   async execute(
+    call: ToolCall,
+    options?: ToolExecutionOptions,
+  ): Promise<ToolResult> {
+    return this.executeFrom(this.registry, call, options);
+  }
+
+  bind(tools: ToolCatalog): ToolExecutor {
+    return Object.freeze({
+      execute: (call: ToolCall, options?: ToolExecutionOptions) =>
+        this.executeFrom(tools, call, options),
+    });
+  }
+
+  private async executeFrom(
+    tools: ToolCatalog,
     call: ToolCall,
     options?: ToolExecutionOptions,
   ): Promise<ToolResult> {
@@ -122,7 +141,7 @@ export class DefaultToolExecutor implements ToolExecutor {
       control = new ExecutionControl(executionOptions);
       control.check();
       // Exactly one lookup before awaiting: later unregister/re-register cannot replace this handler.
-      const registered = this.registry.get(name);
+      const registered = tools.get(name);
       control.check();
       if (registered === undefined) {
         result = errorResult(toolCallId, name, 'tool_not_found');
@@ -153,8 +172,52 @@ export class DefaultToolExecutor implements ToolExecutor {
         ? output.content
         : undefined;
       if (typeof content !== 'string') throw new Error();
+      const rawData = argumentObject(output) ? output.data : undefined;
+      const data =
+        rawData === undefined ? undefined : normalizeToolResultData(rawData);
+      const isError = argumentObject(output) ? output.isError : undefined;
+      if (isError !== undefined && typeof isError !== 'boolean') {
+        throw new Error();
+      }
       control.check();
-      result = { toolCallId, name, status: 'success', content };
+      const reported = argumentObject(output) ? output.error : undefined;
+      if (reported !== undefined) {
+        if (
+          !argumentObject(reported) ||
+          (reported.code !== 'tool_unavailable' &&
+            reported.code !== 'tool_contract_changed') ||
+          typeof reported.message !== 'string' ||
+          reported.message.length === 0
+        ) {
+          throw new Error();
+        }
+        result = {
+          ...errorResult(toolCallId, name, reported.code),
+          ...(data === undefined ? {} : { data }),
+        };
+        return result;
+      }
+      if (isError === true) {
+        result = {
+          toolCallId,
+          name,
+          status: 'error',
+          content,
+          ...(data === undefined ? {} : { data }),
+          error: {
+            code: 'execution_failed',
+            message: errorMessages.execution_failed,
+          },
+        };
+        return result;
+      }
+      result = {
+        toolCallId,
+        name,
+        status: 'success',
+        content,
+        ...(data === undefined ? {} : { data }),
+      };
       return result;
     } catch {
       const interruption = control?.interruption();

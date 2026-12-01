@@ -28,6 +28,15 @@
 
 Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加演进记录。
 
+### 2026-12-01 — 富 ToolResult 随权威上下文恢复
+
+- 主题 ID：`agent.context.phase-2.5.8`
+- 变更前：Message Projection/restoreSession 只恢复 ToolResult 的 content/isError。
+- 变更后：Session 上下文快照验证并保留通用 ToolResultData，restoreSession 从已提交 Message Projection 恢复完整事实。
+- 修改原因：成功 Execution 重启续聊必须能重新按当前模型能力投影，而不是只剩旧字符串。
+- 影响范围：Session 协议快照、Manager 冷启动映射；FIFO/提交语义不变。
+- 验证：`tests/context-manager.test.ts` 持久化重启用例。
+
 ### 2026-11-24 — Phase 1.5 进程内 Session Agent Management
 
 - 主题 ID：`agent.session-management`

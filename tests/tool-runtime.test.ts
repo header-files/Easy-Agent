@@ -68,6 +68,69 @@ test('Registry注册、列举、查询、注销、重复拒绝及重注册', () 
   assert.equal(registry.list().length, 1);
 });
 
+test('Execution Binding固定Spec/Handler并按资源key原子去重Lease', async () => {
+  const registry = new DefaultToolRegistry();
+  let acquired = 0;
+  let released = 0;
+  const lifecycle = {
+    key: 'generation-1',
+    acquire: () => {
+      acquired += 1;
+      return {
+        release: () => {
+          released += 1;
+        },
+      };
+    },
+  };
+  registry.register(spec(), () => ({ content: 'old' }), undefined, lifecycle);
+  registry.register(
+    { ...spec(), name: 'second' },
+    () => ({ content: 'second-old' }),
+    undefined,
+    lifecycle,
+  );
+  const binding = registry.acquireBindings();
+  assert.equal(acquired, 1);
+  registry.unregister('echo');
+  registry.unregister('second');
+  registry.register(spec(), () => ({ content: 'new' }));
+  const old = await binding
+    .get('echo')
+    ?.handler({}, { toolCallId: 'x', signal: new AbortController().signal });
+  assert.equal(old?.content, 'old');
+  assert.equal(binding.get('second')?.spec.name, 'second');
+  await binding.release();
+  await binding.release();
+  assert.equal(released, 1);
+});
+
+test('Binding多Generation取得失败时回滚已取得Lease且不返回半快照', async () => {
+  const registry = new DefaultToolRegistry();
+  let released = 0;
+  registry.register(spec(), () => ({ content: 'one' }), undefined, {
+    key: 'one',
+    acquire: () => ({
+      release: () => {
+        released += 1;
+      },
+    }),
+  });
+  registry.register(
+    { ...spec(), name: 'second' },
+    () => ({ content: 'two' }),
+    undefined,
+    {
+      key: 'two',
+      acquire: () => {
+        throw new Error('generation unavailable');
+      },
+    },
+  );
+  assert.throws(() => registry.acquireBindings(), /generation unavailable/);
+  assert.equal(released, 1);
+});
+
 test('注册输入和get/list返回值均为防御性深拷贝', async () => {
   const declaration = spec();
   const registry = new DefaultToolRegistry();
@@ -480,4 +543,29 @@ test('调用身份和参数只读一次，恶意getter不会生成错误类型�
     assert.equal(invalid.error.code, 'invalid_arguments');
   assert.equal(typeof invalid.toolCallId, 'string');
   assert.equal(JSON.stringify(invalid).includes('input-secret'), false);
+});
+
+test('DefaultToolExecutor保留通用富结果并映射Handler确认业务错误', async () => {
+  const data = {
+    content: [{ type: 'text' as const, text: 'full fact' }],
+    structuredContent: { answer: 42 },
+  };
+  const success = setup(() => ({ content: 'projection', data }));
+  const successResult = await success.executor.execute(call());
+  assert.equal(successResult.status, 'success');
+  assert.deepEqual(successResult.data, data);
+  assert.notEqual(successResult.data, data);
+
+  const reported = setup(() => ({
+    content: 'business failure',
+    data,
+    isError: true,
+  }));
+  const errorResult = await reported.executor.execute(call());
+  assert.equal(errorResult.status, 'error');
+  assert.equal(errorResult.content, 'business failure');
+  assert.deepEqual(errorResult.data, data);
+  if (errorResult.status === 'error') {
+    assert.equal(errorResult.error.code, 'execution_failed');
+  }
 });

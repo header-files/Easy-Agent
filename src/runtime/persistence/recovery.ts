@@ -71,7 +71,8 @@ function validatePrepared(prepared: PreparedTransaction): void {
     if (
       typeof operation.operationId !== 'string' ||
       (operation.target !== 'session_events' &&
-        operation.target !== 'workspace_registry')
+        operation.target !== 'workspace_registry' &&
+        operation.target !== 'mcp_registry')
     ) {
       throw new PersistenceError(
         'corrupt_store',

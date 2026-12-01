@@ -4,6 +4,44 @@
 
 ## 变更时间线
 
+### 2026-12-01 — Message Projection 保留富 ToolResult
+
+- 主题 ID：`runtime.persistence.context.phase-2.5.8`
+- 变更前：独立 tool/result Projection 保存完整 data，但 completed Message Projection 的 tool 消息只保存字符串。
+- 变更后：权威 `execution/completed.context` 中的 ToolResultData 经验证后进入 Message Projection 并随 Session 恢复。
+- 修改原因：成功 Execution 重启续聊不能丢结构化内容与 Artifact 引用；模型预算裁剪只应是派生视图。
+- 验证：`tests/context-manager.test.ts` 重启恢复用例。
+
+### 2026-12-01 — Artifact 引用投影与 Session/Workspace 组合事务
+
+- 主题 ID：`runtime.persistence.tool-result.phase-2.5.7`
+- 变更前：Session Event 与 Workspace settled 只能由两个事务分别提交，Projection 不保留完整 ToolResult 或校验外部 Blob。
+- 变更后：Coordinator 可在一个 PREPARED 中固定两类目标；Projection 恢复完整 ToolResultData/Artifact 引用，启动与刷新验证 Hash/Size，Bridge 提供非破坏性孤儿审计。
+- 修改原因：确认的外部写结果、Session 事实和 activity settled 必须共享可靠提交边界，且重启不能接受缺失/损坏的大结果。
+- 影响范围：Coordinator/Runtime/Bridge/Projection/layout；Artifact Store 物理实现位于相邻 Runtime 能力域。
+- 验证：`tests/artifact-store.test.ts` 覆盖正常提交、COMMIT_UNCERTAIN Roll Forward、缺失 Blob fail-closed 和孤儿识别。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-01 — MCP Workspace activity intent / settled 投影
+
+- 主题 ID：`runtime.persistence.mcp-call.phase-2.5.6`
+- 变更前：Workspace open intents 只识别 Terminal。
+- 变更后：Workspace Registry 接受 `workspace/mcp_call_intent` / `settled`；未被 settled 或后续 recovered 覆盖的 intent 在冷启动投影为 UNSAFE。
+- 修改原因：外部 MCP 写调用不能靠进程内状态判断完成，崩溃后必须 fail-closed。
+- 影响范围：持久化事件类型、Workspace Projection 与恢复测试；仍使用同一全局 Journal。
+- 验证：`tests/mcp-call-safety.test.ts`。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-01 — 全局 Journal 增加 MCP Registry 目标
+
+- 主题 ID：`runtime.persistence.mcp-registry.phase-2.5.5`
+- 变更前：Persist Operation 只有 Session Event Log 与 Workspace Registry；Projection 和引用索引只覆盖 Session→Workspace。
+- 变更后：新增 `mcp_registry` 目标、`mcp/registry.jsonl`、独立 sequence/scope、Roll Forward/COMMITTED 校验与 MCP Projection；Workspace 引用索引同时派生未移除 MCP Server，DISABLED 不释放引用；lifecycle 共享 Lease 让 DRAINING Generation 在配置 remove/改绑后继续阻止删除。
+- 修改原因：MCP 动态配置必须复用 Phase 2.4 Journal 作为唯一提交依据，且不能通过 Session Event Log 或内存状态旁路。
+- 影响范围：layout、record types、coordinator、operation writer、recovery、projection、bridge 与 lifecycle 多共享锁。
+- 验证：`tests/mcp-registry.test.ts`；既有 persistence/phase-2.4 回归。
+- 现行说明：[README.md](README.md)。
+
 ### 2026-11-26 — Phase 2.4 落地 Journal / Coordinator / Roll Forward / Projection
 
 - 主题 ID：`runtime.persistence.phase-2.4`

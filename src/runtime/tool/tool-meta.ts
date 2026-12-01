@@ -5,6 +5,8 @@ export type ToolApprovalPolicy = 'always' | 'never';
 export interface ToolRuntimeMeta {
   readonly approval: ToolApprovalPolicy;
   readonly workspaceAccess: WorkspaceAccess;
+  /** Optional trusted binding. A call from any other Workspace is rejected. */
+  readonly fixedWorkspaceId?: string;
 }
 
 export const DEFAULT_TOOL_META: ToolRuntimeMeta = Object.freeze({
@@ -28,5 +30,19 @@ export function normalizeToolMeta(
   ) {
     throw new Error('Invalid tool workspace access.');
   }
-  return Object.freeze({ approval, workspaceAccess });
+  const fixedWorkspaceId = meta?.fixedWorkspaceId;
+  if (
+    fixedWorkspaceId !== undefined &&
+    (typeof fixedWorkspaceId !== 'string' || fixedWorkspaceId.length === 0)
+  ) {
+    throw new Error('Invalid fixed Workspace identity.');
+  }
+  if (fixedWorkspaceId !== undefined && workspaceAccess === 'none') {
+    throw new Error('A fixed Workspace requires read or write access.');
+  }
+  return Object.freeze({
+    approval,
+    workspaceAccess,
+    ...(fixedWorkspaceId === undefined ? {} : { fixedWorkspaceId }),
+  });
 }

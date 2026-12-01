@@ -23,7 +23,7 @@
 
 `ModelCatalog` 只表达显式注册模型的只读视图，不承担路由或网络发现；路由由 Runtime `ModelRouter` 实现现有 `ModelClient` 完成。
 
-`ModelMessage` 通过 `role` 区分 system、user、assistant 和 tool。System/User 只接收文本；Assistant 的 `content` 为 `string | null`，可包含 `toolCalls`；ToolResult 使用 `toolCallId` 关联调用。历史消息由调用方组织，Model System 不持有 Session、Turn 或 Execution。
+`ModelMessage` 通过 `role` 区分 system、user、assistant 和 tool。System/User 只接收文本；Assistant 的 `content` 为 `string | null`，可包含 `toolCalls`；ToolResult 使用 `toolCallId` 关联调用。Phase 2.5.8 起 ToolResult 可选携带权威 `data` 与派生 `artifactInputs`：Context Manager 在请求前移除完整 data，仅在能力明确支持时给 Provider 传递通用 Artifact 输入引用。历史消息由调用方组织，Model System 不持有 Session、Turn 或 Execution。
 
 ## 参数约定
 
@@ -62,7 +62,7 @@ npm run typecheck
 node --test tests/model-contracts.test.ts
 ```
 
-Runtime 的调用、流式组装与并发测试见 [Runtime Model](../../../runtime/model/README.md)。本模块不实现 Agent Loop、Tool Runtime、工具实际执行、Session、Engine、CLI、多模态、模型路由、重试、Context 或 Token Budget。
+Runtime 的调用、流式组装与并发测试见 [Runtime Model](../../../runtime/model/README.md)。本模块不实现 Agent Loop、Tool Runtime、工具实际执行、Session、Engine、CLI 或 Provider 多模态编码；Context/Capabilities 公共边界见相邻 [Context Contracts](../context/README.md)。
 
 ## 相关文档
 

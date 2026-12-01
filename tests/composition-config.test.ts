@@ -59,7 +59,7 @@ test('配置优先CLI>env>文件>默认，Provider环境引用安全解析且模
     },
     models: ['first/vendor/model', 'native/gpt-4.1-mini'],
     defaultModel: 'first/vendor/model',
-    agent: { maxModelRetries: 0 },
+    agent: { maxModelRetries: 0, maxToolResultTokens: 4096 },
     cli: { stream: true },
     logging: { level: 'warn' },
   });
@@ -134,6 +134,7 @@ test('未知Provider类型、非法或重复模型、未知Provider和未注册�
       defaultModel: 'native/model',
     },
     { ...validProvider, agent: { maxModelRetries: -1 } },
+    { ...validProvider, agent: { maxToolResultTokens: 0 } },
     { ...validProvider, cli: { stream: secret } },
     { ...validProvider, logging: { level: secret } },
     { ...validProvider, agent: { maxIterations: 1 } },

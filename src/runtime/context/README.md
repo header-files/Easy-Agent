@@ -1,0 +1,27 @@
+# Runtime Context — ToolResult 模型投影
+
+## 当前实现
+
+`DefaultContextManager` 在每次模型请求前把权威 `ModelMessage[]` 转换为派生视图：
+
+- 无富数据的既有 ToolResult 沿用安全 `content`。
+- Text 正常注入；Structured JSON 仅在未与文本 JSON 重复时注入。
+- Resource Link 只保留 URI 与元数据，不自动读取资源。
+- 图片/音频在能力不支持时使用明确说明和 Artifact ID/Media Type/Size，不注入 Base64。
+- 能力支持时生成通用 `artifactInputs` 引用；当前内置 Provider 均声明文本-only，不会进入该路径。完整多模态 Provider 与 Artifact 二进制编码不在 Phase 2.5.8 范围。
+- 超出 `maxToolResultTokens` 的模型可见文本优先保留最新 ToolResult 并明确裁剪；原消息、ToolResultData、Event 与 Artifact 不变。
+
+默认估算为 4 字符/Token，可由 `ContextTokenBudget.charactersPerToken` 替换。它是确定性保守预算，不是 Provider tokenizer。临时裁剪不写 Session Event Log，也不构成 `context/summary_committed`。
+
+## 能力声明
+
+`TextOnlyModelCapabilitiesResolver` 是当前 OpenAI-compatible 与 Responses Adapter 的真实声明：text=true，image/audio=false。自定义 Context Manager / Provider 可以实现同一通用契约，但不能让声明与实际请求编码能力不一致。
+
+## 验证
+
+```bash
+node --test tests/context-manager.test.ts tests/agent-loop-integration.test.ts \
+  tests/phase-2.4-persistence.test.ts
+```
+
+公共契约见 [`../../harness/contracts/context/README.md`](../../harness/contracts/context/README.md)，阶段依据见 [`../../../docs/phase-2.5.md`](../../../docs/phase-2.5.md)。

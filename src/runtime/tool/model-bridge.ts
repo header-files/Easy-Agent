@@ -18,5 +18,8 @@ export function toToolResultMessage(result: ToolResult): ToolResultMessage {
     toolCallId: result.toolCallId,
     content: result.content,
     isError: result.status === 'error',
+    ...(result.data === undefined
+      ? {}
+      : { data: structuredClone(result.data) }),
   };
 }

@@ -19,19 +19,21 @@
 
 ## 当前实现状态
 
-**Phase 1.1–1.4 Model、Tool、AgentLoop、Execution 契约已完成；Phase 1.5 已增加 Agent Management 公共契约。**
+**Phase 1.1–1.5 公共契约已完成；Phase 2.5.4 为 Tool 契约增加通用 Execution Binding，Phase 2.5.7 增加非 MCP 专属的 Artifact 引用与富 ToolResult 事实，Phase 2.5.8 增加最小 Context / Model Capabilities / Token Budget 边界。**
 
 - [`contracts/model/index.ts`](contracts/model/index.ts) 提供 ModelClient、消息、统一模型参数、Tool Calling、响应与 Usage、流式事件、调用控制和 ModelError；行为见 [Model Contracts](contracts/model/README.md)。
 - [`contracts/tool/index.ts`](contracts/tool/index.ts) 提供 ToolSpec、ToolHandler、ToolRegistry、ToolExecutor、ToolResult，以及执行上下文、选项和 ToolExecutionError；行为见 [Tool Contracts](contracts/tool/README.md)。
+- [`contracts/artifact/index.ts`](contracts/artifact/index.ts) 提供不可变内容的 ID、SHA-256、Size 与 Media Type 引用；不暴露物理路径或 MCP/Provider 类型。
+- [`contracts/context/index.ts`](contracts/context/index.ts) 提供请求级 Context 投影、模型输入能力解析与工具结果 Token Budget；详见 [Context Contracts](contracts/context/README.md)。
 - [`contracts/agent-loop/index.ts`](contracts/agent-loop/index.ts) 提供 AgentLoopContext、AgentLoopEvent、AgentLoopResult 和 AgentLoop；使用统一异步事件流，自定义实现无需模型或工具依赖；行为见 [AgentLoop Contracts](contracts/agent-loop/README.md)。
 - [`contracts/execution/index.ts`](contracts/execution/index.ts) 提供 ExecutionEngine、Request、Event、Result、Snapshot 与状态/错误类型；规范惰性单次消费、取消请求和内存快照；行为见 [Execution Contracts](contracts/execution/README.md)。
 - [`contracts/agent/index.ts`](contracts/agent/index.ts) 提供 AgentManager、SessionAgent、SessionExecution、创建/提交配置和 SessionSummary；规范同步入队、独立观察流、结果 Promise 与 Session 生命周期；行为见 [Agent Contracts](contracts/agent/README.md)。
 
-公共契约不依赖具体 Provider SDK、默认 Loop 算法或实际工具实现，不充当请求代理。既有 Phase 1.1–1.4 协议保持不变；Agent 契约直接引用现有 Context、ExecutionEvent/Result 与 ModelParameters，不向 Engine 增加 QUEUED 或 Session 队列字段。
+公共契约不依赖具体 Provider/MCP SDK、默认 Loop 算法或实际工具实现，不充当请求代理。Tool Binding 只表达只读目录与 Lease，不包含 MCP generation 字段；ToolResultData/ArtifactReference 也不决定存储或模型投影。Agent 契约继续直接引用现有 Context、ExecutionEvent/Result 与 ModelParameters。
 
 ## 后续实现范围
 
-Context Management、Extension、Execution Services、Governance 尚未实现；随后续阶段的真实需求引入。既有内存 Session 管理与提交观察协议在 Phase 1.6 被统一 Application Service 和 Bootstrap 复用；应用操作接口归 Application，不向 Harness 添加产品装配或传输接口。仍不引入持久化 Inbox、Session Event Log 或 Recovery。
+Context Management 已落地 Phase 2.5.8 的最小请求投影契约；复杂压缩、完整多模态 Provider、Extension、Execution Services、Governance 仍随后续真实需求引入。应用操作接口归 Application，不向 Harness 添加产品装配或传输接口。
 
 ## 协作与边界
 

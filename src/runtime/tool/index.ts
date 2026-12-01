@@ -1,4 +1,13 @@
-export { DefaultToolRegistry } from './default-tool-registry.ts';
+export {
+  DefaultToolRegistry,
+  bindingResultCommit,
+  bindingRuntimeMeta,
+  type DefaultToolRegistration,
+  type ToolBindingLifecycle,
+  type ToolResultCommitContext,
+  type ToolResultCommitHook,
+  type ToolResourceLease,
+} from './default-tool-registry.ts';
 export { DefaultToolExecutor } from './default-tool-executor.ts';
 export type { DefaultToolExecutorOptions } from './default-tool-executor.ts';
 export { GuardedToolExecutor } from './guarded-tool-executor.ts';
@@ -10,6 +19,7 @@ export {
   type ToolRuntimeMeta,
 } from './tool-meta.ts';
 export { toModelToolDefinition, toToolResultMessage } from './model-bridge.ts';
+export { normalizeToolResultData } from './tool-result-data.ts';
 export {
   registerBuiltinTools,
   createFilesystemTools,

@@ -4,6 +4,11 @@ import {
   type ModelResponse,
 } from '../../harness/contracts/model/index.ts';
 import type {
+  ContextManager,
+  ModelCapabilities,
+  ModelCapabilitiesResolver,
+} from '../../harness/contracts/context/index.ts';
+import type {
   AgentLoop,
   AgentLoopContext,
   AgentLoopEvent,
@@ -11,12 +16,18 @@ import type {
 } from '../../harness/contracts/agent-loop/index.ts';
 import type {
   ToolExecutor,
+  ToolBindingLease,
   ToolRegistry,
 } from '../../harness/contracts/tool/index.ts';
 import type { PersistenceBridge } from '../../runtime/persistence/index.ts';
+import {
+  DefaultContextManager,
+  TextOnlyModelCapabilitiesResolver,
+} from '../../runtime/context/index.ts';
 import { toToolResultMessage } from '../../runtime/tool/model-bridge.ts';
 import { prepare } from './prepare.ts';
 import { controlledRun, type LoopControl } from './control.ts';
+import { acquireToolBindings } from './tool-bindings.ts';
 import {
   copyData,
   copyEvent,
@@ -34,6 +45,8 @@ interface Counts {
 
 export interface DefaultAgentLoopDeps {
   persistence?: PersistenceBridge;
+  contextManager?: ContextManager;
+  modelCapabilities?: ModelCapabilitiesResolver;
 }
 
 /** Default policy only: reusable capabilities are supplied by the caller. */
@@ -42,6 +55,8 @@ export class DefaultAgentLoop implements AgentLoop {
   private readonly toolRegistry: ToolRegistry;
   private readonly toolExecutor: ToolExecutor;
   private readonly persistence: PersistenceBridge | undefined;
+  private readonly contextManager: ContextManager;
+  private readonly modelCapabilities: ModelCapabilitiesResolver;
 
   constructor(
     modelClient: ModelClient,
@@ -53,6 +68,9 @@ export class DefaultAgentLoop implements AgentLoop {
     this.toolRegistry = toolRegistry;
     this.toolExecutor = toolExecutor;
     this.persistence = deps.persistence;
+    this.contextManager = deps.contextManager ?? new DefaultContextManager();
+    this.modelCapabilities =
+      deps.modelCapabilities ?? new TextOnlyModelCapabilitiesResolver();
   }
 
   run(context: AgentLoopContext): AsyncIterable<AgentLoopEvent> {
@@ -71,10 +89,18 @@ export class DefaultAgentLoop implements AgentLoop {
         ? {}
         : { executionId: context.metadata.executionId }),
     };
+    let bindings: ToolBindingLease | undefined;
     try {
       control.check();
+      // AsyncIterable laziness makes this the actual execution start. Acquire
+      // spec, handler and resource generations before the first model request.
+      bindings = acquireToolBindings(this.toolRegistry);
+      const toolExecutor =
+        this.toolExecutor.bind?.(bindings) ?? this.toolExecutor;
+      const input = prepare(context, bindings);
       const prepared = {
-        ...prepare(context, this.toolRegistry),
+        ...input,
+        capabilities: this.modelCapabilities.resolve(input.model),
         signal: control.signal,
       };
       control.check();
@@ -130,7 +156,7 @@ export class DefaultAgentLoop implements AgentLoop {
           control.check();
           counts.toolCalls++;
           const value = await control.wait(() =>
-            this.toolExecutor.execute(
+            toolExecutor.execute(
               { ...call },
               {
                 signal: prepared.signal,
@@ -160,6 +186,7 @@ export class DefaultAgentLoop implements AgentLoop {
         }
       }
     } finally {
+      await bindings?.release();
       control.dispose();
     }
   }
@@ -197,7 +224,9 @@ export class DefaultAgentLoop implements AgentLoop {
   }
 
   private async *modelRound(
-    prepared: ReturnType<typeof prepare>,
+    prepared: ReturnType<typeof prepare> & {
+      capabilities: ModelCapabilities;
+    },
     modelCallIndex: number,
     counts: Counts,
     control: LoopControl,
@@ -211,9 +240,17 @@ export class DefaultAgentLoop implements AgentLoop {
       let response: ModelResponse | undefined;
       counts.modelCalls++;
       try {
+        const projection = this.contextManager.project({
+          modelId: prepared.model,
+          messages: prepared.messages,
+          capabilities: prepared.capabilities,
+          tokenBudget: {
+            maxToolResultTokens: prepared.options.maxToolResultTokens!,
+          },
+        });
         const request = {
           model: prepared.model,
-          messages: prepared.messages.map((message) => {
+          messages: projection.messages.map((message) => {
             const snapshot = copyMessage(message);
             return snapshot.role === 'assistant' &&
               snapshot.content === null &&

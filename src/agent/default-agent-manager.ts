@@ -7,6 +7,7 @@ import type {
 } from '../harness/contracts/agent/index.ts';
 import type { AgentLoop } from '../harness/contracts/agent-loop/index.ts';
 import type { ExecutionEngine } from '../harness/contracts/execution/index.ts';
+import type { ToolResultData } from '../harness/contracts/tool/index.ts';
 import { createLogger, type Logger } from '../runtime/logging/index.ts';
 import type {
   MessageProjectionItem,
@@ -239,6 +240,7 @@ type MessageLike = {
   toolCallId?: unknown;
   toolCalls?: unknown;
   isError?: unknown;
+  data?: unknown;
 };
 
 function mapRestoredMessages(messages: readonly MessageLike[]) {
@@ -269,6 +271,9 @@ function mapRestoredMessages(messages: readonly MessageLike[]) {
       ...(message.isError === undefined
         ? {}
         : { isError: Boolean(message.isError) }),
+      ...(message.data === undefined
+        ? {}
+        : { data: structuredClone(message.data) as ToolResultData }),
     };
   });
 }

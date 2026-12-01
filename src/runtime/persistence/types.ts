@@ -3,7 +3,8 @@ export const PERSISTENCE_SCHEMA_VERSION = 1;
 
 export type TransactionState = 'PREPARED' | 'COMMITTED';
 
-export type PersistTargetKind = 'session_events' | 'workspace_registry';
+export type PersistTargetKind =
+  'session_events' | 'workspace_registry' | 'mcp_registry';
 
 export interface SessionEventEnvelope {
   id: string;
@@ -27,13 +28,16 @@ export interface WorkspaceRegistryRecord {
   schemaVersion: number;
 }
 
+/** MCP Registry uses the same immutable JSONL envelope as Workspace Registry. */
+export type McpRegistryRecord = WorkspaceRegistryRecord;
+
 export interface PersistOperation {
   operationId: string;
   target: PersistTargetKind;
   /** Session id when target is session_events. */
   sessionId?: string;
   /** Frozen record content; must be fully recoverable without process memory. */
-  record: SessionEventEnvelope | WorkspaceRegistryRecord;
+  record: SessionEventEnvelope | WorkspaceRegistryRecord | McpRegistryRecord;
 }
 
 export interface PreparedTransaction {
@@ -77,5 +81,15 @@ export type WorkspaceRegistryEventType =
   | 'workspace/removed'
   | 'workspace/terminal_intent'
   | 'workspace/terminal_settled'
+  | 'workspace/mcp_call_intent'
+  | 'workspace/mcp_call_settled'
   | 'workspace/unsafe'
   | 'workspace/recovered';
+
+export type McpRegistryEventType =
+  | 'mcp/registry_initialized'
+  | 'mcp/server_registered'
+  | 'mcp/server_updated'
+  | 'mcp/server_enabled'
+  | 'mcp/server_disabled'
+  | 'mcp/server_removed';
