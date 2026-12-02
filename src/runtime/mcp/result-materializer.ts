@@ -71,7 +71,12 @@ function json(value: unknown, maxDepth: number, depth = 0): ToolJsonValue {
   if (!record(value)) throw new McpToolResultProjectionError('invalid_result');
   const result: Record<string, ToolJsonValue> = {};
   for (const key of Object.keys(value)) {
-    result[key] = json(value[key], maxDepth, depth + 1);
+    Object.defineProperty(result, key, {
+      value: json(value[key], maxDepth, depth + 1),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return result;
 }
@@ -83,7 +88,13 @@ function metadata(
 ): Readonly<Record<string, ToolJsonValue>> | undefined {
   const result: Record<string, ToolJsonValue> = {};
   for (const [key, value] of Object.entries(source)) {
-    if (!omitted.includes(key)) result[key] = json(value, maxDepth);
+    if (!omitted.includes(key))
+      Object.defineProperty(result, key, {
+        value: json(value, maxDepth),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
   }
   return Object.keys(result).length === 0 ? undefined : result;
 }

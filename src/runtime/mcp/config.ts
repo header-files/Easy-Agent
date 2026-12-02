@@ -1,3 +1,4 @@
+import { setOwn } from './dictionary.ts';
 export type McpProtocolMode = 'legacy' | 'auto' | 'modern';
 export type McpProtocolEra = 'legacy' | 'modern';
 
@@ -47,6 +48,8 @@ export interface McpStreamableHttpServerConfig extends McpServerConfigBase {
   transport: 'streamable-http';
   url: string;
   headers: Readonly<Record<string, McpEnvironmentReference>>;
+  /** Decompressed HTTP body / SSE event byte limit, enforced before SDK parsing. */
+  maxResponseBytes?: number;
 }
 
 export type McpServerConfig =
@@ -261,7 +264,7 @@ function workspace(value: unknown): McpWorkspaceConfig {
     if (access !== 'read' && access !== 'write') {
       fail('servers.workspace.toolAccess');
     }
-    toolAccess[name] = access;
+    setOwn(toolAccess, name, access);
   }
   return { id, defaultAccess, toolAccess };
 }
@@ -279,7 +282,7 @@ function approval(value: unknown): McpApprovalConfig {
   for (const [name, policy] of Object.entries(toolsInput)) {
     nonEmptyText(name, 'approval.tools');
     if (policy !== 'always' && policy !== 'never') fail('approval.tools');
-    tools[name] = policy;
+    setOwn(tools, name, policy);
   }
   return { default: defaultPolicy, tools };
 }
@@ -334,6 +337,7 @@ function httpServer(value: unknown): McpStreamableHttpServerConfig {
     'connectTimeoutMs',
     'url',
     'headers',
+    'maxResponseBytes',
     'workspace',
   ]);
   if (input.transport !== 'streamable-http') fail('servers.transport');
@@ -343,6 +347,7 @@ function httpServer(value: unknown): McpStreamableHttpServerConfig {
     ...common(input, 'auto'),
     transport: 'streamable-http',
     url,
+    maxResponseBytes: positiveInteger(input.maxResponseBytes, 'servers.maxResponseBytes', 64 * 1024 * 1024),
     headers: environmentMap(
       input.headers,
       'servers.headers',
@@ -400,7 +405,7 @@ export function parseStoredMcpServerConfig(value: unknown): McpServerConfig {
       ) {
         fail('stored credential reference');
       }
-      entries[name] = `${ref.prefix ?? ''}\${${ref.name}}`;
+      setOwn(entries, name, `${ref.prefix ?? ''}\${${ref.name}}`);
     }
   }
   return parseMcpConfig({ servers: { stored: input } }).servers.stored!;

@@ -2,9 +2,9 @@
 
 ## 定位与当前状态
 
-本模块已完成 Phase 2.5.1～2.5.7：在 Easy Agent Runtime 与官方 MCP TypeScript SDK v2 之间提供独立适配边界，由共享 `McpClientManager` 管理连接、发现、重连、不可变目录与 Server Generation；`McpToolAdapter` 将目录原子投影到通用 `DefaultToolRegistry`，Execution Binding 通过 Generation Lease 保持旧执行稳定；`McpRegistry` 通过 Phase 2.4 全局 Journal 持久化 Server 配置与显式动态变更。Workspace-bound 写调用以持久化 activity intent / settled / UNSAFE 建立可靠边界，完整多类型结果经通用 ToolResultData 与 Artifact Store 保存。
+本模块已完成 Phase 2.5.1～2.5.11：在 Easy Agent Runtime 与官方 MCP TypeScript SDK v2 之间提供独立适配边界，由共享 `McpClientManager` 管理连接、发现、重连、不可变目录与 Server Generation；`McpToolAdapter` 将目录原子投影到通用 `DefaultToolRegistry`，Execution Binding 通过 Generation Lease 保持旧执行稳定；`McpRegistry` 通过 Phase 2.4 全局 Journal 持久化 Server 配置与显式动态变更。Workspace-bound 写调用以持久化 activity intent / settled / UNSAFE 建立可靠边界，完整多类型结果经通用 ToolResultData 与 Artifact Store 保存。
 
-MCP Tool 经过既有 ToolRegistry、ToolExecutor、Approval、Workspace 锁、Session Tool Selection 与 DefaultAgentLoop，不存在 MCP 专用 Loop 分支。Composition 仅在有效 `persistence.dataDir` 下按 Journal 恢复/首次导入 Registry，构建 Manager、连接已启用 Server并将安全适配后的目录附加到正式 ToolRegistry，同时注入 Persistence 所有的 Artifact Store。Application Service / CLI 的 MCP 管理命令及 2.5.8 能力感知 Context 投影仍未实现。
+MCP Tool 经过既有 ToolRegistry、ToolExecutor、Approval、Workspace 锁、Session Tool Selection 与 DefaultAgentLoop，不存在 MCP 专用 Loop 分支。Composition 仅在有效 `persistence.dataDir` 下按 Journal 恢复/首次导入 Registry，构建 Manager、连接已启用 Server并将安全适配后的目录附加到正式 ToolRegistry，同时注入 Persistence 所有的 Artifact Store。Application Service / CLI 已开放脱敏管理与 Trace，Context Manager 按模型能力和预算派生请求视图。
 
 ## 配置模型
 
@@ -101,6 +101,12 @@ DefaultAgentLoop 在实际启动、首次模型请求前原子取得 Tool Bindin
 
 `McpToolAdapter.registerDirectory()` 对不可变目录快照执行预检和原子 owner 发布；`attach()` 可将该发布器绑定到 Manager 的后续目录变化：
 
+正式动态管理使用 `configurationProvider` 在每次目录发布时读取已经 COMMITTED 的 Registry 配置与审批策略；不会继续使用 Bootstrap 时的静态副本。SDK/Runtime 目录中出现无对应持久化记录的 Server 时拒绝发布。
+
+显式 never 的信任锚为配置来源与 toolRevision，不包含 Generation；普通重连保留同契约豁免。Schema/来源变化会撤销旧豁免，重新发布或普通重连不能自行恢复。Registry 以最后一次显式注册/审批更新的 durable Event ID 标识重新授权；Application update 只有显式提供 approval 才更新该 ID，省略时沿用旧授权。管理员重新提交 never 后可在进程内恢复豁免。目录预检失败不会改变授权状态；旧 Execution 仍使用已固定的策略。
+
+每个发布 Binding 都携带通用 Runtime provenance，所有有效 MCP 调用（含无 Workspace/只读调用）的 Session tool/call 保存 serverId 对应的 sourceId、原始名、Generation 与 toolRevision。管理 Trace 从该事实读取身份，工具后续更新或卸载不影响历史。
+
 - 注册名优先使用 `mcp__{serverId}__{originalName}`。不兼容字符或超过 64 字符时，使用保留大小写的 ASCII 可读片段和 12 位 SHA-256 稳定摘要；完整原始名始终保存在 `McpToolIdentity`，调用 Server 时不会发送注册名。
 - 所有候选名称、现有 Registry 冲突和 Ajv Schema 在首次写 Registry 前统一检查；检测到规范化/摘要冲突、保留名冲突或不支持 Schema 时整体失败，不留下半成品注册。
 - 映射固定记录 `registeredName`、`serverId`、`originalName`、目录 revision、`generationId` 与 `toolRevision`；Handler 只调用该 Generation。
@@ -110,7 +116,9 @@ DefaultAgentLoop 在实际启动、首次模型请求前原子取得 Tool Bindin
 
 Result Adapter 保留 MCP `content` 顺序、`structuredContent` 与 `isError`：小文本内联；大文本、图片、音频和嵌入 Blob 写入 SHA-256 Artifact；Resource Link 只保留链接与元数据、不主动抓取；Embedded Resource 保留 URI、媒体类型及内联文本或 Artifact 引用。单结果最多 128 个块、总解码内容默认 32 MiB、结构化 JSON 默认 1 MiB、文本超过 64 KiB 转 Artifact；单 Blob 还受 Artifact Store 16 MiB 上限约束。非法 Base64、未知块、容量/深度越界明确失败，不把 Base64 或第三方原始异常泄露给模型。
 
-`ToolResult.content` 暂时仍是安全文本投影，用于现有 DefaultAgentLoop；`ToolResult.data` 和 Session Event 保存完整通用事实。模型是否接收图片/音频、预算裁剪和 Message Projection 的能力适配属于 Phase 2.5.8，本阶段不提前实现。
+`ToolResult.content` 仍是安全文本投影；`ToolResult.data` 和 Session Event 保存完整通用事实。Phase 2.5.8 Context Manager 按模型能力与预算派生单次请求视图；当前内置 Provider 明确为文本-only，不把 Base64 伪装成文字。
+
+Structured JSON 与扩展 metadata 的合法 `__proto__` 属性使用自有数据属性完整复制；大小/深度校验、Journal 序列化与 Replay 均保留该字段。
 
 ## 生命周期与错误
 
@@ -137,6 +145,8 @@ Result Adapter 保留 MCP `content` 顺序、`structuredContent` 与 `isError`�
 - `tests/mcp-generation.test.ts`：disable/update、旧 Execution、Generation 关闭和远端契约失配。
 - `tests/mcp-registry.test.ts`：重启一致性、初始 JSON 不覆盖、未提交不可见、提交故障与 Workspace 竞争/禁用引用。
 - `tests/mcp-call-safety.test.ts`：固定 Workspace、intent/settled/UNSAFE、取消/断连零重试、崩溃恢复及正式 Composition stdio 闭环。
+- `tests/mcp-application.test.ts`：脱敏 Application 管理、动态操作、工具诊断与安全 Trace。
+- `tests/mcp-cli.test.ts`：纯 CLI 动态注册、审批调用、历史、重启再调用。
 - `tests/artifact-store.test.ts`：富结果、跨目标原子提交、Roll Forward、Hash/重启完整性和孤儿审计。
 - `tests/fixtures/mcp-stdio-server.ts`：离线 stdio 双协议 Fixture。
 

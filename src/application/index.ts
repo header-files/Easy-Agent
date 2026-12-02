@@ -1,7 +1,9 @@
 export {
   AgentApplicationError,
+  hasMcpManagement,
   type AgentApplicationErrorCode,
   type AgentApplicationService,
+  type McpManagementApplicationService,
   type ExecutionInfo,
   type McpServerInfo,
   type McpServerRegistrationInput,

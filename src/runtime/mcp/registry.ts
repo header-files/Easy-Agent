@@ -1,4 +1,5 @@
 import { PersistenceError } from '../persistence/errors.ts';
+import { setOwn } from './dictionary.ts';
 import type { PersistenceBridge } from '../persistence/bridge.ts';
 import {
   assertMcpServerId,
@@ -21,6 +22,7 @@ export interface McpRegisteredServer {
   readonly serverId: string;
   readonly config: McpServerConfig;
   readonly approval: McpApprovalConfig;
+  readonly authorizationId?: string;
 }
 
 export type McpRegistryErrorCode =
@@ -44,12 +46,14 @@ function cloneRegistration(
   serverId: string,
   config: unknown,
   approval: unknown,
+  authorizationId?: string,
 ): McpRegisteredServer {
   assertMcpServerId(serverId);
   return Object.freeze({
     serverId,
     config: parseStoredMcpServerConfig(config),
     approval: parseStoredMcpApprovalConfig(approval),
+    ...(authorizationId === undefined ? {} : { authorizationId }),
   });
 }
 
@@ -118,7 +122,12 @@ export class McpRegistry {
         .filter((item) => !item.removed)
         .sort((a, b) => a.serverId.localeCompare(b.serverId))
         .map((item) =>
-          cloneRegistration(item.serverId, item.config, item.approval),
+          cloneRegistration(
+            item.serverId,
+            item.config,
+            item.approval,
+            item.authorizationId,
+          ),
         ),
     );
   }
@@ -128,7 +137,12 @@ export class McpRegistry {
     const item = this.persistence.projections.mcpServers.get(serverId);
     return !item || item.removed
       ? undefined
-      : cloneRegistration(item.serverId, item.config, item.approval);
+      : cloneRegistration(
+          item.serverId,
+          item.config,
+          item.approval,
+          item.authorizationId,
+        );
   }
 
   register(
@@ -163,6 +177,7 @@ export class McpRegistry {
     serverId: string,
     config: McpServerConfig,
     approval: McpApprovalConfig,
+    reauthorizeApproval = true,
   ): Promise<void> {
     return this.mutate(async () => {
       const next = cloneRegistration(serverId, config, approval);
@@ -176,7 +191,10 @@ export class McpRegistry {
         if (!this.get(serverId)) throw new McpRegistryError('not_found');
         assertWorkspace(this.persistence, workspaceId(next.config));
         await this.persistence.requireMcpRecords([
-          { type: 'mcp/server_updated', payload: next },
+          {
+            type: 'mcp/server_updated',
+            payload: { ...next, reauthorizeApproval },
+          },
         ]);
         if (!(await this.manager.updateServer(serverId, next.config))) {
           throw new McpRegistryError('runtime_sync_failed');
@@ -265,7 +283,7 @@ export function mcpConfigFromRegistry(
       item.config,
       item.approval,
     );
-    servers[item.serverId] = restored.config;
+    setOwn(servers, item.serverId, restored.config);
   }
   return { servers, approval };
 }

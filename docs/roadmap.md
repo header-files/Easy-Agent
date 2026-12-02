@@ -1,6 +1,6 @@
 # Easy Agent 功能路线图与设计预留
 
-> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1（Phase 1.1～1.6）MVP 已完成，对应里程碑版本 **`v0.1.0`**（见 [Phase 1 索引](phase-1.md) 与 [v0.1.0 Release Notes](releases/v0.1.0.md)）。Phase 2.1 已完成；**当前已授权 [Phase 2.2](phase-2.2.md)**；Phase 2.3 及后续仍需明确授权后再启动。
+> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1（Phase 1.1～1.6）MVP、Phase 2.1、2.2、2.4 与 2.5 已完成；Phase 2.3 HTTP/SSE 仍暂缓，任何新阶段仍需明确授权。
 
 ## 一、阶段划分
 
@@ -16,10 +16,12 @@
 | [Phase 1.6](phase-1.6.md) | Composition + CLI    | 统一 Service、配置与默认装配、本地 CLI、资源清理和端到端集成          | 已完成（v0.1.0）           |
 | [Phase 2.1](phase-2.1.md) | 多模型与 Provider    | Registry/Router、Providers 配置、Session/CLI 切换、Responses Provider | 已完成                     |
 | [Phase 2.2](phase-2.2.md) | 工具 / Workspace     | FileSystem/Terminal、Workspace 锁与 UNSAFE、审批、CLI 闭环            | 已完成（本机 darwin 验收） |
-| **Phase 2.3+**            | 基础可用 Agent 续    | HTTP/SSE、持久化等                                                    | 规划（待授权）             |
-| **Phase 3+**              | 扩展与可靠运行能力   | MCP、Skill、Memory、Sandbox、Recovery、多 Agent、Web UI 等            | 规划（待授权）             |
+| [Phase 2.4](phase-2.4.md) | 持久化与恢复事实     | Journal、Event Log、Projection、UNSAFE、冷启动重建                    | 已完成（本机 darwin 验收） |
+| [Phase 2.5](phase-2.5.md) | MCP Tools            | SDK/Transport、动态管理、可靠调用、Artifact、Context、CLI             | 已完成（本机 darwin 验收） |
+| **Phase 2.3**             | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）             |
+| **后续阶段**              | 扩展与可靠运行能力   | Skill、Memory、Sandbox、Recovery、多 Agent、Web UI 等                 | 规划（待授权）             |
 
-当前开发以 [Phase 2.2](phase-2.2.md) 验收为准；Phase 2.1 / Phase 1 见各自文档；历史演进依据见 [项目记录](changes.md)。
+当前已完成基线以 [Phase 2.5](phase-2.5.md) 及其 [验收报告](phase-2.5-acceptance.md) 为准；历史演进依据见 [项目记录](changes.md)。
 
 阶段切换需用户明确决定；不要把未来功能当成“顺手实现”。
 
@@ -28,18 +30,18 @@
 | 领域                           | 未来计划                             | 当前 v0.1.0（Phase 1）的处理                                 |
 | ------------------------------ | ------------------------------------ | ------------------------------------------------------------ |
 | Logging                        | 统一运行日志和按需扩展               | Model/Tool 生命周期复用既有门面；不实现轮转/远端服务/tracing |
-| Agent / Session                | 会话管理、交互历史和任务协调         | 已完成进程内 Session 管理和 FIFO，不接入持久化               |
+| Agent / Session                | 会话管理、交互历史和任务协调         | Session FIFO 与持久化历史/冷启动重建已实现                   |
 | Execution                      | Engine / Loop、执行实体与控制        | Loop/Engine 已完成；由 SessionAgent 内部唯一消费             |
 | Model                          | 多 Provider、路由与原生协议扩展      | 已实现 Compatible + Responses、Registry/Router 与显式模型表  |
 | CLI                            | 交互、配置模型、连续问答             | 已实现本地 chat、`/model`、多轮、Session 切换和取消          |
 | Tool                           | 工具注册、校验、调用、结果处理       | 独立执行能力已完成；由默认 Loop 按批次顺序串行调用           |
 | HTTP / SSE / SDK               | 远程调用、流式事件与开发者集成       | 不实现                                                       |
-| Context / Memory               | 历史、Token 预算、压缩、记忆         | Loop 复制完整消息历史；预算、压缩和 Memory 未实现            |
-| Event / Persistence            | 可靠事实、分发、历史查询、重放与恢复 | 不读写 Session Event Log；无持久化、事务日志或 Event Bus     |
+| Context / Memory               | 历史、Token 预算、压缩、记忆         | 最小 Context/Capabilities 与 Token 预算已实现；Memory 未实现 |
+| Event / Persistence            | 可靠事实、分发、历史查询、重放与恢复 | Journal/Event Log/Projection 已实现；Event Bus 未实现        |
 | Inbox / Scheduler              | Follow-up / Steer、串行与排队        | 当前仅 Session FIFO；持久化 Inbox、Steer/Follow-up 不实现    |
-| MCP / Skill                    | 外部能力接入和 Skill 执行            | 不实现                                                       |
-| Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | 不实现                                                       |
-| Approval / Governance          | 审批、权限、安全与限制               | 不实现                                                       |
+| MCP / Skill                    | 外部能力接入和 Skill 执行            | MCP Tools 已实现；Skills 与 MCP 高级能力未实现               |
+| Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | Workspace 已实现；OS Sandbox 未实现                          |
+| Approval / Governance          | 审批、权限、安全与限制               | 基础审批已实现；不新增 Tool Permission ACL                   |
 | Recovery                       | 执行核实、崩溃恢复与继续推进         | 不实现                                                       |
 | Agent Loop 扩展                | Planning Loop、多 Agent 等           | 不实现                                                       |
 | Web UI                         | 图形化入口                           | 不实现                                                       |

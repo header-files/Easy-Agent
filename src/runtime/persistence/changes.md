@@ -150,3 +150,23 @@
 - 修改原因：防止锁释放后旧 Runtime 仍写入，以及扩展/测试绕过重放静默窗口。
 - 验证：`tests/persistence-journal.test.ts` 暂停在途提交、锁保持、关闭后拒绝与重新打开用例；原故障注入改走 Runtime 写入口。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — Tool Call / Approval 安全诊断投影
+
+- 主题 ID：`runtime.persistence.mcp-trace.phase-2.5.9`
+- 变更前：Projection 只有完整 `tool/result`，无法安全关联调用与审批历史；首次实现后进程内 refresh 未同步新增数组，只能重启后看见。
+- 变更后：重放 `tool/call` 与 `approval/*` 的安全字段，刻意丢弃 argumentsJson；Runtime refresh 原位同步 Tool Call/Approval 数组，立即可查询。
+- 修改原因：CLI Trace 需要已提交事实，同时不得复制敏感参数或结果正文。
+- 影响与兼容性：没有新增 Event 类型或改变持久化格式；旧日志可直接重放。
+- 验证：`tests/mcp-application.test.ts` 与纯 CLI 即时 Trace/重启历史用例。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — 调用版本事实与特殊 JSON 键持久化
+
+- 主题 ID：`runtime.persistence.mcp-trace.review`
+- 变更前：Tool Call 无 Binding 版本；stableStringify 排序复制丢失 **proto**。
+- 变更后：投影可选通用 Binding 身份；MCP 授权 ID 由注册/显式审批更新的事件 ID 派生，省略审批更新/启停保持原授权；稳定序列化保留自有特殊键。
+- 修改原因：保证版本追溯与 structuredContent 经 Journal/Event/Replay 不静默损失。
+- 影响：可选事件扩展和派生 Projection，无新事件类型，不改变 Journal 提交依据；无法追补此前已经丢失的字段。
+- 验证：phase-2.5-regressions 覆盖旧日志、无 Workspace 调用、旧/新版本、特殊 JSON 与重启。
+- 现行说明：[README.md](README.md)。

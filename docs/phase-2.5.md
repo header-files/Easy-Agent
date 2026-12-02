@@ -1,6 +1,6 @@
 # Easy Agent — Phase 2.5：MCP Tools 集成、动态管理与可靠执行
 
-> **状态**：架构方案已收敛；**十三项设计决策已由项目负责人确认**；本文为 Coding Agent 的开发、测试与验收基线，**不代表代码已实现**。  
+> **状态**：**Phase 2.5.0～2.5.11 已于 2026-12-02 完成 darwin 验收**；十三项设计决策保持不变。完整证据与未验证平台见 [`phase-2.5-acceptance.md`](phase-2.5-acceptance.md)。
 > **日期**：2026-11-30  
 > **仓库目标路径**：`docs/phase-2.5.md`  
 > **前置基线**：项目负责人确认 Phase 1、Phase 2.1、Phase 2.2、Phase 2.4 已开发完成；**Phase 2.3 HTTP API / SSE 仍暂缓**。本阶段通过现有 CLI / Application Service 验收，不要求 HTTP 服务端。  
@@ -581,8 +581,28 @@ flowchart LR
 | 2026-11-30 | 明确 MCP 写活动与 Workspace UNSAFE、Artifact Store 与 Journal 提交边界 | 保持 Phase 2.4 的可靠持久化和不重放副作用约束                      |
 | 2026-11-30 | 增加 Execution 快照、Generation 排空与 Workspace 引用的一致性检查      | 避免动态配置/卸载破坏正在运行的 Execution 或删除已引用的 Workspace |
 | 2026-12-01 | 完成 2.5.8 最小 Context/Capabilities 实现并记录文本-only 边界          | 权威 ToolResult 跨重启保留；模型请求按预算派生且不伪造多模态支持   |
+| 2026-12-02 | 完成 2.5.9～2.5.11 管理、故障矩阵、全量回归与阶段验收                  | 纯 CLI 跨重启闭环通过；416/416 测试通过；Linux/Windows 明确未验证  |
 
-## 17. 官方参考（供 Coding Agent 核验 SDK API；非仓库内部设计事实）
+## 17. 实施与验收记录
+
+| 任务   | 状态           | 主要证据                                            |
+| ------ | -------------- | --------------------------------------------------- |
+| 2.5.0  | 完成           | 代码基线核查与影响分析，经项目负责人确认            |
+| 2.5.1  | 完成           | 官方 SDK v2、两类 Transport、协议策略与资源清理     |
+| 2.5.2  | 完成           | Client Manager、发现、故障隔离、退避与原子目录      |
+| 2.5.3  | 完成           | Tool Adapter、稳定命名、Approval 与通用 Loop 闭环   |
+| 2.5.4  | 完成           | Execution Binding、Generation Lease 与排空          |
+| 2.5.5  | 完成           | 严格持久化 MCP Registry 与 Workspace 引用协调       |
+| 2.5.6  | 完成           | 写活动 intent/settled、取消/断连零重放与 UNSAFE     |
+| 2.5.7  | 完成           | 多类型 ToolResult、Artifact 与跨目标结果事务        |
+| 2.5.8  | 完成           | 最小通用 Context Manager / Model Capabilities       |
+| 2.5.9  | 完成           | Application/CLI 管理、安全 Trace、纯 CLI 跨重启闭环 |
+| 2.5.10 | 完成（darwin） | 故障注入矩阵；Linux/原生 Windows 未实测             |
+| 2.5.11 | 完成           | 类型/Lint/格式/构建通过，`npm test` 416/416         |
+
+验收详情、十三项决策逐项映射、故障注入索引和剩余风险统一记录于 [`phase-2.5-acceptance.md`](phase-2.5-acceptance.md)。Phase 2.3 HTTP/SSE 继续暂缓；本次未自动开启 Phase 2.6 或 Phase 3。
+
+## 18. 官方参考（供 Coding Agent 核验 SDK API；非仓库内部设计事实）
 
 - MCP TypeScript SDK v2 Client：<https://ts.sdk.modelcontextprotocol.io/v2/api/@modelcontextprotocol/client/>
 - MCP TypeScript SDK 协议兼容：<https://ts.sdk.modelcontextprotocol.io/v2/protocol-versions>

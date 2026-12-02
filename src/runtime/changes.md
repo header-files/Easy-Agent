@@ -181,3 +181,21 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 修改原因：Phase 2.4 本地可靠持久化与冷启动重建。
 - 影响范围：Runtime 父说明及 persistence/tool/workspace；详见 [persistence/changes.md](persistence/changes.md)。
 - 现行说明：[README.md](README.md)、[Persistence README](persistence/README.md)。
+
+### 2026-12-02 — Phase 2.5 MCP 能力域完成验收
+
+- 主题 ID：`runtime.mcp.phase-2.5.complete`
+- 变更前：MCP 已具备连接、可靠调用、Artifact 与 Context 投影，但正式动态管理和安全调用历史未开放。
+- 变更后：完成动态 durable 配置发布、Application/CLI 管理、安全 Trace、故障注入与全量回归；正式能力继续要求 `persistence.dataDir`。
+- 修改原因：完成 Phase 2.5.9～2.5.11，同时保留通用 Tool/Artifact/Context 契约与 MCP SDK 隔离。
+- 影响范围：Runtime MCP/Persistence、Application、Composition 与文档；未实现 Phase 2.3 或后续阶段。
+- 验证：darwin 完整 416/416；Linux/Windows 未实测，详见 [验收报告](../../docs/phase-2.5-acceptance.md)。
+- 现行说明：[README.md](README.md)、[MCP README](mcp/README.md)。
+
+### 2026-12-02 — Phase 2.5 五项复查修复
+
+- 主题 ID：`runtime.mcp.review`
+- 变更前：豁免无法重新授权、调用版本未持久化、投影突破预算、JSON 特殊键丢失。
+- 变更后：按来源/契约维护豁免并支持显式更新；通用 Binding provenance 写入调用；正文/标记/后缀共享预算；复制与持久化保留特殊键。
+- 修改原因：落实已确认的授权、快照、完整事实与预算设计。
+- 验证：完整 420 项通过；详细记录见 [MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Context](context/changes.md)、[Persistence](persistence/changes.md)。

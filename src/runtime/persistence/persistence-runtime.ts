@@ -238,6 +238,16 @@ export async function openPersistenceRuntime(
       else projections.mcpApproval = next.mcpApproval;
       projections.toolResults.clear();
       for (const [k, v] of next.toolResults) projections.toolResults.set(k, v);
+      projections.toolCalls.splice(
+        0,
+        projections.toolCalls.length,
+        ...next.toolCalls,
+      );
+      projections.approvals.splice(
+        0,
+        projections.approvals.length,
+        ...next.approvals,
+      );
       projections.artifactReferences.clear();
       for (const [k, v] of next.artifactReferences)
         projections.artifactReferences.set(k, v);

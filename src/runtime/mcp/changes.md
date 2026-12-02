@@ -12,6 +12,16 @@
 - 验证：`tests/mcp-call-safety.test.ts`、`tests/mcp-sdk-adapter.test.ts` 及 MCP/Tool/Persistence 回归。
 - 依据：[Phase 2.5 §8、§12.6](../../../docs/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
 
+## 2026-12-02 — Phase 2.5.9 动态配置发布与管理诊断
+
+- 主题 ID：`runtime.mcp.management.phase-2.5.9`
+- 变更前：Tool Adapter 的 Approval/Workspace 配置固定为 Bootstrap 时快照；动态 Registry 新增 Server 无法安全取得对应可信策略。
+- 变更后：Adapter 增加可选 `configurationProvider`，每次原子目录发布从已经 COMMITTED 的 Registry 读取当前 Server 配置与审批；缺少 durable 身份时拒绝发布。Application 暴露不含凭据的 Server/Tool 快照。
+- 修改原因：动态注册/更新必须使用持久化真相，不能沿用过期静态配置或默认放行。
+- 影响与兼容性：静态 Adapter 调用方保持兼容；正式 Composition 使用动态 provider。
+- 验证：`tests/mcp-application.test.ts`、`tests/mcp-cli.test.ts` 与完整 416 项回归。
+- 依据：[Phase 2.5 验收](../../../docs/phase-2.5-acceptance.md)。
+
 ## 2026-12-01 — Phase 2.5.7 多类型 ToolResult 与 Artifact
 
 - 主题 ID：`runtime.mcp.tool-result.phase-2.5.7`
@@ -71,3 +81,12 @@
 - 影响范围：`src/runtime/mcp`、Composition 配置模型、根公共导出、依赖和 MCP 离线/loopback 测试；未接入 ToolRegistry、Bootstrap、Application 或持久化。
 - 验证：真实 SDK Fixture 覆盖 stdio Legacy/Modern、HTTP Legacy/Auto/Modern、子进程回收、401 分类和跨源凭据保护；完整结果见本次交付。
 - 依据：[Phase 2.5 §4、§12](../../../docs/phase-2.5.md)、[Runtime 记录](../changes.md)、[Composition 记录](../../composition/changes.md)。
+
+## 2026-12-02 — 复查：审批生命周期、版本追溯与 JSON 保真
+
+- 主题 ID：`runtime.mcp.review`
+- 变更前：never 锁定首次 generation:revision，普通重连撤销且无法重新授权；调用事实无版本；JSON 赋值丢失 **proto**。
+- 变更后：同来源/契约重连保留豁免；契约变化保持撤销，显式 durable approval 更新以事件 ID 重新授权，省略 approval 不重新授权；授权状态在目录整体发布成功后更新。发布通用 Binding provenance，JSON 复制保留特殊键。
+- 修改原因：修复可靠事实与授权缺口；更正此前“不跨 generation 自动继承”的过度保守实现，同契约重连不改变信任前提。
+- 验证：phase-2.5-regressions、CLI/Context/MCP 回归；完整 420 项通过。
+- 现行说明：[README.md](README.md)。

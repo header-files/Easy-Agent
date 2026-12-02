@@ -29,7 +29,12 @@ function json(value: unknown, depth = 0): ToolJsonValue {
   if (!record(value)) throw new Error('Invalid tool result data.');
   const result: Record<string, ToolJsonValue> = {};
   for (const key of Object.keys(value)) {
-    result[key] = json(value[key], depth + 1);
+    Object.defineProperty(result, key, {
+      value: json(value[key], depth + 1),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return result;
 }

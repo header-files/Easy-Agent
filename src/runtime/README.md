@@ -4,6 +4,8 @@
 
 ## 模块定位
 
+Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 tool/call 保存；MCP 授权按来源/契约而非连接代次生效，并支持显式更新重新授权；Context 文本预算包含标记与 Artifact 后缀；结果复制与持久化序列化保留合法 JSON 特殊键。细节与回归证据见各能力域 README/changes。
+
 按能力域提供模型、工具、MCP、Skill、Memory、Event、Persistence、Sandbox 等实际运行能力，优先支持独立替换。
 
 ## 负责的内容
@@ -15,7 +17,7 @@
 - Persistence：Transaction Journal、Session Event Log、Workspace/MCP Registry、跨目标结果事务、Roll Forward 与 Projection（Phase 2.4、2.5.5、2.5.7）。
 - Artifact：Phase 2.5.7 提供 SHA-256 内容寻址、原子发布、容量/完整性校验与非破坏性孤儿审计。
 - Context：Phase 2.5.8 提供能力感知、受 Token Budget 约束的 ToolResult 请求级派生投影。
-- MCP：Phase 2.5.1～2.5.7 已提供官方 SDK v2、Transport/协议策略、Client Manager、原子目录/Tool Adapter、Execution Binding、Server Generation、严格持久化 Registry、Workspace 写活动安全与完整多类型结果；正式 Application/CLI 管理仍未开放。
+- MCP：Phase 2.5 已完成官方 SDK v2、Transport/协议策略、Client Manager、原子目录/Tool Adapter、Execution Binding、Server Generation、严格持久化 Registry、Workspace 写活动安全、完整多类型结果及 Application/CLI 管理。
 - Skill，以及 Event Bus、Resource、Sandbox 等实际服务，在后续对应阶段开发。
 
 ## 不负责的内容
@@ -26,7 +28,7 @@
 
 ## 当前实现状态
 
-**Logging、Model System（含 Registry/Router 与 Responses）、Tool Runtime、Workspace、Approval、Persistence 与最小 Context Manager 已完成，由 Composition 统一装配；MCP 已完成 Phase 2.5.1～2.5.8 的连接、可靠执行、Artifact 结果与能力感知模型投影，并仅在有效 dataDir 下正式发布工具。**
+**Logging、Model System、Tool Runtime、Workspace、Approval、Persistence 与最小 Context Manager 已完成，由 Composition 统一装配；MCP Phase 2.5.1～2.5.11 已完成，并仅在有效 dataDir 下正式发布与管理工具。**
 
 - [`logging/index.ts`](logging/index.ts) 提供供应商无关的 Logger 与 Pino 实现，支持四级结构化日志、错误信息、子 logger、环境级别、stderr 和脱敏，行为详见 [Logging README](logging/README.md)。
 - [`model/index.ts`](model/index.ts) 提供 `OpenAICompatibleModelClient`、`OpenAIResponsesModelClient`、`DefaultModelRegistry` 与 `ModelRouter`，行为详见 [Model README](model/README.md)。
@@ -43,7 +45,7 @@
 
 ## 后续实现范围
 
-下一授权步骤为 Phase 2.5.9 Application/CLI MCP 管理入口。Artifact 保存原始事实，Context Manager 生成请求级派生视图；当前内置 Provider 仍为文本-only，不实现完整多模态编码或复杂上下文压缩。模型—工具—模型策略仍由 Execution 的 DefaultAgentLoop 实现。
+Phase 2.5 已结束。Artifact 保存原始事实，Context Manager 生成请求级派生视图；当前内置 Provider 仍为文本-only，不实现完整多模态编码或复杂上下文压缩。Phase 2.3 HTTP/SSE 仍暂缓，未自动进入 Phase 2.6 或 Phase 3。
 
 ## 协作与边界
 

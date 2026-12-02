@@ -4,7 +4,7 @@
 
 ## 开始工作前
 
-1. 先阅读 `docs/AGENT.md` 和 **`docs/phase-2.4.md`**，确认当前任务范围；Phase 0 / Logging / Phase 1.1～1.6 / Phase 2.1 / Phase 2.2 是已完成基线；Phase 2.3 暂缓；涉及日志时先读 `src/runtime/logging/README.md` 与 `changes.md`。
+1. 先阅读 `docs/AGENT.md` 和 **`docs/phase-2.5.md`**，确认当前任务范围；Phase 0 / Logging / Phase 1.1～1.6 / Phase 2.1 / Phase 2.2 / Phase 2.4 / Phase 2.5 是已完成基线；Phase 2.3 暂缓；涉及日志时先读 `src/runtime/logging/README.md` 与 `changes.md`。
 2. 阅读 `docs/architecture.md`、`docs/conventions.md`，按需参考 `docs/roadmap.md`。
 3. **定位本次变更所属模块**，先读对应 `src/<module>/README.md` 和 `src/<module>/changes.md`；如存在更深一层的能力子模块，优先读该子模块文档，并按需阅读父模块。
 4. 修改全局架构或跨模块行为时，再阅读 `docs/changes.md` 中相关决策记录。
@@ -12,7 +12,7 @@
 
 ## 必须遵守
 
-- **Phase 2.4 已在本机（darwin）完成验收（见 `docs/phase-2.4.md` §17）。未获用户明确授权前不要进入下一阶段；Phase 2.3 HTTP/SSE 仍暂缓；不实现自动 Loop 恢复、Inbox、Steer、Snapshot 或数据库。**
+- **Phase 2.5 已在本机（darwin）完成验收（见 `docs/phase-2.5.md` §17 与验收报告）。未获用户明确授权前不要进入下一阶段；Phase 2.3 HTTP/SSE 仍暂缓；不实现自动 Loop 恢复、Inbox、Steer、Snapshot 或数据库。**
 - Transaction Journal 是唯一事务提交依据；PreparedTransaction 固定 Operations/ID/Sequence；Roll Forward 仅恢复本地持久化操作；Event Replay 不重新执行 LLM/Tool；持久化失败严格 fail-closed；Workspace UNSAFE 跨重启保留；未完成 Execution 不自动恢复或重新入队。配置项 `persistence.dataDir`。
 - Easy Agent 定位为开箱即用、灵活可扩展的通用 Agent；原则为 Easy to Use / Easy to Extend。
 - 架构：Application / Agent / Execution / Runtime 四个运行职责层；Harness 横向支撑；Composition / Bootstrap 统一装配。
@@ -25,8 +25,9 @@
 - cancel 返回 true 只代表已发出取消请求，不代表已终止；消费者提前退出后清理并维护内部终态，不承诺该消费者还能收到 execution_end。
 - Session submit 同步入队；同 Session FIFO、不同 Session 可并发。模型在提交时固化（Execution > Session > Application）；任务实际启动时读取最新已提交上下文，仅 COMPLETED 且 updatedContext 存在时整体替换历史；失败/取消不提交。
 - SessionAgent 内部唯一消费 Engine 流，events 仅是单消费者观察流；观察者退出或缓存溢出不取消/阻塞执行，result 独立 resolve 为最终 ExecutionResult。排队取消不启动 Engine，也不伪造 Engine 事件。
-- CLI 本地模式只通过统一 AgentApplicationService 使用 Agent 能力，Composition / Bootstrap 负责配置与生命周期；支持 `/model`、Workspace 与审批交互，不复制 Loop、Engine 或 FIFO。
-- Phase 2.2：审批独立于工具超时；Workspace 锁操作粒度、写优先；Terminal 清理不确定先 UNSAFE 再解锁；文件工具禁止符号链接；Windows/macOS/Linux 原生适配。不实现 Docker/OS 沙箱、HTTP Server、Session Event Log、持久化、Steer/Follow-up、MCP 或 Skills。
+- CLI 本地模式只通过统一 AgentApplicationService 使用 Agent 能力，Composition / Bootstrap 负责配置与生命周期；支持 `/model`、Workspace、审批与 `/mcp` 管理，不复制 Loop、Engine 或 FIFO。
+- Phase 2.5：正式 MCP 管理必须依赖有效 `persistence.dataDir`；两类 Transport、协议策略、Generation/Binding、Registry、UNSAFE、Artifact、Context 与 CLI 边界以 `docs/phase-2.5.md` 为准；不得自动重放 Tool Call 或把 MCP 类型耦合到通用 Tool/Artifact/Context 契约。
+- Phase 2.2 的既有语义保持：审批独立于工具超时；Workspace 锁操作粒度、写优先；Terminal 清理不确定先 UNSAFE 再解锁；文件工具禁止符号链接。Docker/OS 沙箱、HTTP Server、Steer/Follow-up 与 Skills 仍未实现；Persistence/MCP 已分别在 Phase 2.4/2.5 落地。
 - **每个一级职责模块必须有就近 `README.md` 和 `changes.md`**，目前为 `src/application`、`src/agent`、`src/execution`、`src/harness`、`src/runtime`、`src/composition`。它们是有效说明文档，不是业务功能占位实现。
 - 新增职责独立的子模块/能力域时，随着实际功能落地创建对应 `README.md` 与 `changes.md`，不要求每个文件、工具类或普通子目录都有独立文档。
 - 不为未来能力批量创建空实现、无用接口或占位类。

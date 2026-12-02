@@ -1,9 +1,12 @@
 export {
   DefaultToolRegistry,
   bindingResultCommit,
+  bindingProvenance,
+  copyBindingProvenance,
   bindingRuntimeMeta,
   type DefaultToolRegistration,
   type ToolBindingLifecycle,
+  type ToolBindingProvenance,
   type ToolResultCommitContext,
   type ToolResultCommitHook,
   type ToolResourceLease,

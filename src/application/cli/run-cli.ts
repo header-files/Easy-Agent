@@ -10,7 +10,13 @@ import {
   type EasyAgentConfig,
   type LoadConfigOptions,
 } from '../../composition/index.ts';
-import { AgentApplicationError } from '../agent-application-service.ts';
+import {
+  AgentApplicationError,
+  hasMcpManagement,
+  type AgentApplicationService,
+  type McpServerInfo,
+  type McpServerRegistrationInput,
+} from '../agent-application-service.ts';
 import type { SessionExecution } from '../../harness/contracts/agent/index.ts';
 import { CliArgumentError, help, parseChatArguments } from './arguments.ts';
 import {
@@ -218,11 +224,183 @@ function reportFailure(error: unknown, destination: Writable): void {
     const messages = {
       invalid_input: '输入或会话选项无效。',
       session_not_found: '找不到指定的 Session。',
+      mcp_server_not_found: '找不到指定的 MCP Server。',
       operation_failed: '应用操作失败，请重试。',
       application_disposed: '应用正在关闭。',
     };
     destination.write(`${messages[error.code]}\n`);
   } else destination.write('应用操作失败，请检查配置和运行环境。\n');
+}
+
+function renderMcpServer(item: McpServerInfo): string {
+  return (
+    `${item.serverId} transport=${item.transport} protocol=${item.protocolMode}` +
+    ` enabled=${item.enabled} state=${item.state} tools=${item.toolCount}` +
+    `${item.protocolEra ? ` era=${item.protocolEra}` : ''}` +
+    `${item.negotiatedProtocolVersion ? ` version=${item.negotiatedProtocolVersion}` : ''}` +
+    `${item.currentGenerationId ? ` generation=${item.currentGenerationId}` : ''}` +
+    `${item.drainingGenerationCount > 0 ? ` draining=${item.drainingGenerationCount}` : ''}` +
+    `${item.workspaceId ? ` workspace=${item.workspaceId}` : ''}` +
+    `${item.lastError ? ` error=${item.lastError.code}` : ''}`
+  );
+}
+
+function mcpRegistrationInput(jsonText: string): McpServerRegistrationInput {
+  const value: unknown = JSON.parse(jsonText);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new AgentApplicationError('invalid_input');
+  }
+  const source = value as Record<string, unknown>;
+  const wrapped = Object.hasOwn(source, 'config');
+  const config = (
+    wrapped ? source.config : source
+  ) as McpServerRegistrationInput['config'];
+  if (wrapped && source.approval !== undefined) {
+    return {
+      config,
+      approval: source.approval as NonNullable<
+        McpServerRegistrationInput['approval']
+      >,
+    };
+  }
+  return { config };
+}
+
+async function handleMcp(
+  service: AgentApplicationService,
+  command: string,
+  output: Writable,
+  error: Writable,
+): Promise<void> {
+  if (!hasMcpManagement(service)) {
+    error.write('当前 Application Service 不支持 MCP 管理。\n');
+    return;
+  }
+  const match = /^\/mcp(?:\s+(\S+))?(?:\s+([\s\S]*))?$/.exec(command);
+  const action = match?.[1] ?? 'servers';
+  const rest = match?.[2]?.trim() ?? '';
+  try {
+    if (action === 'servers') {
+      const servers = service.listMcpServers();
+      output.write(
+        servers.length === 0
+          ? '(no MCP servers)\n'
+          : `${servers.map(renderMcpServer).join('\n')}\n`,
+      );
+      return;
+    }
+    if (action === 'server') {
+      const item = service.getMcpServer(rest);
+      if (!item) {
+        error.write('MCP Server 不存在。\n');
+        return;
+      }
+      output.write(`${renderMcpServer(item)}\n`);
+      return;
+    }
+    if (action === 'register' || action === 'update') {
+      const input = /^(\S+)\s+([\s\S]+)$/.exec(rest);
+      if (!input) {
+        error.write(`用法：/mcp ${action} <serverId> <json>\n`);
+        return;
+      }
+      const registration = mcpRegistrationInput(input[2]!);
+      const item =
+        action === 'register'
+          ? await service.registerMcpServer(input[1]!, registration)
+          : await service.updateMcpServer(input[1]!, registration);
+      output.write(`[MCP ${action}ed] ${renderMcpServer(item)}\n`);
+      return;
+    }
+    if (
+      action === 'enable' ||
+      action === 'disable' ||
+      action === 'reconnect' ||
+      action === 'refresh'
+    ) {
+      if (!rest) {
+        error.write(`用法：/mcp ${action} <serverId>\n`);
+        return;
+      }
+      const operation = {
+        enable: service.enableMcpServer.bind(service),
+        disable: service.disableMcpServer.bind(service),
+        reconnect: service.reconnectMcpServer.bind(service),
+        refresh: service.refreshMcpServerTools.bind(service),
+      }[action];
+      const item = await operation(rest);
+      output.write(`${renderMcpServer(item)}\n`);
+      return;
+    }
+    if (action === 'remove') {
+      const [serverId, confirmation] = rest.split(/\s+/);
+      if (!serverId || confirmation !== 'confirm') {
+        error.write('请使用 /mcp remove <serverId> confirm\n');
+        return;
+      }
+      await service.removeMcpServer(serverId);
+      output.write(`[MCP Server ${serverId} removed]\n`);
+      return;
+    }
+    if (action === 'tools') {
+      const tools = service.listMcpTools(rest || undefined);
+      output.write(
+        tools.length === 0
+          ? '(no MCP tools)\n'
+          : `${tools
+              .map(
+                (item) =>
+                  `${item.registeredName} server=${item.serverId} available=${item.available}` +
+                  ` approval=${item.approval} access=${item.workspaceAccess}` +
+                  `${item.unavailableReason ? ` reason=${item.unavailableReason}` : ''}`,
+              )
+              .join('\n')}\n`,
+      );
+      return;
+    }
+    if (action === 'tool') {
+      const item = service.getMcpTool(rest);
+      if (!item) {
+        error.write('MCP Tool 不存在。\n');
+        return;
+      }
+      output.write(
+        `${item.registeredName} server=${item.serverId} original=${item.originalName}` +
+          ` available=${item.available} approval=${item.approval}` +
+          ` access=${item.workspaceAccess}\n` +
+          `inputSchema=${JSON.stringify(item.inputSchema)}\n` +
+          `${item.outputSchema ? `outputSchema=${JSON.stringify(item.outputSchema)}\n` : ''}`,
+      );
+      return;
+    }
+    if (action === 'trace') {
+      const traces = service.listMcpToolCallTraces(rest || undefined);
+      output.write(
+        traces.length === 0
+          ? '(no MCP tool calls)\n'
+          : `${traces
+              .map(
+                (item) =>
+                  `${item.timestamp} ${item.toolName} call=${item.toolCallId}` +
+                  `${item.serverId ? ` server=${item.serverId}` : ''}` +
+                  `${item.generationId ? ` generation=${item.generationId}` : ''}` +
+                  `${item.toolRevision ? ` revision=${item.toolRevision}` : ''}` +
+                  ` result=${item.resultStatus ?? 'missing'} uncertain=${item.uncertain}` +
+                  ` outcome=${item.outcome ?? 'unclassified'}` +
+                  `${item.errorCode ? ` error=${item.errorCode}` : ''}` +
+                  `${item.approvalHistory.length > 0 ? ` approval=${item.approvalHistory.join(',')}` : ''}` +
+                  `${item.artifactReferences.length > 0 ? ` artifacts=${item.artifactReferences.map((ref) => ref.id).join(',')}` : ''}`,
+              )
+              .join('\n')}\n`,
+      );
+      return;
+    }
+    error.write(
+      '用法：/mcp servers|server|register|update|enable|disable|remove|reconnect|refresh|tools|tool|trace\n',
+    );
+  } catch (cause) {
+    reportFailure(cause, error);
+  }
 }
 
 async function createBoundSession(
@@ -437,7 +615,7 @@ export async function runCli(
         `Easy Agent — OS=${process.platform} shell=${application.service.getTerminalShell()}\n`,
       );
       output.write(
-        '命令：/sessions、/session、/executions、/model、/workspace、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
+        '命令：/sessions、/session、/executions、/model、/workspace、/mcp、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
       );
       if (!state.workspaceId) {
         output.write(
@@ -624,9 +802,13 @@ export async function runCli(
           );
           continue;
         }
+        if (command === '/mcp' || command.startsWith('/mcp ')) {
+          await handleMcp(application.service, command, output, error);
+          continue;
+        }
         if (command.startsWith('/')) {
           error.write(
-            '未知交互命令。可使用 /sessions、/session、/executions、/model、/workspace、/tools、/new 或 /exit。\n',
+            '未知交互命令。可使用 /sessions、/session、/executions、/model、/workspace、/mcp、/tools、/new 或 /exit。\n',
           );
           continue;
         }

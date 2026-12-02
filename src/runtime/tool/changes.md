@@ -128,3 +128,12 @@
 - 修改原因：外部写调用的确认结果和 activity settled 必须共享可靠可见边界，且多类型原始事实不能丢失。
 - 影响范围：DefaultToolRegistry、GuardedToolExecutor、结果校验与 MCP Adapter；Harness 契约不含 Persistence/MCP 类型。
 - 验证：`tests/artifact-store.test.ts` 与 Tool/MCP/Persistence 回归。
+
+### 2026-12-02 — Binding 来源版本与 JSON 特殊键保真
+
+- 主题 ID：`runtime.tool-binding.review`
+- 变更前：tool/call 没有执行 Binding 版本；富结果复制丢失合法 **proto**。
+- 变更后：Runtime-only ToolBindingProvenance 随 Spec/Handler 固定并写入调用事实；source/sourceId/原始名/Generation/revision 不依赖 MCP。JSON 复制创建自有数据属性。
+- 修改原因：无 Workspace/只读调用也应可追溯；合法 structuredContent 和 metadata 不得丢字段。
+- 验证：旧/新 Binding 调用、更新/卸载后 Trace 与重启；特殊 JSON 经 Materializer/Executor/Journal 保留。
+- 现行说明：[README.md](README.md)。

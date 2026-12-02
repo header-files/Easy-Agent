@@ -120,3 +120,22 @@
 - 修改原因：快速粘贴后的首条正常命令必须可靠送达。
 - 验证：`tests/cli.test.ts` 延迟超过合并窗口后连续输入回归用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — Phase 2.5.9 增加 MCP 管理命令族
+
+- 主题 ID：`application.cli.mcp.phase-2.5.9`
+- 变更前：CLI 只能通过启动 JSON 间接配置 MCP，无法查看真实状态或动态管理。
+- 变更后：新增 `/mcp servers|server|register|update|enable|disable|remove|reconnect|refresh|tools|tool|trace`；卸载要求 confirm，Session 工具选择继续复用 `/tools` + `/new`。
+- 修改原因：提供无需 HTTP API 的最小管理闭环，并明确显示 durable enabled 与实际 connection state。
+- 安全与兼容性：不回显注册 JSON、凭据或调用载荷；既有命令语义不变。
+- 验证：真实 stdio Fixture 完成 CLI 注册、审批调用、Trace、退出重启与再次调用。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — MCP 扩展检测与执行版本展示
+
+- 主题 ID：`application.cli.mcp.review`
+- 变更前：CLI 假设全部 Service 必须实现 MCP；Trace 无版本信息。
+- 变更后：先检测 MCP 扩展能力，不支持时提示并继续普通会话；Trace 展示调用时 Server/Generation/revision，工具查询使用实际审批策略。
+- 修改原因：支持旧自定义 Service 并提供准确诊断。
+- 验证：tests/cli.test.ts 基础 Fake 与完整 MCP 命令；跨重启版本回归。
+- 现行说明：[README.md](README.md)。

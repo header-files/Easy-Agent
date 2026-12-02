@@ -214,3 +214,22 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：维护 Persistence 单写锁生命周期，并落实 Phase 2.4 对丢失 Workspace“保留登记、禁止操作、不自动重建”的约束。
 - 验证：`tests/bootstrap.test.ts` 异步关闭与目录丢失冷启动回归用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — Bootstrap 开放严格持久化 MCP 管理
+
+- 主题 ID：`composition.mcp-management.phase-2.5.9`
+- 变更前：Bootstrap 恢复并启动 MCP Manager，但没有创建管理 Registry 或注入 Application；Adapter 只持启动快照。
+- 变更后：启动后创建 `McpRegistry`，向 Adapter 提供 durable 动态配置，并将同一 Registry/Manager 注入 Application；Manager 复用 Bootstrap Logger，关闭前管理操作纳入 Lifecycle 排空。
+- 修改原因：确保 CLI 动态管理、工具发布和资源所有权仍只有一个 Composition 根。
+- 影响与兼容性：仍要求有效 dataDir；无持久化时不开放 MCP 正式能力。
+- 验证：`tests/mcp-cli.test.ts` 跨重启闭环及完整回归。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — 管理扩展兼容与审批真相装配
+
+- 主题 ID：`composition.mcp-management.review`
+- 变更前：Lifecycle 强制基础 Service 实现 MCP，Application 无实际 Binding 审批来源。
+- 变更后：按能力包装 MCP 方法；Bootstrap 传递 Registry 授权事实 ID 并注入发布 Binding 的审批查询，默认返回类型保留管理扩展能力。
+- 修改原因：旧实现可复用，管理视图与执行一致，显式更新可以重新授权。
+- 验证：CLI 基础 Fake/Lifecycle、MCP Application/端到端回归。
+- 现行说明：[README.md](README.md)。

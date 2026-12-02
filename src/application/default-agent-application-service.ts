@@ -1,3 +1,4 @@
+import { ownValue } from '../runtime/mcp/dictionary.ts';
 import type {
   AgentManager,
   CreateSessionOptions,
@@ -42,7 +43,7 @@ import type {
 } from '../runtime/workspace/index.ts';
 import {
   AgentApplicationError,
-  type AgentApplicationService,
+  type McpManagementApplicationService,
   type ExecutionInfo,
   type McpServerInfo,
   type McpServerRegistrationInput,
@@ -63,6 +64,8 @@ export interface DefaultAgentApplicationServiceOptions {
   persistence?: PersistenceBridge;
   mcpRegistry?: McpRegistry;
   mcpManager?: McpClientManager;
+  /** Effective approval of the currently published binding, supplied by Composition. */
+  mcpToolApproval?: (registeredName: string) => 'always' | 'never' | undefined;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -172,7 +175,7 @@ function mergeConfig(
 }
 
 /** Thin delegation only: it owns no sessions, execution state, history or queue. */
-export class DefaultAgentApplicationService implements AgentApplicationService {
+export class DefaultAgentApplicationService implements McpManagementApplicationService {
   private readonly manager: AgentManager;
   private readonly models: ModelCatalog;
   private readonly defaults: CreateSessionOptions;
@@ -184,6 +187,7 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
   private readonly persistence: PersistenceBridge | undefined;
   private readonly mcpRegistry: McpRegistry | undefined;
   private readonly mcpManager: McpClientManager | undefined;
+  private readonly mcpToolApproval: DefaultAgentApplicationServiceOptions['mcpToolApproval'];
 
   constructor(
     manager: AgentManager,
@@ -214,11 +218,15 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
     this.terminalShell = options.terminalShell ?? '';
     this.defaultWorkspaceId = options.defaultWorkspaceId;
     this.persistence = options.persistence;
-    if ((options.mcpRegistry === undefined) !== (options.mcpManager === undefined)) {
+    if (
+      (options.mcpRegistry === undefined) !==
+      (options.mcpManager === undefined)
+    ) {
       invalid();
     }
     this.mcpRegistry = options.mcpRegistry;
     this.mcpManager = options.mcpManager;
+    this.mcpToolApproval = options.mcpToolApproval;
   }
 
   async createSession(options?: CreateSessionOptions): Promise<SessionInfo> {
@@ -594,9 +602,11 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
     const { registry, manager } = this.mcp();
     try {
       return Object.freeze(
-        registry.list().map((item) =>
-          this.mcpServerInfo(item, manager.getServer(item.serverId)),
-        ),
+        registry
+          .list()
+          .map((item) =>
+            this.mcpServerInfo(item, manager.getServer(item.serverId)),
+          ),
       );
     } catch (error) {
       throw this.mapMcpError(error);
@@ -651,6 +661,7 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
         serverId,
         parsed.config,
         parsed.approval ?? current.approval,
+        parsed.approval !== undefined,
       );
       return this.requiredMcpServer(serverId);
     } catch (error) {
@@ -726,9 +737,9 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
             registration.serverId,
             definition.name,
           );
-          const available = published?.tools.some(
-            (item) => item.name === definition.name,
-          ) === true;
+          const available =
+            published?.tools.some((item) => item.name === definition.name) ===
+            true;
           tools.push(
             this.mcpToolInfo(
               registration,
@@ -814,14 +825,24 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
                 : { executionId: item.executionId }),
               toolCallId: item.toolCallId,
               toolName: item.name,
-              ...(result === undefined
+              ...(item.binding?.source !== 'mcp'
                 ? {}
-                : { resultStatus: result.status }),
+                : {
+                    serverId: item.binding.sourceId,
+                    originalName: item.binding.originalName,
+                    generationId: item.binding.generationId,
+                    toolRevision: item.binding.toolRevision,
+                  }),
+              ...(result === undefined ? {} : { resultStatus: result.status }),
               ...(typeof error?.code === 'string'
                 ? { errorCode: error.code }
                 : {}),
-              uncertain: result === undefined,
-              approvalHistory: Object.freeze([...(approvals.get(key(item)) ?? [])]),
+              uncertain: item.invocationOutcome === 'outcome_unknown',
+              outcome: item.invocationOutcome ?? 'unclassified',
+              ...(item.invocationPhase === undefined ? {} : { invocationPhase: item.invocationPhase }),
+              approvalHistory: Object.freeze([
+                ...(approvals.get(key(item)) ?? []),
+              ]),
               artifactReferences: Object.freeze(
                 artifacts.map((artifact) => structuredClone(artifact)),
               ),
@@ -929,10 +950,13 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
     const workspaceAccess =
       workspace === undefined
         ? 'none'
-        : (workspace.toolAccess[definition.name] ?? workspace.defaultAccess);
-    const approval =
-      registration.approval.tools[registeredName] ??
+        : (ownValue(workspace.toolAccess, definition.name) ?? workspace.defaultAccess);
+    const configuredApproval =
+      ownValue(registration.approval.tools, registeredName) ??
       registration.approval.default;
+    const approval = available
+      ? (this.mcpToolApproval?.(registeredName) ?? 'always')
+      : 'always';
     return Object.freeze({
       registeredName,
       serverId: registration.serverId,
@@ -943,6 +967,7 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
         ? {}
         : { description: definition.description }),
       approval,
+      configuredApproval,
       workspaceAccess,
       ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
       ...(generationId === undefined ? {} : { generationId }),
@@ -969,7 +994,10 @@ export class DefaultAgentApplicationService implements AgentApplicationService {
       if (error.code === 'not_found') {
         return new AgentApplicationError('mcp_server_not_found');
       }
-      if (error.code === 'already_exists' || error.code === 'invalid_workspace') {
+      if (
+        error.code === 'already_exists' ||
+        error.code === 'invalid_workspace'
+      ) {
         return new AgentApplicationError('invalid_input');
       }
     }

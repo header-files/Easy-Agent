@@ -1,6 +1,6 @@
 # Coding Agent 项目工作说明
 
-> 本文指导 Codex、Cursor 等 Coding Agent。**Phase 2.4（Persistence / Session Event Log / 冷启动重建）已在本机（darwin）完成验收，见 [`docs/phase-2.4.md`](phase-2.4.md) §17。** Phase 2.2 / 2.4 为本机已完成基线；**Phase 2.3（HTTP/SSE）仍暂缓**；未获授权不得进入下一阶段。
+> 本文指导 Codex、Cursor 等 Coding Agent。**Phase 2.5 已在本机（darwin）完成验收，见 [`docs/phase-2.5.md`](phase-2.5.md) §17 与 [`phase-2.5-acceptance.md`](phase-2.5-acceptance.md)。** Phase 2.2 / 2.4 / 2.5 为已完成基线；**Phase 2.3（HTTP/SSE）仍暂缓**；未获授权不得进入下一阶段。
 
 ## 1. 产品目标与优先级
 
@@ -12,7 +12,7 @@ Easy Agent 定位为**开箱即用、灵活可扩展的通用 Agent**，优先�
 
 1. 用户在当前开发任务中的明确要求。
 2. `docs/architecture.md`：当前有效架构基线。
-3. **`docs/phase-2.4.md`：当前唯一有效的阶段设计、任务与验收依据；** Phase 0、1.1–1.6、2.1、2.2 保留各自基线与历史验收；Phase 2.3 暂缓。
+3. **`docs/phase-2.5.md`：当前最新完成阶段的设计、任务与验收依据；** Phase 0、1.1–1.6、2.1、2.2、2.4 保留各自基线与历史验收；Phase 2.3 暂缓。
 4. `docs/conventions.md`：工程、测试与文档规范。
 5. `docs/roadmap.md`：未来计划，**不是本次任务授权**。
 6. `src/<module>/README.md`：本次修改涉及的模块现行说明（必须先读）；`src/<module>/changes.md`：本模块的历史决策与演进时间线。
@@ -29,9 +29,9 @@ Easy Agent 定位为**开箱即用、灵活可扩展的通用 Agent**，优先�
 
 职责分层不等于固定调用链。不要建立万能 Runtime/Harness 接口，也不要提前实现复杂插件容器。职责和目录设计以 [architecture.md](architecture.md) 为准。
 
-## 3. 当前阶段：Phase 2.4
+## 3. 当前基线：Phase 2.5 已完成
 
-Phase 1、Phase 2.1、[Phase 2.2](phase-2.2.md) 与 [Phase 2.4](phase-2.4.md)（darwin）为本机已完成基线。**Phase 2.3（HTTP/SSE）明确暂缓**；不实现自动 Execution Recovery、Inbox、Steer/Follow-up、Snapshot 或数据库。未获授权仅做已授权范围内的修复与文档维护。
+Phase 1、Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.md) 与 [Phase 2.5](phase-2.5.md)（darwin）为本机已完成基线。**Phase 2.3（HTTP/SSE）明确暂缓**；不实现自动 Execution Recovery、Inbox、Steer/Follow-up、Snapshot 或数据库。未获授权仅做已授权范围内的修复与文档维护。
 
 ## 4. 仍不在范围内的功能（待后续授权）
 
@@ -39,12 +39,12 @@ Phase 1、Phase 2.1、[Phase 2.2](phase-2.2.md) 与 [Phase 2.4](phase-2.4.md)（
 - HTTP Server、REST/SSE、Web UI、正式 SDK、CLI 远程模式及 HTTP 专有路由、鉴权或线协议（Phase 2.3）。
 - 崩溃后自动继续 Agent Loop、自动重试 LLM/Tool、自动恢复排队任务（Phase 3）。
 - Snapshot、数据库/Redis、多进程共享写入、完整跨进程 Execution Recovery。
-- Runtime Event Bus、持久化 Inbox、Steer/Follow-up、MCP/Skills、模型自动发现、热更新 Provider、Alias/Fallback。
+- Runtime Event Bus、持久化 Inbox、Steer/Follow-up、Skills、模型自动发现、热更新 Provider、Alias/Fallback；MCP Resources/Prompts/Sampling/Elicitation/Roots/Tasks/OAuth 等高级能力。
 - 擅自重写 Loop/Engine/FIFO；不向 Engine ExecutionStatus 加 QUEUED 或 WAITING_APPROVAL。
 
 ## 5. 推荐开发顺序
 
-按 [Phase 2.4](phase-2.4.md) §12：2.4.0 → 2.4.8；十项设计决策不可擅自更改。
+下一阶段须由用户明确授权。维护 Phase 2.5 时遵守其十三项已确认设计决策，不自动进入 Phase 2.6 或 Phase 3。
 
 ## 6. 开发与验证约束
 
@@ -85,7 +85,9 @@ Phase 1、Phase 2.1、[Phase 2.2](phase-2.2.md) 与 [Phase 2.4](phase-2.4.md)（
 | `docs/phase-1.5.md`             | 已完成 Agent Management 设计与历史验收                                           |
 | `docs/phase-1.6.md`             | 已完成 Application Service、Composition、CLI 与端到端验收                        |
 | `docs/phase-2.1.md`             | 已完成多模型与 Provider 管理基线与历史验收                                       |
-| `docs/phase-2.2.md`             | **当前唯一** 内置工具 / Workspace / 审批阶段依据                                 |
+| `docs/phase-2.2.md`             | 已完成内置工具 / Workspace / 审批阶段依据                                        |
+| `docs/phase-2.4.md`             | 已完成持久化 / Journal / Replay 阶段依据                                         |
+| `docs/phase-2.5.md`             | 已完成 MCP / Artifact / Context / CLI 管理阶段依据                               |
 | `docs/phase-1.md`               | Phase 1 阶段顺序索引                                                             |
 | `src/runtime/logging/README.md` | 已完成 Logging 的接口、配置与安全边界                                            |
 | `docs/roadmap.md`               | 后续能力范围，不是本期待办                                                       |
@@ -126,6 +128,6 @@ Phase 1、Phase 2.1、[Phase 2.2](phase-2.2.md) 与 [Phase 2.4](phase-2.4.md)（
 
 1. 创建或修改了哪些文件，项目骨架实际完成到什么程度。
 2. 运行过的 `typecheck`、`lint`、`format:check`、`build`、`test` 命令及**真实结果**。
-3. 当前未实现的功能（尤其是 HTTP、Session 日志读写、恢复、持久化 Inbox 和工具并行）；本次影响的模块说明文件与本地变更日志。
+3. 当前未实现的功能（尤其是 HTTP、自动 Loop/队列恢复、持久化 Inbox、Skills 和工具并行）；本次影响的模块说明文件与本地变更日志。
 4. 是否涉及实质性设计/实现变更，变更记录是否已追加。
 5. 需要用户决策的架构偏离或阻塞，不自行扩大任务范围。

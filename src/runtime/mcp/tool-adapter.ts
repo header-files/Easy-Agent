@@ -5,6 +5,7 @@ import type {
   ToolSpec,
 } from '../../harness/contracts/tool/index.ts';
 import type { PersistenceBridge } from '../persistence/index.ts';
+import type { ToolInvocationOutcome } from '../tool/tool-invocation.ts';
 import type {
   DefaultToolRegistration,
   DefaultToolRegistry,
@@ -26,6 +27,7 @@ import type {
   McpToolDirectorySnapshot,
 } from './client-manager.ts';
 import { McpConnectionError } from './errors.ts';
+import { ownValue } from './dictionary.ts';
 import { type McpToolCallInput, type McpToolCallResult } from './tool-call.ts';
 import {
   materializeMcpToolResult,
@@ -101,10 +103,12 @@ export interface McpToolAdapterOptions {
   /** Trusted, normalized server configuration keyed by server ID. */
   readonly serverConfigs?: Readonly<Record<string, McpServerConfig>>;
   /** Durable dynamic source used by formal management operations. */
-  readonly configurationProvider?: (
-    serverId: string,
-  ) =>
-    | { readonly config: McpServerConfig; readonly approval: McpApprovalConfig }
+  readonly configurationProvider?: (serverId: string) =>
+    | {
+        readonly config: McpServerConfig;
+        readonly approval: McpApprovalConfig;
+        readonly authorizationId?: string | undefined;
+      }
     | undefined;
   readonly persistence?: PersistenceBridge;
   readonly coordinator?: WorkspaceAccessCoordinator;
@@ -220,7 +224,7 @@ function approvalFor(
   policies: Readonly<Record<string, ToolApprovalPolicy>>,
   fallback: ToolApprovalPolicy,
 ): ToolApprovalPolicy {
-  const policy: unknown = policies[name] ?? fallback;
+  const policy: unknown = ownValue(policies, name) ?? fallback;
   if (policy !== 'always' && policy !== 'never') {
     throw new McpToolAdapterError('invalid_approval_policy');
   }
@@ -240,7 +244,14 @@ export class McpToolAdapter {
   private readonly nameDigest: NameDigest;
   private readonly identities = new Map<string, McpToolIdentity>();
   private readonly owner = Symbol('mcp-tool-adapter');
-  private readonly approvalBinding = new Map<string, string>();
+  private readonly approvalBinding = new Map<
+    string,
+    {
+      authorizationId: string;
+      contractKey: string;
+      revoked: boolean;
+    }
+  >();
   private readonly pendingWrites = new Map<string, PendingMcpWrite>();
 
   constructor(
@@ -269,6 +280,35 @@ export class McpToolAdapter {
     return this.caller.callGenerationTool
       ? this.caller.callGenerationTool(identity.generationId, input)
       : this.caller.callTool(identity.serverId, input);
+  }
+
+  private async recordInvocation(context: ToolExecutionContext, phase: 'dispatching' | 'finished', outcome: ToolInvocationOutcome): Promise<void> {
+    if (!this.persistence || context.sessionId === undefined) return;
+    await this.persistence.requireSessionEvents(context.sessionId, [{
+      type: 'tool/invocation',
+      ...(context.executionId === undefined ? {} : { executionId: context.executionId }),
+      payload: { toolCallId: context.toolCallId, phase, outcome },
+    }]);
+  }
+
+  private async invoke(identity: McpToolIdentity, context: ToolExecutionContext, input: McpToolCallInput): Promise<McpToolCallResult> {
+    if (context.signal.aborted) throw new McpConnectionError('connection_cancelled');
+    // Commit before crossing the external-call boundary. A crash after this
+    // record is conservatively unknown, even if the wire send has not begun.
+    await this.recordInvocation(context, 'dispatching', 'outcome_unknown');
+    if (context.signal.aborted) {
+      await this.recordInvocation(context, 'finished', 'not_invoked');
+      throw new McpConnectionError('connection_cancelled');
+    }
+    try {
+      return await this.call(identity, input);
+    } catch (error) {
+      const outcome = error instanceof McpConnectionError && error.code === 'tool_unavailable'
+        ? 'not_invoked' : error instanceof McpConnectionError && error.code === 'tool_contract_changed'
+          ? 'confirmed' : 'outcome_unknown';
+      await this.recordInvocation(context, 'finished', outcome);
+      throw error;
+    }
   }
 
   private async markUnsafe(activity: McpWorkspaceActivity): Promise<void> {
@@ -417,7 +457,7 @@ export class McpToolAdapter {
       }
       let outcome: McpToolCallResult;
       try {
-        outcome = await this.call(identity, input);
+        outcome = await this.invoke(identity, context, input);
       } catch (error) {
         if (pending.state === 'unsafe') {
           this.finishPending(key, pending);
@@ -476,6 +516,7 @@ export class McpToolAdapter {
       existingNames.filter((name) => !this.identities.has(name)),
     );
     const candidates: Candidate[] = [];
+    const approvalBindings = new Map(this.approvalBinding);
 
     for (const server of Object.values(directory.servers).sort((left, right) =>
       left.serverId.localeCompare(right.serverId),
@@ -484,10 +525,10 @@ export class McpToolAdapter {
       if (this.configurationProvider !== undefined && dynamic === undefined) {
         throw new McpToolAdapterError('invalid_identity');
       }
-      const serverConfig = dynamic?.config ?? this.serverConfigs[server.serverId];
+      const serverConfig =
+        dynamic?.config ?? ownValue(this.serverConfigs, server.serverId);
       const approvalPolicies = dynamic?.approval.tools ?? this.approval;
-      const defaultApproval =
-        dynamic?.approval.default ?? this.defaultApproval;
+      const defaultApproval = dynamic?.approval.default ?? this.defaultApproval;
       for (const definition of [...server.tools].sort((left, right) =>
         left.name.localeCompare(right.name),
       )) {
@@ -536,21 +577,42 @@ export class McpToolAdapter {
           approvalPolicies,
           defaultApproval,
         );
-        const bindingKey = `${identity.generationId}:${identity.toolRevision}`;
-        const approvedBinding = this.approvalBinding.get(registeredName);
-        if (configuredApproval === 'never' && approvedBinding === undefined) {
-          this.approvalBinding.set(registeredName, bindingKey);
+        // A new connection does not change trust. Explicit durable updates can
+        // reauthorize a changed contract; discovery alone cannot do so.
+        const authorizationId =
+          dynamic?.authorizationId ??
+          JSON.stringify([approvalPolicies, defaultApproval]);
+        const contractKey = JSON.stringify([
+          revision,
+          serverConfig === undefined
+            ? null
+            : { ...serverConfig, enabled: undefined },
+        ]);
+        const previous = approvalBindings.get(registeredName);
+        if (configuredApproval === 'always') {
+          approvalBindings.delete(registeredName);
+        } else if (
+          previous === undefined ||
+          previous.authorizationId !== authorizationId
+        ) {
+          approvalBindings.set(registeredName, {
+            authorizationId,
+            contractKey,
+            revoked: false,
+          });
+        } else if (previous.contractKey !== contractKey) {
+          approvalBindings.set(registeredName, { ...previous, revoked: true });
         }
         const approval =
           configuredApproval === 'never' &&
-          this.approvalBinding.get(registeredName) === bindingKey
+          approvalBindings.get(registeredName)?.revoked === false
             ? 'never'
             : 'always';
         const workspace = serverConfig?.workspace;
         const workspaceAccess: McpWorkspaceAccess | 'none' =
           workspace === undefined
             ? 'none'
-            : (workspace.toolAccess[definition.name] ??
+            : (ownValue(workspace.toolAccess, definition.name) ??
               workspace.defaultAccess);
         if (
           workspaceAccess === 'write' &&
@@ -576,7 +638,7 @@ export class McpToolAdapter {
             outcome =
               workspaceAccess === 'write'
                 ? await this.callWorkspaceWrite(identity, context, input)
-                : await this.call(identity, input);
+                : await this.invoke(identity, context, input);
           } catch (error) {
             if (
               error instanceof McpConnectionError &&
@@ -596,8 +658,11 @@ export class McpToolAdapter {
                 ? {}
                 : { artifactStore: this.artifactStore }),
             });
+            if (context.signal.aborted) throw new McpConnectionError('connection_cancelled');
+            await this.recordInvocation(context, 'finished', 'confirmed');
             return materialized;
           } catch (error) {
+            await this.recordInvocation(context, 'finished', 'outcome_unknown');
             if (workspaceAccess === 'write') {
               const key = this.activityKey(identity, context);
               const pending = this.pendingWrites.get(key);
@@ -645,8 +710,18 @@ export class McpToolAdapter {
         runtimeMeta: candidate.runtimeMeta,
         lifecycle: candidate.lifecycle,
         resultCommit: candidate.resultCommit,
+        provenance: {
+          source: 'mcp',
+          sourceId: candidate.identity.serverId,
+          originalName: candidate.identity.originalName,
+          generationId: candidate.identity.generationId,
+          toolRevision: candidate.identity.toolRevision,
+        },
       })),
     );
+    this.approvalBinding.clear();
+    for (const [name, binding] of approvalBindings)
+      this.approvalBinding.set(name, binding);
     this.identities.clear();
     for (const candidate of candidates) {
       this.identities.set(

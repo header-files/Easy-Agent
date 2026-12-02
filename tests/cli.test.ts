@@ -4,6 +4,8 @@ import { PassThrough, Readable, Writable } from 'node:stream';
 import { test } from 'node:test';
 import type { AgentApplicationService } from '../src/application/index.ts';
 import { AgentApplicationError } from '../src/application/index.ts';
+import { hasMcpManagement } from '../src/application/index.ts';
+import { manageLifecycle } from '../src/composition/lifecycle.ts';
 import { runCli } from '../src/application/cli/index.ts';
 import {
   resolveConfig,
@@ -64,6 +66,22 @@ function config(stream = true): EasyAgentConfig {
 function completed(output: string): ExecutionResult {
   return { status: 'COMPLETED', loopResult: { status: 'completed', output } };
 }
+
+test('既有Application实现无需MCP方法，Lifecycle和CLI按能力检测', async () => {
+  const instance = application();
+  assert.equal(hasMcpManagement(instance.app.service), false);
+  const managed = manageLifecycle(instance.app.service);
+  assert.equal(hasMcpManagement(managed.service), false);
+  const streams = io(Readable.from(['/mcp servers\n', 'hello\n', '/exit\n']));
+  const status = await runCli(['chat'], {
+    ...streams,
+    loadConfig: async () => config(),
+    bootstrap: async () => ({ ...instance.app, service: managed.service }),
+  });
+  assert.equal(status, 0);
+  assert.match(streams.text.error, /不支持 MCP 管理/);
+  assert.equal(instance.submitted[0]?.input, 'hello');
+});
 
 function observed(output: string, prefix = output): SessionExecution {
   return {
@@ -829,4 +847,134 @@ test('无效CLI参数不启动，提交错误可继续，启动与清理错误�
     1,
   );
   assert.ok(!startup.text.error.includes('startup-secret'));
+});
+
+test('CLI MCP管理命令全部委托统一Service且不回显注册配置', async () => {
+  const streams = io(
+    Readable.from([
+      '/mcp servers\n',
+      '/mcp server remote\n',
+      '/mcp register remote {"transport":"streamable-http","url":"https://example.invalid/mcp","headers":{"Authorization":"Bearer ${SECRET}"}}\n',
+      '/mcp update remote {"config":{"transport":"streamable-http","url":"https://example.invalid/v2"},"approval":{"default":"never","tools":{}}}\n',
+      '/mcp disable remote\n',
+      '/mcp enable remote\n',
+      '/mcp reconnect remote\n',
+      '/mcp refresh remote\n',
+      '/mcp tools remote\n',
+      '/mcp tool mcp__remote__echo\n',
+      '/mcp trace\n',
+      '/mcp remove remote confirm\n',
+      '/exit\n',
+    ]),
+  );
+  const instance = application();
+  const calls: string[] = [];
+  const server = {
+    serverId: 'remote',
+    transport: 'streamable-http' as const,
+    protocolMode: 'auto' as const,
+    enabled: true,
+    state: 'CONNECTED' as const,
+    negotiatedProtocolVersion: '2026-07-28',
+    protocolEra: 'modern' as const,
+    reconnectAttempt: 0,
+    toolCount: 1,
+    currentGenerationId: 'generation-safe',
+    drainingGenerationCount: 0,
+  };
+  Object.assign(instance.app.service, {
+    listMcpServers() {
+      calls.push('servers');
+      return [server];
+    },
+    getMcpServer(id: string) {
+      calls.push(`server:${id}`);
+      return server;
+    },
+    async registerMcpServer(id: string) {
+      calls.push(`register:${id}`);
+      return server;
+    },
+    async updateMcpServer(id: string) {
+      calls.push(`update:${id}`);
+      return server;
+    },
+    async disableMcpServer(id: string) {
+      calls.push(`disable:${id}`);
+      return { ...server, enabled: false, state: 'CLOSED' as const };
+    },
+    async enableMcpServer(id: string) {
+      calls.push(`enable:${id}`);
+      return server;
+    },
+    async reconnectMcpServer(id: string) {
+      calls.push(`reconnect:${id}`);
+      return server;
+    },
+    async refreshMcpServerTools(id: string) {
+      calls.push(`refresh:${id}`);
+      return server;
+    },
+    listMcpTools(id?: string) {
+      calls.push(`tools:${id ?? ''}`);
+      return [
+        {
+          registeredName: 'mcp__remote__echo',
+          serverId: 'remote',
+          originalName: 'echo',
+          available: true,
+          approval: 'always' as const,
+          workspaceAccess: 'none' as const,
+          generationId: 'generation-safe',
+          toolRevision: 'revision-safe',
+          inputSchema: { type: 'object' },
+        },
+      ];
+    },
+    getMcpTool(name: string) {
+      calls.push(`tool:${name}`);
+      return this.listMcpTools()[0];
+    },
+    listMcpToolCallTraces() {
+      calls.push('trace');
+      return [];
+    },
+    async removeMcpServer(id: string) {
+      calls.push(`remove:${id}`);
+      return true;
+    },
+  });
+
+  const result = await runCli(['chat'], {
+    ...streams,
+    async loadConfig() {
+      return config(false);
+    },
+    async bootstrap() {
+      return instance.app;
+    },
+  });
+
+  assert.equal(result, 0);
+  assert.deepEqual(calls, [
+    'servers',
+    'server:remote',
+    'register:remote',
+    'update:remote',
+    'disable:remote',
+    'enable:remote',
+    'reconnect:remote',
+    'refresh:remote',
+    'tools:remote',
+    'tool:mcp__remote__echo',
+    'tools:',
+    'trace',
+    'remove:remote',
+  ]);
+  assert.match(streams.text.output, /state=CONNECTED/);
+  assert.match(streams.text.output, /mcp__remote__echo/);
+  assert.doesNotMatch(
+    `${streams.text.output}${streams.text.error}`,
+    /example\.invalid|SECRET|Authorization/,
+  );
 });

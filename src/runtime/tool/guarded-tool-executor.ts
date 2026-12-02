@@ -23,6 +23,7 @@ import {
 import type { DefaultToolRegistry } from './default-tool-registry.ts';
 import {
   bindingResultCommit,
+  bindingProvenance,
   bindingRuntimeMeta,
   type ToolResultCommitContext,
 } from './default-tool-registry.ts';
@@ -216,6 +217,7 @@ export class GuardedToolExecutor implements ToolExecutor {
       const handler = registered.handler;
       const meta = bindingRuntimeMeta(registered) ?? DEFAULT_TOOL_META;
       const resultCommit = bindingResultCommit(registered);
+      const binding = bindingProvenance(registered);
       if (typeof handler !== 'function' || spec.name !== name)
         throw new Error();
       const validate = compileToolSchema(spec.parameters);
@@ -240,6 +242,9 @@ export class GuardedToolExecutor implements ToolExecutor {
             toolCallId,
             name,
             argumentsJson,
+            invocationPhase: 'prepared',
+            invocationOutcome: 'not_invoked',
+            ...(binding === undefined ? {} : { binding }),
           },
         );
       } catch (error) {

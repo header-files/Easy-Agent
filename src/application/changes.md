@@ -167,3 +167,22 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：Transaction Journal 是唯一提交依据，内存状态不得与已确认提交的事实相反。
 - 验证：`tests/phase-2.4-persistence.test.ts` 删除/恢复提交后 refresh 失败回归用例。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — Phase 2.5.9 MCP 管理与安全可观测性
+
+- 主题 ID：`application.mcp-management.phase-2.5.9`
+- 变更前：Application 只能管理 Session/Workspace/Approval，MCP Registry 与 Manager 没有统一应用入口。
+- 变更后：增加 Server 注册/更新/启停/卸载/重连/刷新、Server/Tool 脱敏查询和安全 Tool Call Trace；新增稳定错误码 `mcp_server_not_found`，生命周期包装跟踪全部异步管理操作。
+- 修改原因：复用现有 Application Service/CLI 完成 Phase 2.5 管理闭环，不提前实现 Phase 2.3 HTTP API。
+- 影响与兼容性：公共 Service 为向后兼容扩展；视图不返回 command/args/url/header/env/凭据，Trace 不保存参数或结果正文。
+- 验证：`tests/mcp-application.test.ts`、`tests/mcp-cli.test.ts`；完整结果见 [Phase 2.5 验收](../../docs/phase-2.5-acceptance.md)。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — Phase 2.5 复查：公共兼容性、实际审批与版本视图
+
+- 主题 ID：`application.mcp-management.review`
+- 变更前：基础 Service 新增十二个必选 MCP 方法，破坏旧实现编译兼容性；此前“公共 Service 为向后兼容扩展”的记录不准确，以本条更正。审批视图显示配置值，Trace 缺少执行版本。
+- 变更后：拆分 McpManagementApplicationService 并提供 hasMcpManagement；区分配置与实际 Binding 审批；仅显式带 approval 的 update 重新授权；Trace 展示持久化来源、原始名、Generation/revision，旧记录保持未知。
+- 修改原因：修复用户指出的兼容冲突、策略视图不一致与历史不可追溯。
+- 验证：旧 CLI Fake 无 MCP 方法仍通过 typecheck；CLI/管理与 phase-2.5-regressions 回归。
+- 现行说明：[README.md](README.md)。

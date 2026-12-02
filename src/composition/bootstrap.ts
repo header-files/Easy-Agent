@@ -1,6 +1,7 @@
 import {
   DefaultAgentApplicationService,
   type AgentApplicationService,
+  type McpManagementApplicationService,
 } from '../application/index.ts';
 import { DefaultAgentManager } from '../agent/index.ts';
 import { DefaultExecutionEngine } from '../execution/engine/index.ts';
@@ -128,7 +129,9 @@ function validClient(client: ModelClient): boolean {
 export async function bootstrap(
   input: EasyAgentConfig,
   options: BootstrapOptions = {},
-): Promise<EasyAgentApplication> {
+): Promise<
+  EasyAgentApplication & { readonly service: McpManagementApplicationService }
+> {
   const config = resolveConfig({ fileConfig: input });
   const releases: (() => Awaitable<void>)[] = [];
   let stage = 'options';
@@ -332,6 +335,7 @@ export async function bootstrap(
       stage = 'mcp-client-manager';
       durableMcpConfig = mcpConfigFromRegistry(persistence);
       const startedMcpManager = new McpClientManager(durableMcpConfig, {
+        logger,
         generationResourceFactory: (_serverId, serverConfig) => {
           const workspaceId = serverConfig.workspace?.id;
           return workspaceId === undefined
@@ -351,11 +355,14 @@ export async function bootstrap(
     );
 
     let manager = options.manager;
+    let mcpToolApproval:
+      ((name: string) => 'always' | 'never' | undefined) | undefined;
     if (manager === undefined) {
       let loop = options.loop;
       if (loop === undefined) {
         stage = 'tools';
         const registry = new DefaultToolRegistry();
+        mcpToolApproval = (name) => registry.getMeta(name)?.approval;
         registerBuiltinTools(registry, {
           manager: workspaces,
           coordinator,
@@ -374,6 +381,7 @@ export async function bootstrap(
                 : {
                     config: registration.config,
                     approval: registration.approval,
+                    authorizationId: registration.authorizationId,
                   };
             },
             persistence,
@@ -439,6 +447,7 @@ export async function bootstrap(
     }
     stage = 'application';
     const delegate = new DefaultAgentApplicationService(manager, {
+      ...(mcpToolApproval === undefined ? {} : { mcpToolApproval }),
       modelCatalog: modelRegistry,
       workspaces,
       coordinator,

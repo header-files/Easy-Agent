@@ -8,7 +8,7 @@
 - **Session Write Coordinator**：每 Session FIFO、Sequence 分配、跨 Session 可并发；Runtime 对外仅暴露冻结/提交状态查询，写入必须经过 Commit / Replay Gate。
 - **Session Event Log** / **Workspace Registry** / **MCP Registry**：JSONL 追加，fsync 持久化。
 - **Roll Forward**：仅补写已固化的本地 Operations；不执行 LLM/Tool。
-- **Projection 重放**：Session / Execution / Message / Tool Result / Artifact Reference / Workspace / MCP Server；未 COMMITTED 不可见。
+- **Projection 重放**：Session / Execution / Message / Tool Call / Approval / Tool Result / Artifact Reference / Workspace / MCP Server；未 COMMITTED 不可见。Tool Call/Approval 诊断投影刻意不保存参数与结果正文。
 - **Commit / Replay Gate**：不同 Session 提交可重叠；Projection 读取取得独占静默窗口，禁止把在途 JSONL 尾部误判为崩溃残片并截断。
 - **Workspace Lifecycle Coordinator**：Session 创建、MCP Server 配置/Generation 绑定与 Workspace 删除引用协调；支持 DRAINING Generation 的长生命周期共享 Lease（≠ AccessCoordinator）。
 - **PersistenceBridge**：业务侧 fail-closed 提交门槛。
@@ -43,6 +43,8 @@
 
 ## 关键提交门槛（摘要）
 
+新 tool/call 的可选 binding 保存执行快照的通用来源、原始工具名、Generation 和 toolRevision，安全 Projection/Trace 保留这些字段但不复制 argumentsJson；旧事件缺失版本字段仍可重放。MCP Server Projection 的 authorizationId 由注册/显式审批更新记录 ID 派生，启停和重连不改变它。稳定 JSON 序列化以自有数据属性保留合法 `__proto__` 键，适用于 Journal、Event 与 Registry，不触发原型 setter。
+
 | 阶段                  | 必须先 COMMITTED                                                                                            |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Execution 入队        | `user/message` + `execution/created`                                                                        |
@@ -60,6 +62,7 @@
 - `tests/phase-2.4-persistence.test.ts`：续聊、中断、Message Projection、UNSAFE、引用删除。
 - `tests/mcp-call-safety.test.ts`：MCP 写 intent/settled、提交失败、冷启动 UNSAFE 与人工恢复。
 - `tests/artifact-store.test.ts`：Artifact 完整性、跨目标事务、Roll Forward 与孤儿审计。
+- `tests/mcp-application.test.ts`：Tool Call / Approval 安全投影与进程内 refresh 可见性。
 
 ## 访问保护
 

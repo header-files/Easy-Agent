@@ -2,13 +2,13 @@
 
 > 一个开箱即用、灵活可扩展的通用 Agent。
 
-**项目状态：Phase 1 MVP（`v0.1.0`）已完成；Phase 2.1 多模型与 Provider 管理已完成，本地 CLI 可切换模型。**
+**项目状态：Phase 1 MVP（`v0.1.0`）与 Phase 2.1、2.2、2.4、2.5 已完成；Phase 2.3 HTTP/SSE 暂缓。**
 
-Easy Agent 已完成 Phase 0 工程基线、统一 Logging、Phase 1.1～1.6（Model、Tool、Loop、Engine、Agent Management、Application Service、Composition / CLI）以及 [Phase 2.1](docs/phase-2.1.md)（Providers/Models 配置、Registry/Router、Session/CLI `/model`、OpenAI Responses Provider）。Phase 1 发布说明见 [v0.1.0 Release Notes](docs/releases/v0.1.0.md)。
+Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建和 [Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理。Phase 1 发布说明见 [v0.1.0 Release Notes](docs/releases/v0.1.0.md)。
 
-Phase 2.1 验收中，五项工程检查全部通过，**266 项离线测试通过、0 失败、0 跳过**。Phase 1 各子阶段历史验收数字保留于对应文档，汇总见 [Phase 1 索引](docs/phase-1.md)。
+Phase 2.5 darwin 验收中，类型、Lint、格式、构建全部通过，**416 项测试通过、0 失败、0 跳过**；跨平台限制见 [Phase 2.5 验收报告](docs/phase-2.5-acceptance.md)。
 
-**当前尚未实现的能力（留待 Phase 2.2+）**：内置文件/终端工具、Workspace / Sandbox、基础审批、HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Session Event Log JSONL 读写与持久化/重放/恢复、Transaction Journal、Event Bus、持久化 Inbox、Steer / Follow-up、MCP / Skill / Memory / 上下文压缩、工具并行执行，以及日志轮转与分布式 Tracing。本地 `npm link` 安装与真实在线模型烟测均不属于自动化验收前置条件。
+**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、持久化 Inbox、Steer / Follow-up、自动 Loop/队列恢复、Skill / Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
 
 ## 产品定位
 
@@ -100,7 +100,7 @@ node dist/application/cli/bin.js --version
 
 [示例配置](easy-agent.config.example.json) 同时演示 Compatible 与 Responses；Provider 可用 `${ENV_NAME}` 引用进程环境变量（不自动加载 `.env`）。地址、凭据、非法重试次数等由统一配置入口安全校验；连接配置不放入多轮消息历史。
 
-每轮输入等待独立最终结果后再处理下一行。`/model` 列出已注册模型并标出当前 Session 模型；`/model <id>` 切换当前 Session 默认模型。`/new` 创建并切换到新的空 Session，旧 Session 仍留在当前进程；`/exit` 正常清理退出。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入；空闲时 Ctrl+C 退出。EOF 处理完已接收输入后清理。Session 仅在内存中，退出后不恢复。
+每轮输入等待独立最终结果后再处理下一行。`/model` 管理模型，`/workspace` 管理本地 Workspace，`/mcp` 管理持久化 MCP Server/工具/Trace，`/tools` + `/new` 选择新 Session 可见工具。配置 `persistence.dataDir` 时 Session 与 MCP Registry 可在重启后恢复；未完成 Execution 只标记中断，不自动恢复或重新入队。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入。
 
 正文只根据 `output_delta` 实时输出，不重复打印模型事件或工具结果。最终结果是权威答案；观察流异常仍等待最终结果，必要时补足或明确替换此前预览。失败会显示清晰错误，不透传原始堆栈/敏感配置；`--no-stream` 只显示最终答案。详细交互与限制见 [CLI README](src/application/cli/README.md)。
 
@@ -116,7 +116,7 @@ const config = await loadConfig({
 });
 const app = await bootstrap(config);
 try {
-  const { sessionId } = app.service.createSession();
+  const { sessionId } = await app.service.createSession();
   const execution = app.service.submit(sessionId, '请计算 2 加 3');
   const result = await execution.result; // 不观察 events 也会执行
   if (result.status === 'COMPLETED') {
@@ -331,7 +331,7 @@ submit 同步入队，内部主动消费 Engine；同 Session FIFO、不同 Sess
 
 这一层观察流与直接消费 Engine 不同：直接退出 Engine 流会请求取消。Session 运行取消必须等协作收尾才放行下一项；不合作的依赖可能使任务持续活动，不设隐藏清理超时。Manager 只删除空闲 Session，删除后的旧 Session 引用拒绝 submit。
 
-自定义 Loop 可以不配置模型；仅覆盖 model.parameters 时须有可继承或显式提供的模型名。配置合并、上下文隔离与 opaque 能力引用限制、ID 工厂及统一日志边界见 [Agent 模块](src/agent/README.md)，公共接口见 [Agent Contracts](src/harness/contracts/agent/README.md)。Agent 模块不读写 Session Event Log JSONL，不实现持久化、恢复、持久化 Inbox 或 Runtime 广播；其完整设计只在 [Phase 1.5](docs/phase-1.5.md) 维护。当前 Phase 1.6 在上层通过统一 Service 与 Bootstrap 复用这些能力。
+自定义 Loop 可以不配置模型；仅覆盖 model.parameters 时须有可继承或显式提供的模型名。配置合并、上下文隔离与 opaque 能力引用限制、ID 工厂及统一日志边界见 [Agent 模块](src/agent/README.md)，公共接口见 [Agent Contracts](src/harness/contracts/agent/README.md)。持久化仍由 Runtime/Composition 接入，不改变 Agent 的通用 FIFO 与 Loop 契约；不实现持久化 Inbox、自动恢复或 Runtime 广播。
 
 ## 当前目录
 

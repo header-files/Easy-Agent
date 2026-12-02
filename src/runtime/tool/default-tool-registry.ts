@@ -15,6 +15,35 @@ export interface ToolResourceLease {
   release(): void | Promise<void>;
 }
 
+/** Durable identity of a dynamic binding, independent of any tool protocol. */
+export interface ToolBindingProvenance {
+  readonly source: string;
+  readonly sourceId: string;
+  readonly originalName: string;
+  readonly generationId: string;
+  readonly toolRevision: string;
+}
+
+export function copyBindingProvenance(
+  value: ToolBindingProvenance,
+): ToolBindingProvenance {
+  const { source, sourceId, originalName, generationId, toolRevision } = value;
+  if (
+    [source, sourceId, originalName, generationId, toolRevision].some(
+      (item) => typeof item !== 'string' || item.length === 0,
+    )
+  ) {
+    throw new Error('Invalid tool binding provenance.');
+  }
+  return Object.freeze({
+    source,
+    sourceId,
+    originalName,
+    generationId,
+    toolRevision,
+  });
+}
+
 /** Resource lifetime shared by every tool backed by the same generation. */
 export interface ToolBindingLifecycle {
   readonly key: unknown;
@@ -40,6 +69,7 @@ export interface DefaultToolRegistration {
   readonly runtimeMeta?: Partial<ToolRuntimeMeta> | undefined;
   readonly lifecycle?: ToolBindingLifecycle | undefined;
   readonly resultCommit?: ToolResultCommitHook | undefined;
+  readonly provenance?: ToolBindingProvenance | undefined;
 }
 
 interface StoredTool {
@@ -49,13 +79,16 @@ interface StoredTool {
   readonly owner: unknown;
   readonly lifecycle: ToolBindingLifecycle | undefined;
   readonly resultCommit: ToolResultCommitHook | undefined;
+  readonly provenance: ToolBindingProvenance | undefined;
 }
 
 const DEFAULT_OWNER = Symbol('default-tool-owner');
 const RUNTIME_META = Symbol('tool-runtime-meta');
 const RESULT_COMMIT = Symbol('tool-result-commit');
+const PROVENANCE = Symbol('tool-binding-provenance');
 
 interface RuntimeBinding extends RegisteredTool {
+  readonly [PROVENANCE]?: ToolBindingProvenance;
   readonly [RUNTIME_META]: ToolRuntimeMeta;
   readonly [RESULT_COMMIT]?: ToolResultCommitHook;
 }
@@ -64,6 +97,7 @@ function copyBinding(tool: StoredTool): RuntimeBinding {
   return Object.freeze({
     spec: copyToolSpec(tool.spec),
     handler: tool.handler,
+    ...(tool.provenance === undefined ? {} : { [PROVENANCE]: tool.provenance }),
     [RUNTIME_META]: tool.runtimeMeta,
     ...(tool.resultCommit === undefined
       ? {}
@@ -81,6 +115,12 @@ export function bindingResultCommit(
   tool: RegisteredTool,
 ): ToolResultCommitHook | undefined {
   return (tool as RuntimeBinding)[RESULT_COMMIT];
+}
+
+export function bindingProvenance(
+  tool: RegisteredTool,
+): ToolBindingProvenance | undefined {
+  return (tool as RuntimeBinding)[PROVENANCE];
 }
 
 function prepareRegistration(
@@ -110,6 +150,10 @@ function prepareRegistration(
     owner,
     lifecycle: registration.lifecycle,
     resultCommit: registration.resultCommit,
+    provenance:
+      registration.provenance === undefined
+        ? undefined
+        : copyBindingProvenance(registration.provenance),
   });
 }
 
@@ -133,6 +177,9 @@ class DefaultToolBindingLease implements ToolBindingLease {
       : Object.freeze({
           spec: copyToolSpec(tool.spec),
           handler: tool.handler,
+          ...(tool[PROVENANCE] === undefined
+            ? {}
+            : { [PROVENANCE]: tool[PROVENANCE] }),
           [RUNTIME_META]: tool[RUNTIME_META],
           ...(tool[RESULT_COMMIT] === undefined
             ? {}

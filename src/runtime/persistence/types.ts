@@ -71,6 +71,7 @@ export type SessionEventType =
   | 'llm/request'
   | 'llm/response'
   | 'tool/call'
+  | 'tool/invocation'
   | 'tool/result'
   | 'approval/requested'
   | 'approval/resolved'

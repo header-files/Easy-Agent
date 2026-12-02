@@ -63,6 +63,8 @@ export interface McpToolInfo {
   readonly title?: string;
   readonly description?: string;
   readonly approval: 'always' | 'never';
+  /** Durable policy; approval above is the effective policy of the current binding. */
+  readonly configuredApproval?: 'always' | 'never';
   readonly workspaceAccess: 'none' | 'read' | 'write';
   readonly workspaceId?: string;
   readonly generationId?: string;
@@ -82,8 +84,14 @@ export interface McpToolCallTrace {
   readonly resultStatus?: 'success' | 'error';
   readonly errorCode?: string;
   readonly uncertain: boolean;
+  readonly invocationPhase?: 'prepared' | 'dispatching' | 'finished';
+  readonly outcome?: 'not_invoked' | 'confirmed' | 'outcome_unknown' | 'unclassified';
   readonly approvalHistory: readonly string[];
   readonly artifactReferences: readonly ArtifactReference[];
+  readonly serverId?: string;
+  readonly originalName?: string;
+  readonly generationId?: string;
+  readonly toolRevision?: string;
 }
 
 export interface McpServerRegistrationInput {
@@ -127,7 +135,10 @@ export interface AgentApplicationService {
   listPendingApprovals(): readonly ApprovalRequest[];
   decideApproval(id: string, decision: ApprovalDecision): ApprovalRequest;
   subscribeApprovals(listener: (request: ApprovalRequest) => void): () => void;
+}
 
+/** Optional management extension; existing application implementations remain valid. */
+export interface McpManagementApplicationService extends AgentApplicationService {
   listMcpServers(): readonly McpServerInfo[];
   getMcpServer(serverId: string): McpServerInfo | undefined;
   registerMcpServer(
@@ -146,6 +157,25 @@ export interface AgentApplicationService {
   listMcpTools(serverId?: string): readonly McpToolInfo[];
   getMcpTool(registeredName: string): McpToolInfo | undefined;
   listMcpToolCallTraces(sessionId?: string): readonly McpToolCallTrace[];
+}
+
+export function hasMcpManagement(
+  service: AgentApplicationService,
+): service is McpManagementApplicationService {
+  return [
+    'listMcpServers',
+    'getMcpServer',
+    'registerMcpServer',
+    'updateMcpServer',
+    'enableMcpServer',
+    'disableMcpServer',
+    'removeMcpServer',
+    'reconnectMcpServer',
+    'refreshMcpServerTools',
+    'listMcpTools',
+    'getMcpTool',
+    'listMcpToolCallTraces',
+  ].every((name) => typeof Reflect.get(service, name) === 'function');
 }
 
 export type AgentApplicationErrorCode =

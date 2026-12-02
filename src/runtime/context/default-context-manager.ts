@@ -193,7 +193,13 @@ function fit(
   if (remaining <= TRUNCATED.length) {
     const omitted =
       '[Tool result omitted from this model request; complete fact is preserved.]';
-    return { content: omitted, used: 0, truncated: true };
+    const marker =
+      remaining >= omitted.length
+        ? omitted
+        : remaining >= '[omitted]'.length
+          ? '[omitted]'
+          : '';
+    return { content: marker, used: marker.length, truncated: true };
   }
   const prefixLength = remaining - TRUNCATED.length;
   return {
@@ -264,13 +270,24 @@ export class DefaultContextManager implements ContextManager {
         missingArtifactIds.length === 0
           ? ''
           : `\n[Preserved Artifact references: ${missingArtifactIds.join(', ')}]`;
-      remaining = Math.max(0, remaining - fitted.used);
-      used += fitted.used + artifactSuffix.length;
-      truncated ||= fitted.truncated;
+      // Reserve complete reference labels inside the same text budget. When
+      // even a reference cannot fit, it remains in the authoritative fact.
+      const suffix =
+        fitted.truncated && artifactSuffix.length <= remaining
+          ? artifactSuffix
+          : '';
+      const bounded =
+        suffix.length === 0
+          ? fitted
+          : fit(rendered.content, remaining - suffix.length);
+      const content = `${bounded.content}${suffix}`;
+      remaining -= content.length;
+      used += content.length;
+      truncated ||= bounded.truncated;
       messages[index] = {
         role: 'tool',
         toolCallId: message.toolCallId,
-        content: `${fitted.content}${artifactSuffix}`,
+        content,
         ...(message.isError === undefined ? {} : { isError: message.isError }),
         ...(rendered.artifactInputs.length === 0
           ? {}

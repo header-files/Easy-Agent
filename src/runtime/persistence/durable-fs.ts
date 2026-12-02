@@ -171,7 +171,12 @@ function sortValue(value: unknown): unknown {
   const record = value as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(record).sort()) {
-    out[key] = sortValue(record[key]);
+    Object.defineProperty(out, key, {
+      value: sortValue(record[key]),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return out;
 }

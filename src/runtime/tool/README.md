@@ -54,6 +54,8 @@ const message = toToolResultMessage(result);
 
 ## 注册、查询与快照
 
+动态注册可附加 Runtime-only `ToolBindingProvenance`（通用 source/sourceId/originalName/generationId/toolRevision），与 Spec/Handler 一起复制并冻结到 Binding。`GuardedToolExecutor` 在审批和外部调用前将它写入 `tool/call.payload.binding`，不重新查询最新目录；普通工具与旧记录可省略该字段。Harness ToolSpec/Handler/Binding 契约不含 MCP 类型。
+
 `DefaultToolRegistry` 使用进程内 Map，支持 `register`、`get`、`list`、`unregister`、`acquireBindings`，并为动态能力提供原子 `replaceOwned`。
 
 - 名称为 1–64 个英文字母、数字、下划线或连字符，与 Model Adapter 的工具名称规则一致；description 必须是字符串。
@@ -96,6 +98,8 @@ const message = toToolResultMessage(result);
 调用身份、参数文本与控制选项在执行前各读取一次，Handler 返回的 content 也只读取一次再校验。结果始终保留本次调用的 toolCallId 与 name。非法输入缺失或不是字符串的身份字段使用空字符串，已有字符串原样保留；这只是无效输入的诊断回传，不能据此视为有效 ToolCall，不虚构调用 ID。
 
 `normalizeToolResultData` 对内容块、JSON 深度、Artifact Hash/Size/Media Type 和 Embedded Resource 的 text/artifact 互斥关系进行防御性复制与校验。`GuardedToolExecutor` 持久化完整 `data`；若动态工具注册了 Runtime-only `ToolResultCommitHook`，先生成关联 Workspace 记录，再通过 `requireSessionAndWorkspace` 一次提交。失败不返回结果，钩子负责将可能已有外部副作用的资源转入保守状态。该钩子不是 Harness 公共契约，也不包含 MCP 类型。
+
+JSON 复制使用自有数据属性保留合法 `__proto__` 键及嵌套值，不调用原型 setter；Structured Content 和内容块扩展 metadata 均适用。
 
 普通失败的 content 和 error.message 使用固定、可理解的文本，不回传 Handler 原始异常、堆栈、Schema、参数或取消原因。Handler 自行抛出的 ToolExecutionError 也属于 `execution_failed`；只有当前 Executor 的取消/超时控制能产生对应的控制异常。
 

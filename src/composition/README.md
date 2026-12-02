@@ -2,6 +2,8 @@
 
 ## 职责与当前状态
 
+Bootstrap 的默认 Service 实现 `McpManagementApplicationService`；通用 `EasyAgentApplication.service` 仍允许旧 `AgentApplicationService`。Lifecycle 按能力检测后才包装 MCP 方法，保留旧实现兼容性。正式装配把 durable Registry 的授权记录 ID 传给 Adapter，并将发布 Binding 的有效审批查询注入 Application，保证管理视图与执行一致。
+
 已实现统一配置解析、多 Provider 静态工厂装配、Model Registry / Router 注入、可选 Persistence 打开与冷启动恢复，以及应用生命周期。它是初始化边界，不是新的业务运行层：不实现 Loop 算法、Session FIFO、上下文提交或 HTTP。
 
 入口 [index.ts](index.ts) 导出 `resolveConfig`、`loadConfig`、`bootstrap`、配置/应用类型及安全错误。项目根入口也提供这些导出。
@@ -96,6 +98,6 @@ bootstrap(config, {
 - [bootstrap.ts](bootstrap.ts)：工厂映射、Registry/Router 装配与所有权；[lifecycle.ts](lifecycle.ts)：Service 关闭门及活跃句柄收尾。
 - [配置测试](../../tests/composition-config.test.ts)、[装配测试](../../tests/bootstrap.test.ts)：离线优先级、装配、失败回滚、自有资源、幂等/重入及协作清理。
 
-执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.4](../../docs/phase-2.4.md) §17 与 [Phase 2.2](../../docs/phase-2.2.md)，当前 MCP 范围见 [Phase 2.5](../../docs/phase-2.5.md)，历史决策见 [changes.md](changes.md)。
+执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.5](../../docs/phase-2.5.md) §17 与 [验收报告](../../docs/phase-2.5-acceptance.md)，历史决策见 [changes.md](changes.md)。
 
-配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记默认 Workspace / 恢复 Session Projection、恢复/首次导入 MCP Registry、启动 MCP Client Manager，并以持久化配置把 MCP Tool 发布到默认通用执行链；详见 [Persistence README](../runtime/persistence/README.md)。Bootstrap 同时装配 Phase 2.5.8 的文本-only Capabilities Resolver 与默认 Context Manager。Application/CLI 的 MCP 管理命令、HTTP Server、Provider 热更新、完整多模态 Provider、复杂上下文压缩及后续能力未实现。
+配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记默认 Workspace / 恢复 Session Projection、恢复/首次导入 MCP Registry、启动 MCP Client Manager，并以持久化配置把 MCP Tool 发布到默认通用执行链；详见 [Persistence README](../runtime/persistence/README.md)。Bootstrap 将同一 Registry/Manager 注入 Application，目录发布时动态读取已提交配置，并把 MCP 管理异步操作纳入生命周期排空。HTTP Server、Provider 热更新、完整多模态 Provider 与复杂上下文压缩未实现。

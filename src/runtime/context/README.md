@@ -11,7 +11,7 @@
 - 能力支持时生成通用 `artifactInputs` 引用；当前内置 Provider 均声明文本-only，不会进入该路径。完整多模态 Provider 与 Artifact 二进制编码不在 Phase 2.5.8 范围。
 - 超出 `maxToolResultTokens` 的模型可见文本优先保留最新 ToolResult 并明确裁剪；原消息、ToolResultData、Event 与 Artifact 不变。
 
-默认估算为 4 字符/Token，可由 `ContextTokenBudget.charactersPerToken` 替换。它是确定性保守预算，不是 Provider tokenizer。临时裁剪不写 Session Event Log，也不构成 `context/summary_committed`。
+默认估算为 4 字符/Token，可由 `ContextTokenBudget.charactersPerToken` 替换。所有 Tool 消息的文本正文、裁剪/省略提示和 Artifact 引用后缀共用字符上限，返回估值按实际输出字符计算；它不是 Provider tokenizer。极小预算使用短省略标记；预算不足以容纳任何完整标记时保留空 Tool 消息，维持调用配对，并通过 projection.truncated 表达裁剪。Artifact ID 仅在预算足够时加入模型文本，完整引用始终保存在权威事实中。临时裁剪不写 Session Event Log，也不构成 `context/summary_committed`。
 
 ## 能力声明
 

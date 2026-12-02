@@ -1,11 +1,27 @@
 import {
   AgentApplicationError,
+  hasMcpManagement,
   type AgentApplicationService,
+  type McpManagementApplicationService,
 } from '../application/index.ts';
 import type { SessionExecution } from '../harness/contracts/agent/index.ts';
 
 /** Only outstanding handles for shutdown, never Session context, FIFO or scheduling. */
-export function manageLifecycle(delegate: AgentApplicationService) {
+interface ManagedLifecycle<T> {
+  service: T;
+  close(): void;
+  stop(): Promise<void>;
+}
+
+export function manageLifecycle(
+  delegate: McpManagementApplicationService,
+): ManagedLifecycle<McpManagementApplicationService>;
+export function manageLifecycle(
+  delegate: AgentApplicationService,
+): ManagedLifecycle<AgentApplicationService>;
+export function manageLifecycle(
+  delegate: AgentApplicationService,
+): ManagedLifecycle<AgentApplicationService> {
   let closing = false;
   const active = new Map<SessionExecution, string>();
   const operations = new Set<Promise<unknown>>();
@@ -115,55 +131,63 @@ export function manageLifecycle(delegate: AgentApplicationService) {
       check();
       return delegate.subscribeApprovals(listener);
     },
-    listMcpServers() {
-      check();
-      return delegate.listMcpServers();
-    },
-    getMcpServer(id) {
-      check();
-      return delegate.getMcpServer(id);
-    },
-    registerMcpServer(id, input) {
-      check();
-      return track(Promise.resolve(delegate.registerMcpServer(id, input)));
-    },
-    updateMcpServer(id, input) {
-      check();
-      return track(Promise.resolve(delegate.updateMcpServer(id, input)));
-    },
-    enableMcpServer(id) {
-      check();
-      return track(Promise.resolve(delegate.enableMcpServer(id)));
-    },
-    disableMcpServer(id) {
-      check();
-      return track(Promise.resolve(delegate.disableMcpServer(id)));
-    },
-    removeMcpServer(id) {
-      check();
-      return track(Promise.resolve(delegate.removeMcpServer(id)));
-    },
-    reconnectMcpServer(id) {
-      check();
-      return track(Promise.resolve(delegate.reconnectMcpServer(id)));
-    },
-    refreshMcpServerTools(id) {
-      check();
-      return track(Promise.resolve(delegate.refreshMcpServerTools(id)));
-    },
-    listMcpTools(id) {
-      check();
-      return delegate.listMcpTools(id);
-    },
-    getMcpTool(name) {
-      check();
-      return delegate.getMcpTool(name);
-    },
-    listMcpToolCallTraces(id) {
-      check();
-      return delegate.listMcpToolCallTraces(id);
-    },
   };
+  if (hasMcpManagement(delegate)) {
+    const management: Omit<
+      McpManagementApplicationService,
+      keyof AgentApplicationService
+    > = {
+      listMcpServers() {
+        check();
+        return delegate.listMcpServers();
+      },
+      getMcpServer(id) {
+        check();
+        return delegate.getMcpServer(id);
+      },
+      registerMcpServer(id, input) {
+        check();
+        return track(Promise.resolve(delegate.registerMcpServer(id, input)));
+      },
+      updateMcpServer(id, input) {
+        check();
+        return track(Promise.resolve(delegate.updateMcpServer(id, input)));
+      },
+      enableMcpServer(id) {
+        check();
+        return track(Promise.resolve(delegate.enableMcpServer(id)));
+      },
+      disableMcpServer(id) {
+        check();
+        return track(Promise.resolve(delegate.disableMcpServer(id)));
+      },
+      removeMcpServer(id) {
+        check();
+        return track(Promise.resolve(delegate.removeMcpServer(id)));
+      },
+      reconnectMcpServer(id) {
+        check();
+        return track(Promise.resolve(delegate.reconnectMcpServer(id)));
+      },
+      refreshMcpServerTools(id) {
+        check();
+        return track(Promise.resolve(delegate.refreshMcpServerTools(id)));
+      },
+      listMcpTools(id) {
+        check();
+        return delegate.listMcpTools(id);
+      },
+      getMcpTool(name) {
+        check();
+        return delegate.getMcpTool(name);
+      },
+      listMcpToolCallTraces(id) {
+        check();
+        return delegate.listMcpToolCallTraces(id);
+      },
+    };
+    Object.assign(service, management);
+  }
   return {
     service,
     close() {

@@ -3,6 +3,11 @@ import path from 'node:path';
 import type { ArtifactReference } from '../../harness/contracts/artifact/index.ts';
 import type { ToolResultData } from '../../harness/contracts/tool/index.ts';
 import { normalizeToolResultData } from '../tool/tool-result-data.ts';
+import type { ToolInvocationOutcome, ToolInvocationPhase } from '../tool/tool-invocation.ts';
+import {
+  copyBindingProvenance,
+  type ToolBindingProvenance,
+} from '../tool/default-tool-registry.ts';
 import { PersistenceError } from './errors.ts';
 import { readJsonlFile } from './jsonl-store.ts';
 import {
@@ -85,6 +90,8 @@ export interface McpServerProjection {
   serverId: string;
   config: Record<string, unknown>;
   approval: Record<string, unknown>;
+  /** ID of the last explicit registration/update, stable across enable/reconnect. */
+  authorizationId: string;
   removed: boolean;
 }
 
@@ -107,6 +114,9 @@ export interface ToolCallProjection {
   timestamp: string;
   toolCallId: string;
   name: string;
+  binding?: ToolBindingProvenance;
+  invocationPhase?: ToolInvocationPhase;
+  invocationOutcome?: ToolInvocationOutcome;
 }
 
 export interface ApprovalProjection {
@@ -268,6 +278,7 @@ function applyMcpRecord(
       serverId,
       config: structuredClone(config),
       approval: structuredClone(approval),
+      authorizationId: record.id,
       removed: false,
     });
     return;
@@ -279,6 +290,8 @@ function applyMcpRecord(
     if (!config || !approval) throw new PersistenceError('invalid_record');
     current.config = structuredClone(config);
     current.approval = structuredClone(approval);
+    if (payload.reauthorizeApproval !== false)
+      current.authorizationId = record.id;
     return;
   }
   if (
@@ -513,7 +526,24 @@ function applySessionEvent(
       timestamp: event.timestamp,
       toolCallId,
       name,
+      ...(payload.invocationPhase === 'prepared' && payload.invocationOutcome === 'not_invoked' ? { invocationPhase: 'prepared', invocationOutcome: 'not_invoked' } : {}),
+      ...(payload.binding === undefined
+        ? {}
+        : {
+            binding: copyBindingProvenance(
+              payload.binding as ToolBindingProvenance,
+            ),
+          }),
     });
+    return;
+  }
+  if (event.type === 'tool/invocation') {
+    const call = state.toolCalls.findLast((item) => item.sessionId === event.sessionId && item.executionId === event.executionId && item.toolCallId === payload.toolCallId);
+    const phase = payload.phase;
+    const outcome = payload.outcome;
+    if (!call || (phase !== 'dispatching' && phase !== 'finished') || (outcome !== 'not_invoked' && outcome !== 'confirmed' && outcome !== 'outcome_unknown')) throw new PersistenceError('invalid_record');
+    call.invocationPhase = phase;
+    call.invocationOutcome = outcome;
     return;
   }
   if (

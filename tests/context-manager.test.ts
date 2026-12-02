@@ -194,6 +194,47 @@ test('Token预算只裁剪派生视图并优先保留最新工具结果', () => 
   }
 });
 
+test('极小预算、多条省略和Artifact引用共享严格文本上限', () => {
+  const manager = new DefaultContextManager();
+  const source = Array.from({ length: 40 }, (_, index) => ({
+    role: 'tool' as const,
+    toolCallId: `call-${index}`,
+    content: 'fallback',
+    data: {
+      content: [
+        { type: 'text' as const, text: 'long content '.repeat(100) },
+        {
+          type: 'artifact' as const,
+          sourceType: 'image' as const,
+          artifact: imageArtifact,
+        },
+      ],
+    },
+  }));
+  const before = structuredClone(source);
+  for (const maxToolResultTokens of [1, 2, 3, 18, 24, 30, 50, 120]) {
+    const projection = manager.project({
+      modelId: 'local/text',
+      messages: source,
+      capabilities: TEXT_ONLY_MODEL_CAPABILITIES,
+      tokenBudget: { maxToolResultTokens, charactersPerToken: 4 },
+    });
+    const text = projection.messages
+      .map((message) => message.content ?? '')
+      .join('');
+    assert.ok(text.length <= maxToolResultTokens * 4);
+    assert.equal(
+      projection.estimatedToolResultTokens,
+      Math.ceil(text.length / 4),
+    );
+    assert.ok(projection.estimatedToolResultTokens <= maxToolResultTokens);
+    assert.equal(projection.messages.length, source.length);
+    assert.equal(projection.truncated, true);
+    if (maxToolResultTokens === 50) assert.ok(text.includes(imageArtifact.id));
+  }
+  assert.deepEqual(source, before);
+});
+
 function registry(): ToolRegistry {
   return {
     register() {},

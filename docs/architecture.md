@@ -36,7 +36,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 这张图是**职责组织图，不是执行请求调用链**。Harness 不是 Execution 与 Runtime 之间的必经中间件；Composition / Bootstrap 负责装配，不负责运行用户任务。各模块通过必要的契约直接协作。
 
-**Phase 0、Logging、Phase 1.1～1.6、Phase 2.1、Phase 2.2 已完成；[Phase 2.4](phase-2.4.md)（Persistence / Session Event Log / 冷启动重建）为本机（darwin）已落地基线，验收以阶段文档与实测为准；Phase 2.3 HTTP/SSE 仍暂缓。** 工程基线与历史验收见各阶段文档；实际能力与验收边界以模块文档和阶段记录为准。
+**Phase 0、Logging、Phase 1.1～1.6、Phase 2.1、Phase 2.2、[Phase 2.4](phase-2.4.md) 与 [Phase 2.5](phase-2.5.md) 已完成；Phase 2.3 HTTP/SSE 仍暂缓。** Phase 2.5 的本机（darwin）验收和跨平台限制见 [验收报告](phase-2.5-acceptance.md)。
 
 ## 2. 核心模块职责
 
@@ -52,7 +52,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 ### 2.1 Application
 
-提供用户和开发者入口。当前 Phase 1.6 实现统一 AgentApplicationService 和本地 CLI；HTTP/SDK/Web UI 为后续入口。Service 只委托 AgentManager / SessionAgent 的应用操作、验证入参与映射稳定错误，不保存第二份队列或历史。CLI 从 Bootstrap 获取 Service，未来 HTTP Controller 可复用同一 Service 而不复制装配或调度。
+提供用户和开发者入口。统一 AgentApplicationService 和本地 CLI 除 Session/Workspace 外，也提供严格持久化 MCP 管理与脱敏可观测性；HTTP/SDK/Web UI 为后续入口。Service 不保存第二份队列或原始 MCP 凭据/调用载荷。
 
 ### 2.2 Agent
 
@@ -70,7 +70,7 @@ SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同
 
 ### 2.5 Runtime
 
-具体能力按领域划分，例如 Model、Tool、MCP、Artifact、Context、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/model/` 提供两个文本-only Provider Adapter 与 Model Registry/Router；`src/runtime/tool/` 提供 Registry/Executor、Execution Binding、富结果事实与受控内置工具；`src/runtime/mcp/` 在 Phase 2.5.1～2.5.8 提供 SDK/Transport、Client Manager、Tool Adapter/Generation、严格持久化 Registry、Workspace 写安全、Artifact 结果与模型投影接入；`src/runtime/artifact/` 保存不可变 Blob；`src/runtime/context/` 按模型能力和 Token Budget 生成请求级派生 ToolResult。Composition 只在有效持久化安全链路下发布 MCP Tool，并显式装配 Context/Capabilities。模型与工具不自行互相调用，循环策略仍由 Execution 的 DefaultAgentLoop 实现。
+具体能力按领域划分，例如 Model、Tool、MCP、Artifact、Context、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/model/` 提供两个文本-only Provider Adapter 与 Model Registry/Router；`src/runtime/tool/` 提供 Registry/Executor、Execution Binding、富结果事实与受控内置工具；`src/runtime/mcp/` 提供 SDK/Transport、Client Manager、Tool Adapter/Generation、严格持久化 Registry、Workspace 写安全、Artifact 结果与动态管理；`src/runtime/artifact/` 保存不可变 Blob；`src/runtime/context/` 按模型能力和 Token Budget 生成请求级派生 ToolResult。Composition 只在有效持久化安全链路下发布 MCP Tool，并显式装配 Context/Capabilities。模型与工具不自行互相调用，循环策略仍由 Execution 的 DefaultAgentLoop 实现。
 
 ### 2.6 Composition / Bootstrap
 
@@ -110,6 +110,8 @@ SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同
 除既有 Execution 状态与本阶段 Session 协调外，完整状态机、审批协议、Session 事件事务边界等以后按对应模块授权讨论，**不在 Phase 1.6 实现持久化或恢复**。
 
 ## 5. Phase 1.6：当前工程目录与能力边界
+
+Phase 2.5 的 MCP 应用管理通过 `McpManagementApplicationService extends AgentApplicationService` 扩展接口提供，CLI/Lifecycle 检测能力，旧 Service 实现保持兼容。Runtime 通用 Binding provenance 与 Spec/Handler 一起固定并写入 tool/call；MCP 身份到该元数据的映射仅在 Adapter/Application 边界完成，Harness 核心不依赖 MCP。
 
 Phase 0 已建立 Node.js 26.x / TypeScript / ESM 工程和六个一级职责模块的文档骨架。Logging、Model、Tool、AgentLoop、ExecutionEngine 和 Session 管理已形成可复用基线；Phase 1.6 在 Application/Composition 增加统一交互、默认装配与 CLI，保持既有公共契约：
 
