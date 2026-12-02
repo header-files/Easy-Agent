@@ -5,7 +5,10 @@ import type {
   ToolSpec,
 } from '../../harness/contracts/tool/index.ts';
 import type { PersistenceBridge } from '../persistence/index.ts';
-import type { ToolInvocationOutcome } from '../tool/tool-invocation.ts';
+import {
+  invocationObserver,
+  type ToolInvocationOutcome,
+} from '../tool/tool-invocation.ts';
 import type {
   DefaultToolRegistration,
   DefaultToolRegistry,
@@ -282,17 +285,32 @@ export class McpToolAdapter {
       : this.caller.callTool(identity.serverId, input);
   }
 
-  private async recordInvocation(context: ToolExecutionContext, phase: 'dispatching' | 'finished', outcome: ToolInvocationOutcome): Promise<void> {
+  private async recordInvocation(
+    context: ToolExecutionContext,
+    phase: 'dispatching' | 'finished',
+    outcome: ToolInvocationOutcome,
+  ): Promise<void> {
+    const observer = invocationObserver(context);
+    if (observer) return observer(phase, outcome);
     if (!this.persistence || context.sessionId === undefined) return;
-    await this.persistence.requireSessionEvents(context.sessionId, [{
-      type: 'tool/invocation',
-      ...(context.executionId === undefined ? {} : { executionId: context.executionId }),
-      payload: { toolCallId: context.toolCallId, phase, outcome },
-    }]);
+    await this.persistence.requireSessionEvents(context.sessionId, [
+      {
+        type: 'tool/invocation',
+        ...(context.executionId === undefined
+          ? {}
+          : { executionId: context.executionId }),
+        payload: { toolCallId: context.toolCallId, phase, outcome },
+      },
+    ]);
   }
 
-  private async invoke(identity: McpToolIdentity, context: ToolExecutionContext, input: McpToolCallInput): Promise<McpToolCallResult> {
-    if (context.signal.aborted) throw new McpConnectionError('connection_cancelled');
+  private async invoke(
+    identity: McpToolIdentity,
+    context: ToolExecutionContext,
+    input: McpToolCallInput,
+  ): Promise<McpToolCallResult> {
+    if (context.signal.aborted)
+      throw new McpConnectionError('connection_cancelled');
     // Commit before crossing the external-call boundary. A crash after this
     // record is conservatively unknown, even if the wire send has not begun.
     await this.recordInvocation(context, 'dispatching', 'outcome_unknown');
@@ -303,9 +321,13 @@ export class McpToolAdapter {
     try {
       return await this.call(identity, input);
     } catch (error) {
-      const outcome = error instanceof McpConnectionError && error.code === 'tool_unavailable'
-        ? 'not_invoked' : error instanceof McpConnectionError && error.code === 'tool_contract_changed'
-          ? 'confirmed' : 'outcome_unknown';
+      const outcome =
+        error instanceof McpConnectionError && error.code === 'tool_unavailable'
+          ? 'not_invoked'
+          : error instanceof McpConnectionError &&
+              error.code === 'tool_contract_changed'
+            ? 'confirmed'
+            : 'outcome_unknown';
       await this.recordInvocation(context, 'finished', outcome);
       throw error;
     }
@@ -622,6 +644,7 @@ export class McpToolAdapter {
         }
         const runtimeMeta: ToolRuntimeMeta = Object.freeze({
           approval,
+          invocationTracking: 'handler',
           workspaceAccess,
           ...(workspace === undefined
             ? {}
@@ -658,16 +681,16 @@ export class McpToolAdapter {
                 ? {}
                 : { artifactStore: this.artifactStore }),
             });
-            if (context.signal.aborted) throw new McpConnectionError('connection_cancelled');
-            await this.recordInvocation(context, 'finished', 'confirmed');
+            if (context.signal.aborted)
+              throw new McpConnectionError('connection_cancelled');
             return materialized;
           } catch (error) {
-            await this.recordInvocation(context, 'finished', 'outcome_unknown');
             if (workspaceAccess === 'write') {
               const key = this.activityKey(identity, context);
               const pending = this.pendingWrites.get(key);
               if (pending) await this.failPending(key, pending);
             }
+            await this.recordInvocation(context, 'finished', 'outcome_unknown');
             throw error;
           }
         };

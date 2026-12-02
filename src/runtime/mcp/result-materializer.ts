@@ -119,7 +119,14 @@ function byteLength(value: string): number {
   return Buffer.byteLength(value, 'utf8');
 }
 
-function decodeBase64(value: unknown): Uint8Array {
+function decodeBase64(value: unknown, maxDecodedBytes: number): Uint8Array {
+  if (typeof value === 'string') {
+    const decodedBytes =
+      (value.length / 4) * 3 -
+      (value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0);
+    if (decodedBytes > maxDecodedBytes)
+      throw new McpToolResultProjectionError('capacity_exceeded');
+  }
   if (
     typeof value !== 'string' ||
     value.length % 4 !== 0 ||
@@ -127,7 +134,7 @@ function decodeBase64(value: unknown): Uint8Array {
   ) {
     throw new McpToolResultProjectionError('invalid_result');
   }
-  return new Uint8Array(Buffer.from(value, 'base64'));
+  return Buffer.from(value, 'base64');
 }
 
 function requireStore(store: McpArtifactWriter | undefined): McpArtifactWriter {
@@ -187,8 +194,8 @@ export async function materializeMcpToolResult(
       if (value === undefined) {
         throw new McpToolResultProjectionError('invalid_result');
       }
-      const bytes = new Uint8Array(Buffer.from(value, 'utf8'));
-      account(bytes.byteLength);
+      account(byteLength(value));
+      const bytes = Buffer.from(value, 'utf8');
       const meta = metadata(raw, ['type', 'text'], maxJsonDepth);
       if (meta) accountJson(meta);
       if (bytes.byteLength <= maxInlineTextBytes) {
@@ -217,7 +224,7 @@ export async function materializeMcpToolResult(
     }
     if (raw.type === 'image' || raw.type === 'audio') {
       const mediaType = nonEmptyText(raw.mimeType);
-      const bytes = decodeBase64(raw.data);
+      const bytes = decodeBase64(raw.data, maxTotalBytes - consumedBytes);
       account(bytes.byteLength);
       const artifact = await requireStore(options.artifactStore).put(
         bytes,
@@ -295,8 +302,8 @@ export async function materializeMcpToolResult(
       if (mediaType) account(byteLength(mediaType));
       if (Object.keys(meta).length > 0) accountJson(meta);
       if (resourceText !== undefined) {
-        const bytes = new Uint8Array(Buffer.from(resourceText, 'utf8'));
-        account(bytes.byteLength);
+        account(byteLength(resourceText));
+        const bytes = Buffer.from(resourceText, 'utf8');
         if (bytes.byteLength <= maxInlineTextBytes) {
           blocks.push({
             type: 'embedded_resource',
@@ -320,7 +327,10 @@ export async function materializeMcpToolResult(
         }
         projection.push(`[Embedded resource ${uri}]`);
       } else {
-        const bytes = decodeBase64(resource.blob);
+        const bytes = decodeBase64(
+          resource.blob,
+          maxTotalBytes - consumedBytes,
+        );
         account(bytes.byteLength);
         const artifact = await requireStore(options.artifactStore).put(
           bytes,

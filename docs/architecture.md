@@ -111,6 +111,8 @@ SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同
 
 ## 5. Phase 1.6：当前工程目录与能力边界
 
+通用 Runtime 调用 Observer 在外部调用前提交 tool/invocation 阶段；结果 Outcome 与 tool/result 共同提交。持久化 Projection/Trace 按明确阶段分类，不用结果缺失推断外部副作用。MCP HTTP fetch 边界限制解压后 body/SSE 事件，结果和工具定义在复制前限制容量；这些机制不进入 Harness 的协议无关契约。
+
 Phase 2.5 的 MCP 应用管理通过 `McpManagementApplicationService extends AgentApplicationService` 扩展接口提供，CLI/Lifecycle 检测能力，旧 Service 实现保持兼容。Runtime 通用 Binding provenance 与 Spec/Handler 一起固定并写入 tool/call；MCP 身份到该元数据的映射仅在 Adapter/Application 边界完成，Harness 核心不依赖 MCP。
 
 Phase 0 已建立 Node.js 26.x / TypeScript / ESM 工程和六个一级职责模块的文档骨架。Logging、Model、Tool、AgentLoop、ExecutionEngine 和 Session 管理已形成可复用基线；Phase 1.6 在 Application/Composition 增加统一交互、默认装配与 CLI，保持既有公共契约：

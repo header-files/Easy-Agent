@@ -4,6 +4,8 @@
 
 ## 模块定位
 
+第二轮 Phase 2.5 复查补齐配置字典特殊键、明确调用阶段/Outcome、HTTP/SSE 解析前接收上限、解码前 Base64 容量预检及整个工具定义限制。Trace 的不确定性来自持久化阶段，confirmed 与可靠结果共同提交；接收上限不替代完整进程内存配额。细节见 MCP、Tool、Persistence 模块。
+
 Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 tool/call 保存；MCP 授权按来源/契约而非连接代次生效，并支持显式更新重新授权；Context 文本预算包含标记与 Artifact 后缀；结果复制与持久化序列化保留合法 JSON 特殊键。细节与回归证据见各能力域 README/changes。
 
 按能力域提供模型、工具、MCP、Skill、Memory、Event、Persistence、Sandbox 等实际运行能力，优先支持独立替换。

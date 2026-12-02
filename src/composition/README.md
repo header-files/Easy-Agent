@@ -2,6 +2,8 @@
 
 ## 职责与当前状态
 
+MCP JSON 的 Streamable HTTP Server 可配置 maxResponseBytes，默认 64 MiB，旧 Registry 未配置时使用同一默认值；限制在 SDK fetch 注入边界实施。MCP 工具发现的整体定义限制由 Manager 构造选项 maxDefinitionBytes 控制，默认 2 * maxSchemaBytes + 64 KiB。
+
 Bootstrap 的默认 Service 实现 `McpManagementApplicationService`；通用 `EasyAgentApplication.service` 仍允许旧 `AgentApplicationService`。Lifecycle 按能力检测后才包装 MCP 方法，保留旧实现兼容性。正式装配把 durable Registry 的授权记录 ID 传给 Adapter，并将发布 Binding 的有效审批查询注入 Application，保证管理视图与执行一致。
 
 已实现统一配置解析、多 Provider 静态工厂装配、Model Registry / Router 注入、可选 Persistence 打开与冷启动恢复，以及应用生命周期。它是初始化边界，不是新的业务运行层：不实现 Loop 算法、Session FIFO、上下文提交或 HTTP。

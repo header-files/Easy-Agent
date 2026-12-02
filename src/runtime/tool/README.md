@@ -143,6 +143,8 @@ Schema 行为依据：[Ajv options](https://ajv.js.org/options.html)、[Schema m
 
 ## Phase 2.2：Guarded 与内置 FileSystem
 
+持久化调用分类使用通用 prepared/dispatching/finished 阶段及 not_invoked/confirmed/outcome_unknown。tool/call 在审批前保存 prepared/not_invoked；普通 Handler 在调用前提交 dispatching，MCP 等需要更精确外部边界的 Handler 通过 Runtime-only invocationTracking/Observer 在自身准备完成后提交。阶段提交失败不进入调用；确认分类随 tool/result 提交，仍可与 Workspace settled 原子组合。Executor 使用本次调用局部状态，不依赖读取 Projection 来提交结果，也兼容既有 PersistenceBridge Fake。Harness 契约不增加 MCP 或持久化字段。
+
 - `GuardedToolExecutor`：校验 → 审批（不持锁、不计工具超时）→ Workspace 锁 → Handler；批准后使用审批快照中的 `arguments`，不以调用方可变对象为准。
 - `tool/call` 提交后的所有普通前置失败（无审批通道、拒绝/超时、缺少 Workspace、UNSAFE 等）都必须先提交对应 `tool/result` 才能返回给 Loop；取消等控制异常仍向上中止 Execution。
 - `builtins/safe-fs.ts`：读写打开尽量带 `O_NOFOLLOW`；无该标志时对 Workspace 根到目标做逐组件 `lstat`，无法证明无链接则拒绝。新建用 `O_EXCL`；覆盖/编辑先写同目录临时文件再 `rename`，rename 前失败保留原文件。

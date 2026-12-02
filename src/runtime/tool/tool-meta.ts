@@ -7,6 +7,8 @@ export interface ToolRuntimeMeta {
   readonly workspaceAccess: WorkspaceAccess;
   /** Optional trusted binding. A call from any other Workspace is rejected. */
   readonly fixedWorkspaceId?: string;
+  /** Handler reports its precise external-call boundary through a Runtime hook. */
+  readonly invocationTracking?: 'handler';
 }
 
 export const DEFAULT_TOOL_META: ToolRuntimeMeta = Object.freeze({
@@ -32,6 +34,11 @@ export function normalizeToolMeta(
   }
   const fixedWorkspaceId = meta?.fixedWorkspaceId;
   if (
+    meta?.invocationTracking !== undefined &&
+    meta.invocationTracking !== 'handler'
+  )
+    throw new Error('Invalid invocation tracking mode.');
+  if (
     fixedWorkspaceId !== undefined &&
     (typeof fixedWorkspaceId !== 'string' || fixedWorkspaceId.length === 0)
   ) {
@@ -43,6 +50,9 @@ export function normalizeToolMeta(
   return Object.freeze({
     approval,
     workspaceAccess,
+    ...(meta?.invocationTracking === undefined
+      ? {}
+      : { invocationTracking: meta.invocationTracking }),
     ...(fixedWorkspaceId === undefined ? {} : { fixedWorkspaceId }),
   });
 }

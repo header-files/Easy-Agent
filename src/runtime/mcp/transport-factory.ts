@@ -8,6 +8,7 @@ import {
 } from '@modelcontextprotocol/client/stdio';
 import type { McpEnvironmentReference, McpServerConfig } from './config.ts';
 import { McpConnectionError } from './errors.ts';
+import { createBoundedMcpFetch } from './bounded-http-fetch.ts';
 
 export interface McpTransportHandle {
   readonly transport: Transport;
@@ -19,8 +20,10 @@ function resolveReference(
   reference: McpEnvironmentReference,
   environment: Readonly<Record<string, string | undefined>>,
 ): string {
-  const value = environment[reference.name];
-  if (value === undefined || /[\r\n\0]/.test(value)) {
+  const value = Object.hasOwn(environment, reference.name)
+    ? environment[reference.name]
+    : undefined;
+  if (typeof value !== 'string' || /[\r\n\0]/.test(value)) {
     throw new McpConnectionError('credential_unavailable');
   }
   return `${reference.prefix ?? ''}${value}`;
@@ -63,6 +66,15 @@ export function createMcpTransport(
 
   const headers = new Headers(resolveMap(config.headers, environment));
   const transport = new StreamableHTTPClientTransport(new URL(config.url), {
+    fetch: createBoundedMcpFetch(
+      config.maxResponseBytes ?? 64 * 1024 * 1024,
+      globalThis.fetch,
+      () => {
+        // Closing also rejects pending SDK requests when a long-lived SSE stream
+        // is cut before its JSON-RPC response arrives. Never reconnect/replay here.
+        void transport.close().catch(() => {});
+      },
+    ),
     requestInit: { headers },
     redirectPolicy: 'same-origin',
     onInsufficientScope: 'throw',

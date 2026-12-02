@@ -43,6 +43,8 @@
 
 ## 关键提交门槛（摘要）
 
+新增通用 tool/invocation 事实：tool/call 的 prepared/not_invoked 表示尚未进入调用边界，dispatching/outcome_unknown 必须在外部调用前 COMMITTED，确认分类随 tool/result 提交。Tool Call Projection 重放明确阶段/Outcome，Trace 不从 tool/result 是否存在推断；旧记录保持 unclassified。外部发包与本地事务不能原子提交，dispatching 后的崩溃窗口保守 unknown；不重放外部调用。Workspace 写结果与 settled 的既有原子边界保持不变。
+
 新 tool/call 的可选 binding 保存执行快照的通用来源、原始工具名、Generation 和 toolRevision，安全 Projection/Trace 保留这些字段但不复制 argumentsJson；旧事件缺失版本字段仍可重放。MCP Server Projection 的 authorizationId 由注册/显式审批更新记录 ID 派生，启停和重连不改变它。稳定 JSON 序列化以自有数据属性保留合法 `__proto__` 键，适用于 Journal、Event 与 Registry，不触发原型 setter。
 
 | 阶段                  | 必须先 COMMITTED                                                                                            |

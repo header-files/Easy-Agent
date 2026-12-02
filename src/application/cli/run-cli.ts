@@ -266,6 +266,15 @@ function mcpRegistrationInput(jsonText: string): McpServerRegistrationInput {
   return { config };
 }
 
+function terminalSafeMcpText(value: string): string {
+  return Array.from(value, (character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || (code >= 127 && code <= 159)
+      ? `\\u${code.toString(16).padStart(4, '0')}`
+      : character;
+  }).join('');
+}
+
 async function handleMcp(
   service: AgentApplicationService,
   command: string,
@@ -365,11 +374,11 @@ async function handleMcp(
         return;
       }
       output.write(
-        `${item.registeredName} server=${item.serverId} original=${item.originalName}` +
+        `${item.registeredName} server=${item.serverId} original=${terminalSafeMcpText(item.originalName)}` +
           ` available=${item.available} approval=${item.approval}` +
           ` access=${item.workspaceAccess}\n` +
-          `inputSchema=${JSON.stringify(item.inputSchema)}\n` +
-          `${item.outputSchema ? `outputSchema=${JSON.stringify(item.outputSchema)}\n` : ''}`,
+          `inputSchema=${terminalSafeMcpText(JSON.stringify(item.inputSchema))}\n` +
+          `${item.outputSchema ? `outputSchema=${terminalSafeMcpText(JSON.stringify(item.outputSchema))}\n` : ''}`,
       );
       return;
     }

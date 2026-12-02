@@ -837,9 +837,13 @@ export class DefaultAgentApplicationService implements McpManagementApplicationS
               ...(typeof error?.code === 'string'
                 ? { errorCode: error.code }
                 : {}),
-              uncertain: item.invocationOutcome === 'outcome_unknown',
+              uncertain:
+                item.invocationOutcome === undefined ||
+                item.invocationOutcome === 'outcome_unknown',
               outcome: item.invocationOutcome ?? 'unclassified',
-              ...(item.invocationPhase === undefined ? {} : { invocationPhase: item.invocationPhase }),
+              ...(item.invocationPhase === undefined
+                ? {}
+                : { invocationPhase: item.invocationPhase }),
               approvalHistory: Object.freeze([
                 ...(approvals.get(key(item)) ?? []),
               ]),
@@ -950,7 +954,8 @@ export class DefaultAgentApplicationService implements McpManagementApplicationS
     const workspaceAccess =
       workspace === undefined
         ? 'none'
-        : (ownValue(workspace.toolAccess, definition.name) ?? workspace.defaultAccess);
+        : (ownValue(workspace.toolAccess, definition.name) ??
+          workspace.defaultAccess);
     const configuredApproval =
       ownValue(registration.approval.tools, registeredName) ??
       registration.approval.default;

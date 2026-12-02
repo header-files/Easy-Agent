@@ -137,3 +137,13 @@
 - 修改原因：无 Workspace/只读调用也应可追溯；合法 structuredContent 和 metadata 不得丢字段。
 - 验证：旧/新 Binding 调用、更新/卸载后 Trace 与重启；特殊 JSON 经 Materializer/Executor/Journal 保留。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — 通用调用阶段与 Outcome 提交边界
+
+- 主题 ID：`runtime.tool.invocation-outcome`
+- 变更前：仅 tool/call、tool/result，无法区分未调用与结果不确定。
+- 变更后：prepared/not_invoked 在审批前保存；通用 Runtime Observer 在外部调用前提交 dispatching/outcome_unknown；正常 Handler 输出验证后，confirmed 随 tool/result（及 Workspace settled）原子提交。Handler 可声明自行报告精确调用边界，MCP 使用此模式。局部状态驱动提交，不依赖 Projection/Fake 附加能力。
+- 原因：明确可靠事实，不从结果存在性或错误码猜副作用；阶段写入失败不得进入调用。
+- 兼容：Harness ToolHandler/ToolResult 不变，Runtime 元数据为可选扩展；不自动重试或重放调用。
+- 验证：审批前置失败、Artifact 结果提交故障、Outcome/重启与完整 426 项回归。
+- 现行说明：[README.md](README.md)。

@@ -921,7 +921,7 @@ test('CLI MCP管理命令全部委托统一Service且不回显注册配置', asy
         {
           registeredName: 'mcp__remote__echo',
           serverId: 'remote',
-          originalName: 'echo',
+          originalName: 'echo\x1b[31m\nforged',
           available: true,
           approval: 'always' as const,
           workspaceAccess: 'none' as const,
@@ -973,6 +973,10 @@ test('CLI MCP管理命令全部委托统一Service且不回显注册配置', asy
   ]);
   assert.match(streams.text.output, /state=CONNECTED/);
   assert.match(streams.text.output, /mcp__remote__echo/);
+  assert.ok(
+    streams.text.output.includes('original=echo\\u001b[31m\\u000aforged'),
+  );
+  assert.ok(!streams.text.output.includes('\x1b'));
   assert.doesNotMatch(
     `${streams.text.output}${streams.text.error}`,
     /example\.invalid|SECRET|Authorization/,

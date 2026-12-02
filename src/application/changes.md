@@ -186,3 +186,12 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：修复用户指出的兼容冲突、策略视图不一致与历史不可追溯。
 - 验证：旧 CLI Fake 无 MCP 方法仍通过 typecheck；CLI/管理与 phase-2.5-regressions 回归。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — 第二轮复查：Trace 按明确调用阶段分类
+
+- 主题 ID：`application.mcp-trace.outcome`
+- 变更前：以是否存在 tool/result 推断 uncertain，断连/转换失败被误报为确定错误，请求前持久化失败被误报为已发送。
+- 变更后：Trace 展示持久化 invocationPhase/outcome；未知外部结果即使有错误结果也 uncertain=true，请求前失败为 not_invoked；旧日志为 unclassified 并保守 uncertain=true。配置策略查询只读取自有属性。
+- 原因：区分错误结果与外部副作用不确定性，避免管理视图猜测。
+- 验证：mcp-hardening 覆盖断连、转换失败、确认业务错误、请求前审批提交失败、重启一致性；完整 426 项通过。
+- 现行说明：[README.md](README.md)。

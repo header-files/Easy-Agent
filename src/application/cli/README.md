@@ -2,6 +2,8 @@
 
 ## 职责与边界
 
+MCP Trace 显示明确 outcome 与 uncertain，旧日志为 unclassified。工具原始名和 Schema 的展示转义 C0/C1 控制字符，防止换行伪造或终端控制序列执行。
+
 MCP 命令先用 `hasMcpManagement` 检测扩展接口；旧自定义 Service 不支持时明确提示，其他命令继续可用。`/mcp tools|tool` 展示当前 Binding 实际审批策略；`/mcp trace` 对新调用展示执行时的 Server、Generation 和 toolRevision，旧日志缺失版本时不猜测。
 
 本地 `easy-agent chat` 聊天、帮助和版本入口。CLI 只通过 Composition 的 `loadConfig` / `bootstrap` 获取统一 `AgentApplicationService`，不创建 ModelClient、ToolExecutor、AgentLoop、ExecutionEngine 或 Session 调度器；没有 HTTP、SSE 或远程 CLI。配置 `persistence.dataDir` 时，启动可恢复已有 Session，并通过 `/session` / `/executions` 继续会话与查询历史。

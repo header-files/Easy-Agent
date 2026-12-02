@@ -541,7 +541,7 @@
 - 变更后：统一 Service/CLI 支持动态注册、更新、启停、卸载、重连/刷新、工具查询与安全 Trace；目录发布动态读取 durable Registry。完成纯 CLI 跨重启调用、故障注入矩阵和十三项决策逐项验收。
 - 修改原因：完成用户授权的 2.5.9、2.5.10、2.5.11；不通过新 HTTP API 绕开现有架构。
 - 公共契约：Application Service 增加 MCP 管理/诊断类型与 `mcp_server_not_found`；Harness 通用 Tool/Artifact/Context 契约不耦合 MCP。
-- 验证：darwin Node.js v26.8.2；typecheck、Lint、格式、构建通过；全仓 416/416。Linux/原生 Windows 未实测。
+- 首次验收历史快照：darwin Node.js v26.8.2；typecheck、Lint、格式、构建通过；全仓 416/416。最新回归见 [验收报告 §5](phase-2.5-acceptance.md#5-2511-完整回归)；Linux/原生 Windows 未实测。
 - 模块记录：[Application](../src/application/changes.md)、[CLI](../src/application/cli/changes.md)、[MCP](../src/runtime/mcp/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Composition](../src/composition/changes.md)。
 - 验收报告：[phase-2.5-acceptance.md](phase-2.5-acceptance.md)；Phase 2.3 继续暂缓，未进入 Phase 2.6/3。
 
@@ -551,4 +551,13 @@
 - 变更前：必选 MCP 方法破坏基础 Service 兼容性；豁免与连接代次绑定、视图失真；调用版本、预算与特殊 JSON 有可靠性缺口。
 - 变更后：独立管理扩展并检测能力；同契约重连保留 never，变化后可显式重新授权；通用 Runtime provenance 随调用持久化；正文/标记/引用共享预算；特殊 JSON 键跨 Journal 保留。
 - 原因与影响：修复用户五项复查，十三项设计决策不变；Harness 无 MCP 耦合，旧 Service/旧 Event 兼容。原必选方法“向后兼容”的表述由本次更正。
-- 验证：typecheck/lint/build 与完整 420 项通过；见 [验收报告](phase-2.5-acceptance.md)、[Application](../src/application/changes.md)、[Composition](../src/composition/changes.md)、[Runtime](../src/runtime/changes.md)。
+- 第一轮复查历史快照：typecheck/lint/build 与完整 420 项通过；最新结果见 [验收报告](phase-2.5-acceptance.md)。详细记录：[Application](../src/application/changes.md)、[Composition](../src/composition/changes.md)、[Runtime](../src/runtime/changes.md)。
+
+### 2026-12-02 — 第二轮 Phase 2.5 复查与接收加固
+
+- 主题 ID：`phase-2.5.hardening`
+- 变更前：特殊配置字典键跨重启丢失；Trace 从结果存在性推断不确定性；HTTP 完整读取、复制与解码后才检查容量；定义扩展无整体限制。
+- 变更后：自有属性字典；通用 tool/invocation 与明确 Outcome，confirmed 随结果/写 settled 提交；SDK fetch 边界限制解压后 body/SSE 事件；clone/解码前预检；定义整体字节上限和名称控制字符检查，CLI 转义。
+- 原因与兼容：修复用户第二轮五项问题。新增通用事件及可选配置，不把 MCP 放进 Harness；旧日志 Outcome 为 unclassified；外部边界前后的事务窄窗口保守 unknown，绝不重放。
+- 最新验收：426/426，0 failed/cancelled/skipped；typecheck/lint/build 通过。首次 416 与第一轮 420 为历史快照，现行文档统一引用最新验收。
+- 关联：[MCP](../src/runtime/mcp/changes.md)、[Tool](../src/runtime/tool/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Application](../src/application/changes.md)、[验收报告](phase-2.5-acceptance.md)。

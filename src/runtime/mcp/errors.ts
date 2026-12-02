@@ -20,6 +20,7 @@ export type McpConnectionErrorCode =
   | 'tool_contract_changed'
   | 'tool_discovery_failed'
   | 'transport_failed'
+  | 'response_limit_exceeded'
   | 'cleanup_failed';
 
 const MESSAGES: Record<McpConnectionErrorCode, string> = {
@@ -36,6 +37,7 @@ const MESSAGES: Record<McpConnectionErrorCode, string> = {
   tool_contract_changed: 'MCP tool contract changed after binding.',
   tool_discovery_failed: 'MCP tool discovery failed.',
   transport_failed: 'MCP transport failed.',
+  response_limit_exceeded: 'MCP HTTP response exceeds configured capacity.',
   cleanup_failed: 'MCP connection cleanup failed.',
 };
 

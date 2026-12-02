@@ -189,7 +189,7 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更后：完成动态 durable 配置发布、Application/CLI 管理、安全 Trace、故障注入与全量回归；正式能力继续要求 `persistence.dataDir`。
 - 修改原因：完成 Phase 2.5.9～2.5.11，同时保留通用 Tool/Artifact/Context 契约与 MCP SDK 隔离。
 - 影响范围：Runtime MCP/Persistence、Application、Composition 与文档；未实现 Phase 2.3 或后续阶段。
-- 验证：darwin 完整 416/416；Linux/Windows 未实测，详见 [验收报告](../../docs/phase-2.5-acceptance.md)。
+- 首次验收历史快照：darwin 完整 416/416；最新回归见 [验收报告](../../docs/phase-2.5-acceptance.md)；Linux/Windows 未实测。
 - 现行说明：[README.md](README.md)、[MCP README](mcp/README.md)。
 
 ### 2026-12-02 — Phase 2.5 五项复查修复
@@ -198,4 +198,13 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更前：豁免无法重新授权、调用版本未持久化、投影突破预算、JSON 特殊键丢失。
 - 变更后：按来源/契约维护豁免并支持显式更新；通用 Binding provenance 写入调用；正文/标记/后缀共享预算；复制与持久化保留特殊键。
 - 修改原因：落实已确认的授权、快照、完整事实与预算设计。
-- 验证：完整 420 项通过；详细记录见 [MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Context](context/changes.md)、[Persistence](persistence/changes.md)。
+- 第一轮复查历史快照：完整 420 项通过；最新结果见 [验收报告](../../docs/phase-2.5-acceptance.md)。详细记录见 [MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Context](context/changes.md)、[Persistence](persistence/changes.md)。
+
+### 2026-12-02 — 第二轮 Phase 2.5 加固验收
+
+- 主题 ID：`runtime.mcp.hardening`
+- 变更前：配置特殊键、调用不确定性、HTTP/定义容量与终端展示存在复查缺口。
+- 变更后：字典只使用自有属性；明确调用阶段/Outcome；接收、复制和解码前限制容量；完整定义限制与控制字符防护。
+- 原因：落实可靠调用与有限资源边界，不改变十三项决策。
+- 最新验证：typecheck/lint/build 与 426/426 测试通过；416/420 已明确标注历史快照。
+- 模块记录：[MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Persistence](persistence/changes.md)；现行结论见 [验收报告](../../docs/phase-2.5-acceptance.md)。

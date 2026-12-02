@@ -347,7 +347,11 @@ function httpServer(value: unknown): McpStreamableHttpServerConfig {
     ...common(input, 'auto'),
     transport: 'streamable-http',
     url,
-    maxResponseBytes: positiveInteger(input.maxResponseBytes, 'servers.maxResponseBytes', 64 * 1024 * 1024),
+    maxResponseBytes: positiveInteger(
+      input.maxResponseBytes,
+      'servers.maxResponseBytes',
+      64 * 1024 * 1024,
+    ),
     headers: environmentMap(
       input.headers,
       'servers.headers',

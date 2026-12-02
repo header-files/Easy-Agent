@@ -1,3 +1,4 @@
+import { measureMcpJson, McpJsonCapacityError } from './json-capacity.ts';
 /** SDK-independent input for a single MCP tools/call request. */
 export interface McpToolCallInput {
   readonly name: string;
@@ -74,8 +75,18 @@ function deepFreeze(value: unknown): void {
 export function normalizeMcpToolCallResult(value: unknown): McpToolCallResult {
   let clone: unknown;
   try {
+    if (!isRecord(value) || !Array.isArray(value.content))
+      throw new McpToolResultProjectionError('invalid_result');
+    if (value.content.length > 128)
+      throw new McpToolResultProjectionError('capacity_exceeded');
+    if (value.structuredContent !== undefined)
+      measureMcpJson(value.structuredContent, 1024 * 1024);
+    measureMcpJson(value, 64 * 1024 * 1024);
     clone = structuredClone(value);
-  } catch {
+  } catch (error) {
+    if (error instanceof McpToolResultProjectionError) throw error;
+    if (error instanceof McpJsonCapacityError && error.kind === 'capacity')
+      throw new McpToolResultProjectionError('capacity_exceeded');
     throw new McpToolResultProjectionError('invalid_result');
   }
   if (!isRecord(clone) || !Array.isArray(clone.content)) {

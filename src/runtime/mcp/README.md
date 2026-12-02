@@ -32,21 +32,24 @@ MCP Tool 经过既有 ToolRegistry、ToolExecutor、Approval、Workspace 锁、S
 }
 ```
 
-| 字段                  | 默认值 / 规则                                                                   |
-| --------------------- | ------------------------------------------------------------------------------- |
-| `transport`           | `stdio` 或 `streamable-http`，必填                                              |
-| `protocol.mode`       | stdio 默认 `legacy`；HTTP 默认 `auto`；可显式设为 `legacy` / `auto` / `modern`  |
-| `connectTimeoutMs`    | 默认 30 秒，同时限制握手单段与总时间                                            |
-| stdio `env`           | 只接受显式 `${ENV}` 引用；不会传递完整宿主环境                                  |
-| stdio `maxBufferSize` | 默认 10 MiB                                                                     |
-| HTTP `headers`        | 只接受 `${ENV}` 或 `Bearer ${ENV}`；禁止 Transport 托管 Header                  |
-| HTTP `url`            | 默认只允许 HTTPS；HTTP 仅允许字面 loopback 地址；禁止 URL 凭据、查询和 fragment |
-| `workspace`           | 可选固定 `{id, defaultAccess, toolAccess}`；只允许 `read` / `write`             |
-| `approval`            | 默认 `always`；只持久化策略，不持久化审批请求或决定                             |
+| 字段                    | 默认值 / 规则                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------- |
+| `transport`             | `stdio` 或 `streamable-http`，必填                                                          |
+| `protocol.mode`         | stdio 默认 `legacy`；HTTP 默认 `auto`；可显式设为 `legacy` / `auto` / `modern`              |
+| `connectTimeoutMs`      | 默认 30 秒，同时限制握手单段与总时间                                                        |
+| stdio `env`             | 只接受显式 `${ENV}` 引用；不会传递完整宿主环境                                              |
+| stdio `maxBufferSize`   | 默认 10 MiB                                                                                 |
+| HTTP `headers`          | 只接受 `${ENV}` 或 `Bearer ${ENV}`；禁止 Transport 托管 Header                              |
+| HTTP `maxResponseBytes` | 默认 64 MiB；JSON/错误响应按解压后 body 累计，SSE 按单个完整事件计数，在 SDK 解析前强制限制 |
+| HTTP `url`              | 默认只允许 HTTPS；HTTP 仅允许字面 loopback 地址；禁止 URL 凭据、查询和 fragment             |
+| `workspace`             | 可选固定 `{id, defaultAccess, toolAccess}`；只允许 `read` / `write`                         |
+| `approval`              | 默认 `always`；只持久化策略，不持久化审批请求或决定                                         |
 
 ## 持久化 Registry 与 Workspace 引用
 
 `McpRegistry` 是严格持久化的管理门面。物理记录位于 `<dataDir>/mcp/registry.jsonl`，但只有全局 `journal/transactions.jsonl` 中已经 `COMMITTED` 的事务对 Projection 可见。支持 `mcp/registry_initialized`、注册、更新、启用、禁用和移除事实；记录包含规范化 Transport/参数、协议、启用状态、凭据环境引用、Workspace 绑定和审批策略，不包含 Client、连接状态、协商结果或 Generation 引用计数。
+
+Server/工具/审批/凭据字典使用自有数据属性写入；查询配置覆盖只读取自有属性。合法 `__proto__` Server ID 与同名原始工具规则跨重启保留；缺失的 constructor/toString 等规则不会读取原型对象。凭据环境引用同样只读取自有字符串属性。
 
 首次 Bootstrap 即使没有 Server 也提交初始化标记。标记存在后，启动 JSON 不再覆盖动态事实；更新必须显式调用 Registry 管理操作。管理操作先提交 Registry，再同步 Client Manager；PREPARED、Operation 或 COMMITTED 任一步失败/不确定时不提前改变 Manager 或已发布目录。
 
@@ -73,6 +76,8 @@ Client capabilities 固定为空对象：当前未声明 Sampling、Elicitation�
 逻辑状态为 `CONNECTING`、`CONNECTED`、`UNAVAILABLE`、`RECONNECTING`、`CLOSED`。只有连接成功、`tools/list` 全部分页完成且目录校验通过后才进入 `CONNECTED`。断连或刷新失败会立即从可用目录撤下该 Server，但保留最后一次完整定义供诊断；Streamable HTTP 的单次响应完成不会被视为断连。
 
 工具发现使用 SDK 的完整分页聚合并设置 `listMaxPages` 硬上限，随后在 Runtime 边界检查最大工具数、重复名称、定义可 JSON 化和单项输入/输出 Schema 字节上限。默认值如下，可通过 Manager 构造选项收紧：
+
+另有整个 Tool Definition 的 `maxDefinitionBytes` 上限，默认 `2 * maxSchemaBytes + 64 KiB`（默认 Schema 配置下为 576 KiB），覆盖 description、annotations、icons、_meta 等所有字段；在 clone/freeze/模型声明之前检查。名称拒绝 C0/C1 控制字符（含换行、DEL、ANSI ESC），CLI 对原始名和 Schema 展示再进行转义。
 
 | 限制                     |  默认值 |
 | ------------------------ | ------: |
@@ -107,6 +112,8 @@ DefaultAgentLoop 在实际启动、首次模型请求前原子取得 Tool Bindin
 
 每个发布 Binding 都携带通用 Runtime provenance，所有有效 MCP 调用（含无 Workspace/只读调用）的 Session tool/call 保存 serverId 对应的 sourceId、原始名、Generation 与 toolRevision。管理 Trace 从该事实读取身份，工具后续更新或卸载不影响历史。
 
+调用阶段独立于结果存在性：tool/call 保存 prepared/not_invoked；审批、Workspace 锁和写 intent 完成后，Runtime-only Observer 先提交 tool/invocation(dispatching/outcome_unknown)，再进入外部调用。确认结果的 confirmed 分类随 tool/result 提交，Workspace 写结果仍与 settled 同一事务。断连、协议/结果转换失败保持 outcome_unknown，即使已有普通错误 ToolResult；请求前失败保持 not_invoked。进入调用边界后、真正发包前崩溃的窄窗口保守归为 unknown；不以此推断副作用一定发生。旧日志缺少阶段时为 unclassified，不能追补或从结果存在性猜测。
+
 - 注册名优先使用 `mcp__{serverId}__{originalName}`。不兼容字符或超过 64 字符时，使用保留大小写的 ASCII 可读片段和 12 位 SHA-256 稳定摘要；完整原始名始终保存在 `McpToolIdentity`，调用 Server 时不会发送注册名。
 - 所有候选名称、现有 Registry 冲突和 Ajv Schema 在首次写 Registry 前统一检查；检测到规范化/摘要冲突、保留名冲突或不支持 Schema 时整体失败，不留下半成品注册。
 - 映射固定记录 `registeredName`、`serverId`、`originalName`、目录 revision、`generationId` 与 `toolRevision`；Handler 只调用该 Generation。
@@ -119,6 +126,8 @@ Result Adapter 保留 MCP `content` 顺序、`structuredContent` 与 `isError`�
 `ToolResult.content` 仍是安全文本投影；`ToolResult.data` 和 Session Event 保存完整通用事实。Phase 2.5.8 Context Manager 按模型能力与预算派生单次请求视图；当前内置 Provider 明确为文本-only，不把 Base64 伪装成文字。
 
 Structured JSON 与扩展 metadata 的合法 `__proto__` 属性使用自有数据属性完整复制；大小/深度校验、Journal 序列化与 Replay 均保留该字段。
+
+HTTP 接收层检查 Content-Length 并逐块统计解压后数据，SSE 同时限制未完成事件（包括多行 data、id/event 与注释），支持 LF/CR/CRLF 和跨块分隔；超限取消流并关闭 Transport，拒绝在途请求，不自动重放。结果在 structuredClone 前限制 128 块、1 MiB Structured JSON、64 MiB 总 JSON；Base64 按编码长度/尾部 padding 预估解码大小，超过剩余预算时在正则验证和 Buffer 分配前拒绝。JSON 字节计数不构造第二份完整序列化载荷。这些是每响应/事件及结果的有限上限，不是整个进程的内存配额。
 
 ## 生命周期与错误
 

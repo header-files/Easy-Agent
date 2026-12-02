@@ -90,3 +90,13 @@
 - 修改原因：修复可靠事实与授权缺口；更正此前“不跨 generation 自动继承”的过度保守实现，同契约重连不改变信任前提。
 - 验证：phase-2.5-regressions、CLI/Context/MCP 回归；完整 420 项通过。
 - 现行说明：[README.md](README.md)。
+
+## 2026-12-02 — 第二轮复查：字典、Outcome 与接收容量
+
+- 主题 ID：`runtime.mcp.hardening`
+- 变更前：合法 **proto** ID/工具覆盖规则丢失或读到原型；Trace 误判外部结果；HTTP/定义/解码容量检查偏晚。
+- 变更后：字典自有属性写入/读取；Adapter 经通用 Observer 报告外部边界和明确 Outcome。SDK 实际 fetch 注入限制解压后 body/完整 SSE 事件，默认 64 MiB；超限取消并关闭 Transport。clone 前限制结果数量/JSON 容量，Base64 解码前预检；定义限制全部字段，默认 2 * maxSchemaBytes + 64 KiB，名称拒绝 C0/C1。
+- 原因：修复跨重启配置丢失、错误安全诊断、无界输入与终端控制字符问题，保持 SDK 适配边界和不重放规则。
+- 兼容：maxResponseBytes/maxDefinitionBytes 为可选配置；旧日志 Outcome 为 unclassified。此前已经丢失的工具覆盖规则需管理员重新提交，不能从原型推测恢复。
+- 验证：mcp-hardening 新增 6 项，含真实官方 SDK HTTP JSON/SSE；CLI 转义回归；全量 426/426。此前 416/420 条目为首次/第一轮复查历史快照，最新以验收报告为准。
+- 现行说明：[README.md](README.md)。

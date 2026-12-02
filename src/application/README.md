@@ -58,6 +58,8 @@ MCP 管理构造依赖必须成对提供 `mcpRegistry` / `mcpManager`。Server �
 
 Service 无终端、HTTP、环境读取或资源释放逻辑。应用关闭及资源所有权由 Composition 管理；单独实例化的默认 Service 不自行维护 disposed 状态。
 
+Trace 的 outcome 来自已提交调用阶段：not_invoked、confirmed、outcome_unknown；不以结果是否存在判断。断连/结果转换失败可以同时存在错误 ToolResult 与 uncertain=true；审批持久化失败且未发送请求则 not_invoked/uncertain=false。旧日志没有阶段时显示 unclassified 并保守 uncertain=true，不能追补历史事实。
+
 ## 本地 CLI
 
 ```bash

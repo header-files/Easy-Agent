@@ -208,9 +208,8 @@ class DefaultMcpConnection implements McpConnection {
       const result = await this.client.listTools(undefined, {
         cacheMode: 'bypass',
       });
-      return result.tools.map(
-        (tool) => structuredClone(tool) as McpToolDefinition,
-      );
+      // Manager validates whole-definition capacity before creating snapshots.
+      return result.tools as readonly McpToolDefinition[];
     } catch (error) {
       throw mapMcpConnectionError(error);
     }

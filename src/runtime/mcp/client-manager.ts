@@ -72,6 +72,7 @@ export interface McpClientManagerOptions {
   readonly maxListPages?: number;
   readonly maxToolsPerServer?: number;
   readonly maxSchemaBytes?: number;
+  readonly maxDefinitionBytes?: number;
   readonly random?: () => number;
   readonly now?: () => number;
   readonly connector?: McpServerConnector;
@@ -254,6 +255,7 @@ export class McpClientManager {
   private readonly maxListPages: number;
   private readonly maxTools: number;
   private readonly maxSchemaBytes: number;
+  private readonly maxDefinitionBytes: number;
   private readonly random: () => number;
   private readonly now: () => number;
   private readonly generationDrainTimeoutMs: number;
@@ -322,6 +324,10 @@ export class McpClientManager {
     this.maxSchemaBytes = positiveInteger(
       options.maxSchemaBytes ?? DEFAULT_MAX_SCHEMA_BYTES,
       'maxSchemaBytes',
+    );
+    this.maxDefinitionBytes = positiveInteger(
+      options.maxDefinitionBytes ?? 2 * this.maxSchemaBytes + 64 * 1024,
+      'maxDefinitionBytes',
     );
     this.random = options.random ?? Math.random;
     this.now = options.now ?? Date.now;
@@ -692,6 +698,7 @@ export class McpClientManager {
       const tools = normalizeMcpToolDefinitions(discovered, {
         maxTools: this.maxTools,
         maxSchemaBytes: this.maxSchemaBytes,
+        maxDefinitionBytes: this.maxDefinitionBytes,
       });
       if (this.closed || epoch !== server.epoch) {
         await this.closeConnection(connected, server.serverId);
@@ -788,6 +795,7 @@ export class McpClientManager {
       const tools = normalizeMcpToolDefinitions(discovered, {
         maxTools: this.maxTools,
         maxSchemaBytes: this.maxSchemaBytes,
+        maxDefinitionBytes: this.maxDefinitionBytes,
       });
       if (
         this.closed ||

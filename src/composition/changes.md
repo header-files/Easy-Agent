@@ -233,3 +233,12 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：旧实现可复用，管理视图与执行一致，显式更新可以重新授权。
 - 验证：CLI 基础 Fake/Lifecycle、MCP Application/端到端回归。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — MCP HTTP 接收上限配置
+
+- 主题 ID：`composition.mcp.receive-limit`
+- 变更前：JSON MCP HTTP 配置没有 SDK 解析前的接收上限。
+- 变更后：沿用 Runtime parser 接受可选 maxResponseBytes（默认 64 MiB）；旧 Registry 配置缺失时沿用默认值，仍禁止跨源凭据转发。
+- 原因：让接收容量限制在正式 Transport 生效，而非结果完整读取后才拒绝。
+- 验证：真实 SDK HTTP JSON/SSE 超限及时拒绝、单次调用不重放；完整 426 项通过。
+- 现行说明：[README.md](README.md)。

@@ -139,3 +139,12 @@
 - 修改原因：支持旧自定义 Service 并提供准确诊断。
 - 验证：tests/cli.test.ts 基础 Fake 与完整 MCP 命令；跨重启版本回归。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — Trace Outcome 与终端控制字符转义
+
+- 主题 ID：`application.cli.mcp.hardening`
+- 变更前：Trace 缺少明确 Outcome，原始名/Schema 可携带终端控制字符。
+- 变更后：展示 outcome；原始名和 Schema 中 C0/C1 字符显示为转义文本。
+- 原因：准确表达调用不确定性并防止终端控制序列或换行伪造。
+- 验证：CLI Fake 注入 ESC/换行仍安全输出；完整 426 项通过。
+- 现行说明：[README.md](README.md)。

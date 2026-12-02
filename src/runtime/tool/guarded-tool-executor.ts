@@ -31,6 +31,12 @@ import { ExecutionControl, copyOptions } from './execution-control.ts';
 import { DEFAULT_TOOL_META } from './tool-meta.ts';
 import { normalizeToolResultData } from './tool-result-data.ts';
 import {
+  TOOL_INVOCATION_OBSERVER,
+  type ToolInvocationObserver,
+  type ToolInvocationPhase,
+  type ToolInvocationOutcome,
+} from './tool-invocation.ts';
+import {
   argumentObject,
   compileToolSchema,
   copyToolSpec,
@@ -263,9 +269,16 @@ export class GuardedToolExecutor implements ToolExecutor {
         executionId: executionOptions.executionId ?? executionId,
       };
 
+      let handlerConfirmed = false;
+      let invocationPhase: ToolInvocationPhase = 'prepared';
+      let recordedOutcome: ToolInvocationOutcome = 'not_invoked';
       const finishWithResult = async (
         value: ToolResult,
       ): Promise<ToolResult> => {
+        const invocationOutcome =
+          handlerConfirmed && invocationPhase === 'dispatching'
+            ? 'confirmed'
+            : recordedOutcome;
         const event = {
           type: 'tool/result',
           payload: {
@@ -273,6 +286,9 @@ export class GuardedToolExecutor implements ToolExecutor {
             name,
             status: value.status,
             content: value.content,
+            ...(invocationOutcome === undefined
+              ? {}
+              : { invocationOutcome, invocationPhase: 'finished' }),
             ...(value.data === undefined
               ? {}
               : { data: structuredClone(value.data) }),
@@ -447,6 +463,20 @@ export class GuardedToolExecutor implements ToolExecutor {
         this.coordinator !== undefined &&
         executionOptions.workspaceId !== undefined;
 
+      const reportInvocation: ToolInvocationObserver = async (
+        phase,
+        outcome,
+      ) => {
+        await this.persistSession(
+          executionOptions.sessionId,
+          executionOptions.executionId,
+          'tool/invocation',
+          { toolCallId, phase, outcome },
+        );
+        invocationPhase = phase;
+        recordedOutcome = outcome;
+      };
+
       const runHandler = async (): Promise<ToolResult> => {
         const control = new ExecutionControl({
           ...(executionOptions.signal === undefined
@@ -462,11 +492,17 @@ export class GuardedToolExecutor implements ToolExecutor {
           const context = {
             ...commitContext,
             signal: control.signal,
+            [TOOL_INVOCATION_OBSERVER]: reportInvocation,
           };
           // Hold the Workspace lock until the handler settles (or grace+UNSAFE).
           // Plain Promise.race would release the lock while Terminal/FS may still run.
           const output: unknown = await control.runUntilSettled(
-            () => handler(args as Record<string, unknown>, context),
+            async () => {
+              if (meta.invocationTracking !== 'handler')
+                await reportInvocation('dispatching', 'outcome_unknown');
+              control.check();
+              return handler(args as Record<string, unknown>, context);
+            },
             {
               graceMs: this.handlerSettleGraceMs,
               onAbandoned: () => {
@@ -510,12 +546,14 @@ export class GuardedToolExecutor implements ToolExecutor {
             ) {
               throw new Error();
             }
+            handlerConfirmed = true;
             return {
               ...errorResult(toolCallId, name, reported.code),
               ...(data === undefined ? {} : { data }),
             };
           }
           if (isError === true) {
+            handlerConfirmed = true;
             return {
               toolCallId,
               name,
@@ -528,6 +566,7 @@ export class GuardedToolExecutor implements ToolExecutor {
               },
             };
           }
+          handlerConfirmed = true;
           return {
             toolCallId,
             name,

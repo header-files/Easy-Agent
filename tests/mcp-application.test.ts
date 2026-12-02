@@ -177,6 +177,8 @@ test('Application MCP管理返回脱敏状态、工具目录并投影安全调�
           toolCallId: 'call-1',
           name: 'mcp__remote__changed',
           argumentsJson: '{"secret":"must-not-project"}',
+          invocationPhase: 'prepared',
+          invocationOutcome: 'not_invoked',
         },
       },
       {
@@ -196,6 +198,7 @@ test('Application MCP管理返回脱敏状态、工具目录并投影安全调�
           toolCallId: 'call-1',
           name: 'mcp__remote__changed',
           status: 'error',
+          invocationOutcome: 'confirmed',
           content: 'redacted result',
           error: { code: 'tool_contract_changed', message: 'private' },
         },

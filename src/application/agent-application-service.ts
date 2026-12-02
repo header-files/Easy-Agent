@@ -85,7 +85,8 @@ export interface McpToolCallTrace {
   readonly errorCode?: string;
   readonly uncertain: boolean;
   readonly invocationPhase?: 'prepared' | 'dispatching' | 'finished';
-  readonly outcome?: 'not_invoked' | 'confirmed' | 'outcome_unknown' | 'unclassified';
+  readonly outcome?:
+    'not_invoked' | 'confirmed' | 'outcome_unknown' | 'unclassified';
   readonly approvalHistory: readonly string[];
   readonly artifactReferences: readonly ArtifactReference[];
   readonly serverId?: string;

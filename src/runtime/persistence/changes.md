@@ -170,3 +170,13 @@
 - 影响：可选事件扩展和派生 Projection，无新事件类型，不改变 Journal 提交依据；无法追补此前已经丢失的字段。
 - 验证：phase-2.5-regressions 覆盖旧日志、无 Workspace 调用、旧/新版本、特殊 JSON 与重启。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-02 — 显式调用阶段投影
+
+- 主题 ID：`runtime.persistence.invocation-outcome`
+- 变更前：Trace 只关联调用/结果，不能区分未发送与 OUTCOME_UNKNOWN。
+- 变更后：新增通用 tool/invocation 事实；Tool Call Projection 重放 phase/outcome，确认分类随结果事务提交。旧日志保留 unclassified，不推断外部结果。
+- 原因：恢复可靠调用事实；进入调用边界后的崩溃窗口保守 unknown，Journal 不重放副作用。
+- 兼容：schemaVersion 不变，新增事件和可选字段；旧 Event Log 无需迁移。写结果与 settled 仍共用固定 PREPARED。
+- 验证：mcp-hardening 重启分类、artifact-store 原子结果故障和完整 426 项回归。
+- 现行说明：[README.md](README.md)。

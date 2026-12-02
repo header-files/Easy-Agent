@@ -1,4 +1,5 @@
 import { McpConnectionError } from './errors.ts';
+import { measureMcpJson, McpJsonCapacityError } from './json-capacity.ts';
 
 /** SDK-independent MCP tool shape retained by the runtime directory. */
 export interface McpToolDefinition {
@@ -18,6 +19,7 @@ export type McpToolDiscoveryErrorCode =
   | 'duplicate_tool_name'
   | 'invalid_tool_definition'
   | 'schema_limit_exceeded'
+  | 'definition_limit_exceeded'
   | 'tool_limit_exceeded';
 
 export class McpToolDiscoveryError extends McpConnectionError {
@@ -33,23 +35,33 @@ export class McpToolDiscoveryError extends McpConnectionError {
 export interface McpToolDiscoveryLimits {
   readonly maxTools: number;
   readonly maxSchemaBytes: number;
+  readonly maxDefinitionBytes?: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function jsonBytes(value: unknown): number {
-  let serialized: string | undefined;
+function hasControlCharacters(value: string): boolean {
+  for (const character of value) {
+    const code = character.charCodeAt(0);
+    if (code < 32 || (code >= 127 && code <= 159)) return true;
+  }
+  return false;
+}
+
+function jsonBytes(
+  value: unknown,
+  maxBytes: number,
+  capacityCode: 'schema_limit_exceeded' | 'definition_limit_exceeded',
+): number {
   try {
-    serialized = JSON.stringify(value);
-  } catch {
+    return measureMcpJson(value, maxBytes);
+  } catch (error) {
+    if (error instanceof McpJsonCapacityError && error.kind === 'capacity')
+      throw new McpToolDiscoveryError(capacityCode);
     throw new McpToolDiscoveryError('invalid_tool_definition');
   }
-  if (serialized === undefined) {
-    throw new McpToolDiscoveryError('invalid_tool_definition');
-  }
-  return Buffer.byteLength(serialized, 'utf8');
 }
 
 function assertJsonValue(value: unknown, ancestors = new Set<object>()): void {
@@ -126,7 +138,7 @@ export function normalizeMcpToolDefinitions(
     if (
       typeof name !== 'string' ||
       name.trim().length === 0 ||
-      name.includes('\0') ||
+      hasControlCharacters(name) ||
       !isRecord(inputSchema) ||
       (outputSchema !== undefined && !isRecord(outputSchema))
     ) {
@@ -136,15 +148,15 @@ export function normalizeMcpToolDefinitions(
       throw new McpToolDiscoveryError('duplicate_tool_name');
     }
     names.add(name);
-    if (
-      jsonBytes(inputSchema) > limits.maxSchemaBytes ||
-      (outputSchema !== undefined &&
-        jsonBytes(outputSchema) > limits.maxSchemaBytes)
-    ) {
-      throw new McpToolDiscoveryError('schema_limit_exceeded');
-    }
+    jsonBytes(inputSchema, limits.maxSchemaBytes, 'schema_limit_exceeded');
+    if (outputSchema !== undefined)
+      jsonBytes(outputSchema, limits.maxSchemaBytes, 'schema_limit_exceeded');
+    jsonBytes(
+      value,
+      limits.maxDefinitionBytes ?? 2 * limits.maxSchemaBytes + 64 * 1024,
+      'definition_limit_exceeded',
+    );
     assertJsonValue(value);
-    jsonBytes(value);
     tools.push(cloneTool(value));
   }
 

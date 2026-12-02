@@ -3,7 +3,10 @@ import path from 'node:path';
 import type { ArtifactReference } from '../../harness/contracts/artifact/index.ts';
 import type { ToolResultData } from '../../harness/contracts/tool/index.ts';
 import { normalizeToolResultData } from '../tool/tool-result-data.ts';
-import type { ToolInvocationOutcome, ToolInvocationPhase } from '../tool/tool-invocation.ts';
+import type {
+  ToolInvocationOutcome,
+  ToolInvocationPhase,
+} from '../tool/tool-invocation.ts';
 import {
   copyBindingProvenance,
   type ToolBindingProvenance,
@@ -474,6 +477,22 @@ function applySessionEvent(
     return;
   }
   if (event.type === 'tool/result') {
+    const call = state.toolCalls.findLast(
+      (item) =>
+        item.sessionId === event.sessionId &&
+        item.executionId === event.executionId &&
+        item.toolCallId === payload.toolCallId,
+    );
+    if (
+      call &&
+      ['not_invoked', 'confirmed', 'outcome_unknown'].includes(
+        String(payload.invocationOutcome),
+      )
+    ) {
+      call.invocationOutcome =
+        payload.invocationOutcome as ToolInvocationOutcome;
+      call.invocationPhase = 'finished';
+    }
     const toolCallId = optionalString(payload.toolCallId);
     const name = optionalString(payload.name);
     const content = optionalString(payload.content);
@@ -526,7 +545,10 @@ function applySessionEvent(
       timestamp: event.timestamp,
       toolCallId,
       name,
-      ...(payload.invocationPhase === 'prepared' && payload.invocationOutcome === 'not_invoked' ? { invocationPhase: 'prepared', invocationOutcome: 'not_invoked' } : {}),
+      ...(payload.invocationPhase === 'prepared' &&
+      payload.invocationOutcome === 'not_invoked'
+        ? { invocationPhase: 'prepared', invocationOutcome: 'not_invoked' }
+        : {}),
       ...(payload.binding === undefined
         ? {}
         : {
@@ -538,10 +560,22 @@ function applySessionEvent(
     return;
   }
   if (event.type === 'tool/invocation') {
-    const call = state.toolCalls.findLast((item) => item.sessionId === event.sessionId && item.executionId === event.executionId && item.toolCallId === payload.toolCallId);
+    const call = state.toolCalls.findLast(
+      (item) =>
+        item.sessionId === event.sessionId &&
+        item.executionId === event.executionId &&
+        item.toolCallId === payload.toolCallId,
+    );
     const phase = payload.phase;
     const outcome = payload.outcome;
-    if (!call || (phase !== 'dispatching' && phase !== 'finished') || (outcome !== 'not_invoked' && outcome !== 'confirmed' && outcome !== 'outcome_unknown')) throw new PersistenceError('invalid_record');
+    if (
+      !call ||
+      (phase !== 'dispatching' && phase !== 'finished') ||
+      (outcome !== 'not_invoked' &&
+        outcome !== 'confirmed' &&
+        outcome !== 'outcome_unknown')
+    )
+      throw new PersistenceError('invalid_record');
     call.invocationPhase = phase;
     call.invocationOutcome = outcome;
     return;
