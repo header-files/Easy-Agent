@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type { AgentApplicationService } from '../src/application/index.ts';
 import { AgentApplicationError } from '../src/application/index.ts';
 import { hasMcpManagement } from '../src/application/index.ts';
+import type { SkillManagementApplicationService } from '../src/application/index.ts';
 import { manageLifecycle } from '../src/composition/lifecycle.ts';
 import { runCli } from '../src/application/cli/index.ts';
 import {
@@ -81,6 +82,366 @@ test('既有Application实现无需MCP方法，Lifecycle和CLI按能力检测', 
   assert.equal(status, 0);
   assert.match(streams.text.error, /不支持 MCP 管理/);
   assert.equal(instance.submitted[0]?.input, 'hello');
+});
+
+test('CLI Skill Selection支持select、unselect与显式Skill任务', async () => {
+  const instance = application();
+  const selected = new Map<string, readonly string[]>();
+  const explicit: string[] = [];
+  const skillService: SkillManagementApplicationService = {
+    ...instance.app.service,
+    async discoverSkills() {
+      return { skills: [], diagnostics: [] };
+    },
+    async listSkills() {
+      return [];
+    },
+    async getSkill() {
+      return undefined;
+    },
+    async registerSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async enableSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async disableSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async refreshSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async removeSkill() {
+      return false;
+    },
+    async setSessionSkills(sessionId, registrationIds) {
+      selected.set(sessionId, [...registrationIds]);
+    },
+    getSessionSkills(sessionId) {
+      return selected.get(sessionId) ?? [];
+    },
+    submitWithSkill(sessionId, registrationId, input) {
+      explicit.push(`${sessionId}:${registrationId}:${input}`);
+      return observed('skill done');
+    },
+  };
+  const streams = io(
+    Readable.from([
+      '/skills select alpha,beta\n',
+      '/skills unselect alpha\n',
+      '/skills selected\n',
+      '/skill beta do it\n',
+      '/exit\n',
+    ]),
+  );
+
+  const result = await runCli(['chat'], {
+    ...streams,
+    async loadConfig() {
+      return config(false);
+    },
+    async bootstrap() {
+      return { ...instance.app, service: skillService };
+    },
+  });
+
+  assert.equal(result, 0);
+  assert.deepEqual(selected.get('session-1'), ['beta']);
+  assert.deepEqual(explicit, ['session-1:beta:do it']);
+  assert.match(streams.text.output, /\[Selected Skills\] alpha,beta/);
+  assert.match(streams.text.output, /\[Selected Skills\] beta/);
+  assert.match(streams.text.output, /skill done/);
+  assert.equal(streams.text.error, '');
+});
+
+test('CLI Skill Discovery在无候选时仍展示根级诊断', async () => {
+  const instance = application();
+  const skillService: SkillManagementApplicationService = {
+    ...instance.app.service,
+    async discoverSkills() {
+      return {
+        skills: [],
+        diagnostics: [
+          {
+            code: 'skill_directory_unsafe',
+            severity: 'error',
+            message: 'Discovery root is not a safe readable directory.',
+            path: '/unsafe/.agents/skills',
+          },
+        ],
+      };
+    },
+    async listSkills() {
+      return [];
+    },
+    async getSkill() {
+      return undefined;
+    },
+    async registerSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async enableSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async disableSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async refreshSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async removeSkill() {
+      return false;
+    },
+    async setSessionSkills() {},
+    getSessionSkills() {
+      return [];
+    },
+    submitWithSkill() {
+      return observed('unused');
+    },
+  };
+  const streams = io(
+    Readable.from(['/skills discover workspace\n', '/exit\n']),
+  );
+  const result = await runCli(['chat'], {
+    ...streams,
+    loadConfig: async () => config(false),
+    bootstrap: async () => ({ ...instance.app, service: skillService }),
+  });
+
+  assert.equal(result, 0);
+  assert.match(streams.text.output, /\(no discovered Skills\)/);
+  assert.match(streams.text.output, /skill_directory_unsafe/);
+  assert.match(streams.text.output, /\/unsafe\/\.agents\/skills/);
+  assert.match(streams.text.output, /not a safe readable directory/);
+});
+
+test('CLI Skill注册与Refresh展示完整文件、差异并绑定交互确认', async () => {
+  const instance = application();
+  const oldDigest = 'a'.repeat(64);
+  const newDigest = 'b'.repeat(64);
+  const oldFiles = [
+    {
+      path: 'SKILL.md',
+      size: 100,
+      sha256: '1'.repeat(64),
+      mediaType: 'text/markdown',
+    },
+    {
+      path: 'scripts/run.sh',
+      size: 10,
+      sha256: '2'.repeat(64),
+      mediaType: 'text/x-shellscript',
+    },
+  ] as const;
+  const newFiles = [
+    oldFiles[0],
+    {
+      path: 'scripts/run.sh',
+      size: 12,
+      sha256: '3'.repeat(64),
+      mediaType: 'text/x-shellscript',
+    },
+    {
+      path: 'assets/config.json',
+      size: 2,
+      sha256: '4'.repeat(64),
+      mediaType: 'application/json',
+    },
+  ] as const;
+  const manifest = {
+    name: 'reviewed',
+    description: 'Reviewed Skill candidate.',
+  } as const;
+  const current = {
+    registrationId: 'registration',
+    scope: 'global',
+    sourcePath: '/safe/reviewed',
+    manifest,
+    generationId: 'generation-old',
+    manifestDigest: oldDigest,
+    enabled: true,
+    trusted: true,
+    sourceState: 'SOURCE_MODIFIED',
+    resources: ['scripts/run.sh'],
+    files: oldFiles,
+  } as const;
+  let registered = false;
+  const calls: string[] = [];
+  const skillService: SkillManagementApplicationService = {
+    ...instance.app.service,
+    async discoverSkills() {
+      const refresh = registered;
+      return {
+        skills: [
+          {
+            discoveryId: 'discovery',
+            scope: 'global',
+            sourcePath: '/safe/reviewed',
+            manifest,
+            candidateDigest: refresh ? newDigest : oldDigest,
+            files: refresh ? newFiles : oldFiles,
+            diagnostics: [],
+          },
+        ],
+        diagnostics: [],
+      };
+    },
+    async listSkills() {
+      return [current];
+    },
+    async getSkill() {
+      return current;
+    },
+    async registerSkill(input) {
+      calls.push(`register:${input.confirmedDigest}`);
+      registered = true;
+      return current;
+    },
+    async refreshSkill(input) {
+      calls.push(`refresh:${input.confirmedDigest}`);
+      return {
+        ...current,
+        generationId: 'generation-new',
+        manifestDigest: newDigest,
+        sourceState: 'READY',
+        resources: ['scripts/run.sh', 'assets/config.json'],
+        files: newFiles,
+      };
+    },
+    async enableSkill() {
+      return current;
+    },
+    async disableSkill() {
+      return current;
+    },
+    async removeSkill() {
+      return false;
+    },
+    async setSessionSkills() {},
+    getSessionSkills() {
+      return [];
+    },
+    submitWithSkill() {
+      return observed('unused');
+    },
+  };
+  const streams = io(
+    Readable.from([
+      '/skills list\n',
+      '/skills info registration\n',
+      '/skills register discovery\n',
+      'y\n',
+      '/skills refresh registration\n',
+      'yes\n',
+      '/exit\n',
+    ]),
+  );
+
+  const result = await runCli(['chat'], {
+    ...streams,
+    async loadConfig() {
+      return config(false);
+    },
+    async bootstrap() {
+      return { ...instance.app, service: skillService };
+    },
+  });
+
+  assert.equal(result, 0);
+  assert.deepEqual(calls, [`register:${oldDigest}`, `refresh:${newDigest}`]);
+  assert.match(streams.text.output, /Skill registration preview/);
+  assert.match(streams.text.output, /scripts\/run\.sh size=10/);
+  assert.match(streams.text.output, /Skill refresh preview/);
+  assert.match(streams.text.output, /oldDigest=a{64}/);
+  assert.match(streams.text.output, /newDigest=b{64}/);
+  assert.match(streams.text.output, /~ scripts\/run\.sh/);
+  assert.match(streams.text.output, /\+ assets\/config\.json/);
+  assert.match(
+    streams.text.output,
+    /sourceState=SOURCE_MODIFIED source=\/safe\/reviewed/,
+  );
+  assert.match(streams.text.output, /source=\/safe\/reviewed\n/);
+  assert.equal(streams.text.error, '');
+});
+
+test('/skills list仅展示当前Session可见的Global与Workspace Skill', async () => {
+  const instance = application();
+  const skill = (
+    registrationId: string,
+    scope: 'global' | 'workspace',
+    workspaceId?: string,
+  ) => ({
+    registrationId,
+    scope,
+    ...(workspaceId === undefined ? {} : { workspaceId }),
+    sourcePath: `/safe/${registrationId}`,
+    manifest: {
+      name: registrationId,
+      description: `${registrationId} description`,
+    },
+    generationId: `generation-${registrationId}`,
+    manifestDigest: registrationId.padEnd(64, 'a'),
+    enabled: true,
+    trusted: true,
+    sourceState: 'READY' as const,
+    resources: [],
+    files: [],
+  });
+  const skillService: SkillManagementApplicationService = {
+    ...instance.app.service,
+    getSessionWorkspaceId() {
+      return 'workspace-current';
+    },
+    async discoverSkills() {
+      return { skills: [], diagnostics: [] };
+    },
+    async listSkills(query) {
+      assert.deepEqual(query, { workspaceId: 'workspace-current' });
+      return [
+        skill('global-skill', 'global'),
+        skill('current-skill', 'workspace', 'workspace-current'),
+        skill('foreign-skill', 'workspace', 'workspace-foreign'),
+      ];
+    },
+    async getSkill() {
+      return undefined;
+    },
+    async registerSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async enableSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async disableSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async refreshSkill() {
+      throw new AgentApplicationError('operation_failed');
+    },
+    async removeSkill() {
+      return false;
+    },
+    async setSessionSkills() {},
+    getSessionSkills() {
+      return [];
+    },
+    submitWithSkill() {
+      return observed('unused');
+    },
+  };
+  const streams = io(Readable.from(['/skills list\n', '/exit\n']));
+  const result = await runCli(['chat'], {
+    ...streams,
+    loadConfig: async () => config(false),
+    bootstrap: async () => ({ ...instance.app, service: skillService }),
+  });
+
+  assert.equal(result, 0);
+  assert.match(streams.text.output, /global-skill/);
+  assert.match(streams.text.output, /current-skill/);
+  assert.doesNotMatch(streams.text.output, /foreign-skill/);
+  assert.equal(streams.text.error, '');
 });
 
 function observed(output: string, prefix = output): SessionExecution {

@@ -86,6 +86,14 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 验证：配置 3 项、Bootstrap 6 项定向离线测试通过；全仓 typecheck、Lint、格式检查、构建和测试均通过，254/254 项成功（既有 216 + 本期 38）。完整结果见 [Phase 1.6](../../docs/phase-1.6.md)，跨模块记录见 [项目变更](../../docs/changes.md)。
 - 现行说明：[README.md](README.md)。
 
+### 2026-12-02 — Phase 2.6 默认 Skill 装配
+
+- 主题 ID：`composition.skill.phase-2.6`
+- 变更前：Bootstrap 不创建 Skill Runtime，默认 Tool/Loop/Agent/Application 无 Skill 连接。
+- 变更后：有效 dataDir 下初始化并校验 Generation/Registry，建立受控发现根，发布三个 Skill Tool，把同一 Execution Runtime 注入 Loop、Agent 和 Application；生命周期包装 Skill 管理。
+- 兼容与边界：无 dataDir 的普通 Agent 保持可用；不增加远程 Skill、更新器、依赖管理、Sandbox 或 HTTP 服务。
+- 验证：`tests/skill-runtime.test.ts` 两条真实 Bootstrap 闭环及全量 Composition 回归。
+
 ### 2026-11-24 — Phase 2.1 Providers/Models 配置与工厂装配
 
 - 主题 ID：`composition.multi-model-bootstrap`
@@ -242,3 +250,21 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 原因：让接收容量限制在正式 Transport 生效，而非结果完整读取后才拒绝。
 - 验证：真实 SDK HTTP JSON/SSE 超限及时拒绝、单次调用不重放；完整 426 项通过。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-03 — Skill 激活与模型请求共享 Context 投影实现
+
+- 主题 ID：`composition.skill.context-preflight`
+- 变更前：Bootstrap 为 Default Loop 单独创建 Context Manager，Skill 激活在 Runtime 内维护另一套字符预算算法。
+- 变更后：Bootstrap 创建一次 Context Manager 与 Capabilities Resolver，同时注入 Default Loop 和 SkillExecutionRuntime；激活预检复用真实投影实现和完整受保护消息。
+- 修改原因：消除激活已提交、下一次模型投影才因包装文本超限失败的契约窗口。
+- 影响范围：Composition 默认装配与 Skill Runtime；自定义 Loop、无 Skill 路径和配置格式不变。
+- 验证：预算边界专项测试与完整回归。
+
+### 2026-12-03 — Workspace Skill 根不再在 Bootstrap 冻结
+
+- 主题 ID：`composition.skill.dynamic-workspace-roots`
+- 变更前：Bootstrap 把启动时 Workspace 列表展开进固定 Skill Discovery Roots。
+- 变更后：Bootstrap 只提供两个默认 Global 根；Workspace 根由 Application 在操作时从同一 WorkspaceManager 动态派生。
+- 修改原因：统一 Workspace 注册/删除与 Skill 发现的运行期作用域真值。
+- 影响范围：Composition/Application 装配；默认路径、作用域规则与 Persistence 要求不变。
+- 验证：运行期第二 Workspace 发现和注册回归。

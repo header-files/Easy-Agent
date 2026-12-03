@@ -30,6 +30,7 @@ import {
 } from './session-protocol.ts';
 import { SessionEventBuffer } from './session-event-buffer.ts';
 import { snapshot } from './snapshots.ts';
+import type { ExecutionPreparationProvider } from './default-agent-manager.ts';
 
 interface SessionOptions {
   context?: AgentLoopContext['context'];
@@ -41,6 +42,7 @@ interface SessionOptions {
   persistence?: PersistenceBridge;
   /** When restoring from Event Log, skip session/created persist. */
   restored?: boolean;
+  executionPreparation?: ExecutionPreparationProvider;
 }
 interface Submission {
   id: string;
@@ -52,6 +54,7 @@ interface Submission {
   state: 'PENDING_PERSIST' | 'QUEUED' | 'RUNNING' | 'SETTLED';
   /** Set when cancel arrives before durable create finishes. */
   cancelRequested: boolean;
+  explicitActivationId?: string;
 }
 
 /** Session-owned scheduling, independent from whether any observer consumes events. */
@@ -98,6 +101,9 @@ export class DefaultSessionAgent implements SessionAgent {
         ? {}
         : { persistence: options.persistence }),
       ...(options.restored === undefined ? {} : { restored: options.restored }),
+      ...(options.executionPreparation === undefined
+        ? {}
+        : { executionPreparation: options.executionPreparation }),
     };
     this.committed = contextSnapshot(
       options.context === undefined ? { messages: [] } : options.context,
@@ -255,6 +261,14 @@ export class DefaultSessionAgent implements SessionAgent {
     )
       return invalidInput();
     const overrides = configSnapshot(options?.config, true);
+    const explicitActivationId = options?.activateSkillId;
+    if (
+      explicitActivationId !== undefined &&
+      (typeof explicitActivationId !== 'string' ||
+        explicitActivationId.trim().length === 0)
+    ) {
+      return invalidInput();
+    }
     // Freeze all effective options now; later Session model switches cannot rewrite queued work.
     const config = resolveConfig(this.defaults, overrides);
     const id = this.options.executionId();
@@ -272,6 +286,7 @@ export class DefaultSessionAgent implements SessionAgent {
       settle,
       state: this.persistence ? 'PENDING_PERSIST' : 'QUEUED',
       cancelRequested: false,
+      ...(explicitActivationId === undefined ? {} : { explicitActivationId }),
     };
     this.submissions.set(id, submission);
     if (!this.persistence) {
@@ -334,6 +349,9 @@ export class DefaultSessionAgent implements SessionAgent {
             ...(submission.config.tools?.allowedNames === undefined
               ? {}
               : { allowedNames: submission.config.tools.allowedNames }),
+            ...(submission.explicitActivationId === undefined
+              ? {}
+              : { explicitActivationId: submission.explicitActivationId }),
           },
           executionId: submission.id,
         },
@@ -591,7 +609,36 @@ export class DefaultSessionAgent implements SessionAgent {
           continue;
         }
       }
+      let prepared:
+        | Awaited<ReturnType<ExecutionPreparationProvider['prepare']>>
+        | undefined;
       try {
+        const extension = submission.config.extensions?.defaultAgentLoop;
+        const loopOptions =
+          typeof extension === 'object' &&
+          extension !== null &&
+          !Array.isArray(extension)
+            ? (extension as Record<string, unknown>)
+            : {};
+        prepared = await this.options.executionPreparation?.prepare({
+          sessionId: this.id,
+          executionId: submission.id,
+          ...(this.workspaceId === undefined
+            ? {}
+            : { workspaceId: this.workspaceId }),
+          input: submission.input,
+          ...(submission.explicitActivationId === undefined
+            ? {}
+            : { explicitActivationId: submission.explicitActivationId }),
+          maxInputTokens:
+            typeof loopOptions.maxInputTokens === 'number'
+              ? loopOptions.maxInputTokens
+              : 32_768,
+          safetyMarginTokens:
+            typeof loopOptions.inputSafetyMarginTokens === 'number'
+              ? loopOptions.inputSafetyMarginTokens
+              : 1_024,
+        });
         const outcome = await this.drive(submission);
         // Keep active through terminal persist so closeIfIdle cannot race settle.
         await this.settleDurable(submission, outcome);
@@ -599,6 +646,11 @@ export class DefaultSessionAgent implements SessionAgent {
         this.diagnostic();
         await this.settleDurable(submission, internalFailure());
       } finally {
+        try {
+          await prepared?.release();
+        } catch {
+          this.diagnostic();
+        }
         this.active = undefined;
       }
     }

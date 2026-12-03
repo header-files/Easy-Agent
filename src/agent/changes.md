@@ -70,6 +70,14 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 验证：Application 模型优先级测试与全仓回归通过。
 - 现行说明：[README.md](README.md)。
 
+### 2026-12-02 — Phase 2.6 Execution 启动前准备与显式激活意图
+
+- 主题 ID：`agent.skill-preparation.phase-2.6`
+- 变更前：Session 从 `execution/started` 直接进入 Engine，无固定 Skill Binding 的装配点。
+- 变更后：默认 Manager 可注入通用 ExecutionPreparationProvider；Session 在 Engine 前准备并 finally 释放，提交选项可携带 `activateSkillId`。
+- 原因与影响：Binding/Lease 和用户激活必须发生在首次模型请求前，同时保持 FIFO、取消、结果和自定义 Loop 契约。
+- 验证：Skill 端到端及完整 Agent 调度回归。
+
 ### 2026-11-25 — Session 绑定 Workspace
 
 - 主题 ID：`agent.session-workspace`

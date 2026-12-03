@@ -28,6 +28,16 @@
 
 Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追加如下。
 
+### 2026-12-02 — Phase 2.6.1 Agent Skills Parser / Validator
+
+- 主题 ID：`runtime.skill.parser.phase-2.6.1`
+- 变更前：Runtime 仅把 Skill 列为后续能力，没有可执行源码或输入验证边界。
+- 变更后：新增独立 Skill 能力域，安全读取精确 `SKILL.md`，解析受限 YAML Frontmatter 和 Markdown，验证公开规范字段、目录同名、资源目录入口并返回结构化诊断。
+- 修改原因：为 Discovery、不可变 Generation 和注册流程建立无副作用、可复用的确定性入口，同时明确 `allowed-tools` 不改变 Easy Agent 权限。
+- 影响范围：Runtime Skill、根公共导出、生产依赖和离线测试；未修改 Tool/Execution/Context/Persistence/Workspace/Application/CLI，也未进入 2.6.2。
+- 依据/验证：[Phase 2.6 §11.2](../../docs/phase-2.6.md)、[Skill 时间线](skill/changes.md)；最终命令结果见本次任务交付。
+- 现行说明：[Skill README](skill/README.md)。
+
 ### 2026-12-01 — Phase 2.5.8 最小 Context Manager
 
 - 主题 ID：`runtime.context.phase-2.5.8`

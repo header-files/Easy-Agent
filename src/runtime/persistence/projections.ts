@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ArtifactReference } from '../../harness/contracts/artifact/index.ts';
 import type { ToolResultData } from '../../harness/contracts/tool/index.ts';
+import type { SkillManifest, SkillScope } from '../skill/types.ts';
 import { normalizeToolResultData } from '../tool/tool-result-data.ts';
 import type {
   ToolInvocationOutcome,
@@ -16,12 +17,14 @@ import { readJsonlFile } from './jsonl-store.ts';
 import {
   parseMcpRecord,
   parseSessionEvent,
+  parseSkillRecord,
   parseWorkspaceRecord,
 } from './operation-writer.ts';
 import type { PersistenceLayout } from './paths.ts';
 import type {
   McpRegistryRecord,
   SessionEventEnvelope,
+  SkillRegistryRecord,
   WorkspaceRegistryRecord,
 } from './types.ts';
 
@@ -98,6 +101,29 @@ export interface McpServerProjection {
   removed: boolean;
 }
 
+export interface SkillRegistrationProjection {
+  registrationId: string;
+  scope: SkillScope;
+  workspaceId?: string;
+  sourcePath: string;
+  manifest: SkillManifest;
+  generationId: string;
+  manifestDigest: string;
+  enabled: boolean;
+  trusted: boolean;
+  removed: boolean;
+}
+
+export interface SkillActivationProjection {
+  eventId: string;
+  sessionId: string;
+  executionId: string;
+  registrationId: string;
+  generationId: string;
+  source: 'model' | 'user';
+  timestamp: string;
+}
+
 export interface ToolResultProjection {
   eventId: string;
   sessionId: string;
@@ -153,6 +179,10 @@ export interface ProjectionState {
   approvals: ApprovalProjection[];
   /** Artifact references reachable from committed tool result facts. */
   artifactReferences: Map<string, ArtifactReference>;
+  skills: Map<string, SkillRegistrationProjection>;
+  workspaceSkillRefs: Map<string, Set<string>>;
+  sessionSkillSelections: Map<string, readonly string[]>;
+  skillActivations: SkillActivationProjection[];
 }
 
 export interface ReplayProjectionsOptions {
@@ -182,9 +212,14 @@ export async function replayProjections(
     toolCalls: [],
     approvals: [],
     artifactReferences: new Map(),
+    skills: new Map(),
+    workspaceSkillRefs: new Map(),
+    sessionSkillSelections: new Map(),
+    skillActivations: [],
   };
 
   await replayWorkspaceRegistry(layout, committedTransactionIds, state);
+  await replaySkillRegistry(layout, committedTransactionIds, state);
   await replayAllSessions(layout, committedTransactionIds, state);
   await replayMcpRegistry(layout, committedTransactionIds, state);
   deriveWorkspaceRefs(state);
@@ -232,6 +267,124 @@ export function assertProjectionReferences(state: ProjectionState): void {
       );
     }
   }
+  for (const skill of state.skills.values()) {
+    if (skill.removed || skill.scope !== 'workspace' || !skill.workspaceId)
+      continue;
+    const workspace = state.workspaces.get(skill.workspaceId);
+    if (!workspace || workspace.removed || !workspace.rootPath) {
+      throw new PersistenceError(
+        'corrupt_store',
+        `Skill ${skill.registrationId} references missing workspace ${skill.workspaceId}.`,
+      );
+    }
+  }
+}
+
+async function replaySkillRegistry(
+  layout: PersistenceLayout,
+  committed: ReadonlySet<string>,
+  state: ProjectionState,
+): Promise<void> {
+  const { records } = await readJsonlFile(
+    layout.skillRegistryFile,
+    parseSkillRecord,
+  );
+  for (const record of records
+    .filter((item) => committed.has(item.transactionId))
+    .sort((a, b) => a.sequence - b.sequence)) {
+    applySkillRecord(state, record);
+  }
+}
+
+function skillManifest(value: unknown): SkillManifest {
+  const data = asRecord(value);
+  const name = optionalString(data.name);
+  const description = optionalString(data.description);
+  if (!name || !description) throw new PersistenceError('invalid_record');
+  const metadata = asOptionalRecord(data.metadata);
+  if (
+    metadata &&
+    Object.values(metadata).some((item) => typeof item !== 'string')
+  ) {
+    throw new PersistenceError('invalid_record');
+  }
+  return structuredClone(data) as unknown as SkillManifest;
+}
+
+function applySkillRecord(
+  state: ProjectionState,
+  record: SkillRegistryRecord,
+): void {
+  const payload = asRecord(record.payload);
+  const registrationId = optionalString(payload.registrationId);
+  if (!registrationId) throw new PersistenceError('invalid_record');
+  const current = state.skills.get(registrationId);
+  if (record.type === 'skill/registered') {
+    if (current && !current.removed) throw new PersistenceError('conflict');
+    const scope = payload.scope;
+    const sourcePath = optionalString(payload.sourcePath);
+    const generationId = optionalString(payload.generationId);
+    const manifestDigest = optionalString(payload.manifestDigest);
+    const workspaceId = optionalString(payload.workspaceId);
+    if (
+      (scope !== 'global' && scope !== 'workspace') ||
+      !sourcePath ||
+      !generationId ||
+      !manifestDigest ||
+      (scope === 'workspace' && !workspaceId) ||
+      (scope === 'global' && workspaceId !== undefined)
+    ) {
+      throw new PersistenceError('invalid_record');
+    }
+    state.skills.set(registrationId, {
+      registrationId,
+      scope,
+      sourcePath,
+      manifest: skillManifest(payload.manifest),
+      generationId,
+      manifestDigest,
+      enabled: false,
+      trusted: false,
+      removed: false,
+      ...(workspaceId === undefined ? {} : { workspaceId }),
+    });
+    return;
+  }
+  if (!current || current.removed) throw new PersistenceError('conflict');
+  if (
+    record.type === 'skill/generation_published' ||
+    record.type === 'skill/refreshed'
+  ) {
+    const generationId = optionalString(payload.generationId);
+    const manifestDigest = optionalString(payload.manifestDigest);
+    if (!generationId || !manifestDigest)
+      throw new PersistenceError('invalid_record');
+    current.generationId = generationId;
+    current.manifestDigest = manifestDigest;
+    current.manifest = skillManifest(payload.manifest);
+    current.trusted = false;
+    return;
+  }
+  if (record.type === 'skill/generation_trusted') {
+    if (
+      payload.generationId !== current.generationId ||
+      payload.manifestDigest !== current.manifestDigest
+    ) {
+      throw new PersistenceError('conflict');
+    }
+    current.trusted = true;
+    return;
+  }
+  if (record.type === 'skill/enabled' || record.type === 'skill/disabled') {
+    current.enabled = record.type === 'skill/enabled';
+    return;
+  }
+  if (record.type === 'skill/removed') {
+    current.removed = true;
+    current.enabled = false;
+    return;
+  }
+  throw new PersistenceError('invalid_record');
 }
 
 async function replayMcpRegistry(
@@ -396,7 +549,8 @@ function applyWorkspaceRecord(
   }
   if (
     record.type === 'workspace/terminal_intent' ||
-    record.type === 'workspace/mcp_call_intent'
+    record.type === 'workspace/mcp_call_intent' ||
+    record.type === 'workspace/skill_stage_intent'
   ) {
     const activityId = String(payload.activityId ?? '');
     if (activityId) current.openIntents.add(activityId);
@@ -404,7 +558,8 @@ function applyWorkspaceRecord(
   }
   if (
     record.type === 'workspace/terminal_settled' ||
-    record.type === 'workspace/mcp_call_settled'
+    record.type === 'workspace/mcp_call_settled' ||
+    record.type === 'workspace/skill_stage_settled'
   ) {
     const activityId = String(payload.activityId ?? '');
     if (activityId) current.openIntents.delete(activityId);
@@ -458,6 +613,48 @@ function applySessionEvent(
   if (event.type === 'session/model_changed' && session) {
     const model = optionalString(payload.model);
     if (model !== undefined) session.model = model;
+    return;
+  }
+  if (event.type === 'skill/selection_changed' && session) {
+    const skillIds = optionalStringArray(payload.skillIds);
+    if (!skillIds || new Set(skillIds).size !== skillIds.length) {
+      throw new PersistenceError('invalid_record');
+    }
+    state.sessionSkillSelections.set(event.sessionId, Object.freeze(skillIds));
+    return;
+  }
+  if (event.type === 'skill/activated') {
+    const executionId =
+      event.executionId ?? optionalString(payload.executionId);
+    const registrationId = optionalString(payload.registrationId);
+    const generationId = optionalString(payload.generationId);
+    const source = payload.source;
+    if (
+      !executionId ||
+      !registrationId ||
+      !generationId ||
+      (source !== 'model' && source !== 'user')
+    ) {
+      throw new PersistenceError('invalid_record');
+    }
+    if (
+      !state.skillActivations.some(
+        (item) =>
+          item.executionId === executionId &&
+          item.registrationId === registrationId &&
+          item.generationId === generationId,
+      )
+    ) {
+      state.skillActivations.push({
+        eventId: event.id,
+        sessionId: event.sessionId,
+        executionId,
+        registrationId,
+        generationId,
+        source,
+        timestamp: event.timestamp,
+      });
+    }
     return;
   }
   if (event.type === 'execution/created') {
@@ -762,6 +959,14 @@ function deriveWorkspaceRefs(state: ProjectionState): void {
     const set = state.workspaceMcpRefs.get(workspaceId) ?? new Set<string>();
     set.add(server.serverId);
     state.workspaceMcpRefs.set(workspaceId, set);
+  }
+  state.workspaceSkillRefs.clear();
+  for (const skill of state.skills.values()) {
+    if (skill.removed || skill.scope !== 'workspace' || !skill.workspaceId)
+      continue;
+    const set = state.workspaceSkillRefs.get(skill.workspaceId) ?? new Set();
+    set.add(skill.registrationId);
+    state.workspaceSkillRefs.set(skill.workspaceId, set);
   }
 }
 

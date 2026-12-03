@@ -16,6 +16,8 @@ export {
   type PreparedTransaction,
   type SessionEventEnvelope,
   type SessionEventType,
+  type SkillRegistryEventType,
+  type SkillRegistryRecord,
   type TransactionState,
   type WorkspaceRegistryEventType,
   type WorkspaceRegistryRecord,
@@ -43,6 +45,7 @@ export {
   parseSessionEvent,
   parseWorkspaceRecord,
   parseMcpRecord,
+  parseSkillRecord,
 } from './operation-writer.ts';
 export {
   SessionWriteCoordinator,
@@ -50,6 +53,7 @@ export {
   type SessionEventDraft,
   type WorkspaceRecordDraft,
   type McpRecordDraft,
+  type SkillRecordDraft,
 } from './session-write-coordinator.ts';
 export { rollForward, type RecoveryResult } from './recovery.ts';
 export {
@@ -62,6 +66,8 @@ export {
   type MessageProjectionItem,
   type WorkspaceProjection,
   type McpServerProjection,
+  type SkillRegistrationProjection,
+  type SkillActivationProjection,
   type ToolResultProjection,
   type ToolCallProjection,
   type ApprovalProjection,

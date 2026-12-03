@@ -4,7 +4,7 @@
 
 Phase 1.2 实现 [Harness Tool Contracts](../../harness/contracts/tool/README.md)，为后续 Agent Loop 提供可复用的 `DefaultToolRegistry` 与 `DefaultToolExecutor`。Registry 保存声明和本地函数，Executor 负责解析、Schema 校验、执行控制和结果归一。桥接函数复用 Phase 1.1 Model 类型，不请求模型，也不改变模型契约。
 
-当前执行调用方明确注册的 TypeScript Handler。Phase 2.2 的 `GuardedToolExecutor` 可装配 Approval 与 Workspace 协调；Phase 2.4 可装配 PersistenceBridge 提交门槛；Phase 2.5.4 增加通用 Binding Snapshot、原子 owner 替换和资源 Lease 生命周期；Phase 2.5.6 增加可信 `fixedWorkspaceId`；Phase 2.5.7 验证/复制通用富结果，并允许 Runtime-only 结果提交钩子把 Session `tool/result` 与关联 Workspace 记录放入同一 Journal 事务。模块仍不实现 Agent Loop、Session 调度、模型能力投影、Skill、OS 级 Sandbox、自动重试或副作用补偿。
+当前执行调用方明确注册的 TypeScript Handler。Phase 2.2 的 `GuardedToolExecutor` 可装配 Approval 与 Workspace 协调；Phase 2.4 可装配 PersistenceBridge 提交门槛；Phase 2.5.4 增加通用 Binding Snapshot、原子 owner 替换和资源 Lease 生命周期；Phase 2.5.6 增加可信 `fixedWorkspaceId`；Phase 2.5.7 验证/复制通用富结果；Phase 2.6 允许 Runtime-only 结果提交钩子在 `tool/result` 同一事务中附加通用 Session 事件，供 Skill 激活使用。模块仍不实现 Agent Loop、Session 调度、模型能力投影、OS 级 Sandbox、自动重试或副作用补偿。
 
 ## 公共入口与使用
 

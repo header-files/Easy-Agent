@@ -29,6 +29,14 @@
 - 影响范围：WorkspaceManager；物理路径规则不变。
 - 现行说明：[README.md](README.md)。
 
+### 2026-12-02 — Phase 2.6 Skill Staging 安全活动
+
+- 主题 ID：`runtime.workspace.skill-staging.phase-2.6`
+- 变更前：UNSAFE 活动只覆盖 Terminal 与 MCP 写调用。
+- 变更后：Skill Script Staging 复用写审批/写锁，并用 durable intent/settled 表达；残留或清理/提交失败标记 UNSAFE，人工恢复规则不变。
+- 原因与影响：复制脚本虽不执行，仍是 Workspace 写副作用，必须进入既有安全生命周期。
+- 验证：`tests/skill-runtime.test.ts` Staging 成功/settled；既有 Workspace/Terminal/MCP 回归。
+
 ### 2026-11-26 — live Terminal 活动登记
 
 - 主题 ID：`runtime.workspace.persistence.phase-2.4`

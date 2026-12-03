@@ -57,3 +57,19 @@ Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 - 影响范围：`src/execution/engine`、Harness Execution 契约使用与离线测试；原 Loop 源码和 1.1–1.3 公共协议不变。旧 Loop 文档链接随用户迁移到 phase-1.3.md 更新，没有恢复已删除文件。
 - 验证依据：主流程、自定义 Loop、取消/清理、并发隔离、快照与保留、真实 DefaultAgentLoop 集成测试；最终完整结果见 Phase 1.4 验收。
 - 现行说明：[Engine README](engine/README.md)、[README.md](README.md)；全局记录见 [项目变更时间线](../../docs/changes.md)。
+
+### 2026-12-02 — Phase 2.6 Execution Context 扩展点
+
+- 主题 ID：`execution.skill-context.phase-2.6`
+- 变更前：默认 Loop 只能使用静态 Session allowlist 与普通历史投影。
+- 变更后：增加通用 ExecutionContextProvider，在固定 Tool Binding 上提供 include/exclude 和 protected system contribution；Engine 协议不变。
+- 原因与影响：Skill 条件目录和 Instructions 需要请求级接入，但不能把 Skill 策略写进核心 Loop 或 Engine。
+- 验证：`tests/skill-runtime.test.ts` 条件工具、用户/模型激活及既有 Loop/Engine 回归。
+
+### 2026-12-03 — Execution Tool Scope 不得扩张 allowlist
+
+- 主题 ID：`execution.skill-context.phase-2.6`
+- 变更前：`forceInclude` 会把 Skill 控制工具并入已选择集合，绕过 Session `allowedNames`。
+- 变更后：移除 include 能力；ExecutionContextProvider 只能通过 `forceExclude` 收窄模型工具目录。
+- 修改原因：保持 Phase 1.3 Tool Selection 公共契约，尤其禁止 Workspace 写工具仅因 Skill Binding 而变为模型可见。
+- 验证：Skill 端到端测试在选中 Skill 且 allowlist 仅含 `read_file` 时，模型只得到 `read_file`，用户显式激活仍正常注入 Instructions。

@@ -57,6 +57,8 @@ Agent 不重复拼接当前输入，不解析模型策略，不新增 Loop 次�
 4. 未提供的字段继承默认值；每次执行的有效配置再次复制，不改变默认值或提交对象。
 5. `getModel()` / `setModel(modelId)` 读写 Session 默认模型；后续切换不影响已排队/运行中的 Execution。
 
+Phase 2.6 为 `SessionSubmitOptions` 增加可选 `activateSkillId`，并为默认 Manager 增加通用 `ExecutionPreparationProvider`。Session 在已提交 `execution/started` 后、调用 Engine 之前执行准备；准备失败按既有 FAILED 路径收敛，成功取得的资源在任何终态 finally 释放。该 Hook 不属于 Harness 强制 Loop 策略，自定义 Loop 仍可完全不使用模型或 Skill。
+
 自定义 Loop 可以完全省略 model。创建级 `config.model` 沿用 `AgentLoopContext` 的必需 name 形状；提交级 `model: {}` 表示无变化。提交若仅提供 parameters，却无可继承或显式提供的 model name，会同步安全拒绝，避免构造不符合既有契约的上下文。默认 Loop 的模型名和专属扩展校验仍由 Loop 负责；已注册模型校验由 Application 在提交/切换边界完成。
 
 快照延续既有 Engine 的 unknown 值边界：普通对象/数组、循环与别名、Date、Map、Set、RegExp、ArrayBuffer 和 typed view 复制数据图，保留 BigInt、Symbol、undefined 等值。函数、闭包、带未知内部状态的实例和 Proxy 保留为外部能力引用；未知 accessor 按描述符保留，不主动调用 getter 或 `toJSON`。这些 opaque 能力的内部可变状态无法通用隔离，调用方须自行管理。此边界保留已有 CustomLoop 契约语义，不要求 JSON 化。上下文 `data`、结果 `details` 的不透明数据不因 Agent 调度而被删减。启用 Persistence 时，写入 Event Log 的 `context.data` 必须是 JSON 安全子集；`Date`/`Map` 等无法无损落盘的值会在提交边界被拒绝。

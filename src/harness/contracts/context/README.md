@@ -12,5 +12,6 @@
 - 临时裁剪、降级和去重只存在于 `ContextProjection`，不等同于 `context/summary_committed`，不得写回 Session 历史。
 - 公共契约不包含 MCP、Provider、物理文件路径或存储实现类型。
 - 当前内置 Provider 声明为文本输入；完整多模态 Provider 协议不在 Phase 2.5.8 范围。
+- Phase 2.6 的 `protectedMessages` 仅表达不可被普通历史裁剪的 system contribution；公共契约不知道 Skill。可选整体输入预算不足时实现须明确失败，不能把受保护内容静默降级为普通历史。
 
 Runtime 默认实现见 [`../../../runtime/context/README.md`](../../../runtime/context/README.md)，阶段依据见 [`../../../../docs/phase-2.5.md`](../../../../docs/phase-2.5.md)。

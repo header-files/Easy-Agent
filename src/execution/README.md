@@ -19,7 +19,7 @@
 
 ## 当前实现状态
 
-**Phase 1.3 DefaultAgentLoop 与 Phase 1.4 DefaultExecutionEngine 已完成**；Phase 2.5.8 起默认 Loop 在模型请求前使用通用 Context Manager，并继续由 Composition 统一装配。
+**Phase 1.3 DefaultAgentLoop 与 Phase 1.4 DefaultExecutionEngine 已完成**；Phase 2.5.8 起默认 Loop 在模型请求前使用通用 Context Manager，Phase 2.6 增加可选 Execution Context contribution/tool scope，继续由 Composition 统一装配。
 
 - [`engine/index.ts`](engine/index.ts) 提供统一 Engine，负责惰性执行、状态/结果、取消、Loop 协议校验和有界内存快照，详见 [Engine README](engine/README.md)。
 - DefaultAgentLoop 入口为 [`loops/index.ts`](loops/index.ts)。它实现 Harness AgentLoop，注入既有 ModelClient、ToolRegistry、ToolExecutor 与可替换 Context/Capabilities，在实际启动、首次模型请求前固定 Execution Tool Binding，再通过流式事件完成模型—串行工具—模型闭环。具体配置、投影、重试、取消与资源行为见 [Loop README](loops/README.md)。
@@ -28,7 +28,7 @@ Engine 可驱动任意满足 Harness 契约的第三方 Loop，不要求复用�
 
 ## 后续实现范围
 
-当前 Phase 1.6：Application Service / Composition / CLI，保持 Loop/Engine 公共契约与默认策略。审批、Recovery、持久化和完整执行实体状态机按后续授权开发。当前不提供 BasicLoop 旧别名或工具并行。
+当前不提供 BasicLoop 旧别名、工具并行、完整 Turn/Step/Attempt 实体或自动恢复。Skill 的 Registry/信任/激活属于 Runtime/Application；默认 Loop 只消费通用的受保护消息和工具范围接口。
 
 ## 协作与边界
 

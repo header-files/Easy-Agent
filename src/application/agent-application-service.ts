@@ -17,6 +17,12 @@ import type {
   ApprovalRequest,
 } from '../runtime/approval/index.ts';
 import type { Workspace, WorkspaceStatus } from '../runtime/workspace/index.ts';
+import type {
+  SkillDiagnostic,
+  SkillManifest,
+  SkillScope,
+  SkillSourceState,
+} from '../runtime/skill/index.ts';
 
 export interface SessionInfo {
   readonly sessionId: string;
@@ -100,6 +106,55 @@ export interface McpServerRegistrationInput {
   readonly approval?: McpApprovalConfig;
 }
 
+export interface DiscoveredSkillInfo {
+  readonly discoveryId: string;
+  readonly scope: SkillScope;
+  readonly workspaceId?: string;
+  readonly sourcePath: string;
+  readonly manifest?: SkillManifest;
+  readonly candidateDigest?: string;
+  readonly files?: readonly SkillResourceInfo[];
+  readonly diagnostics: readonly SkillDiagnostic[];
+}
+
+/** One discovery snapshot, including failures that belong to a root rather than a candidate. */
+export interface SkillDiscoveryInfo {
+  readonly skills: readonly DiscoveredSkillInfo[];
+  readonly diagnostics: readonly SkillDiagnostic[];
+}
+
+export interface SkillResourceInfo {
+  readonly path: string;
+  readonly size: number;
+  readonly sha256: string;
+  readonly mediaType: string;
+}
+
+export interface SkillInfo {
+  readonly registrationId: string;
+  readonly scope: SkillScope;
+  readonly workspaceId?: string;
+  readonly sourcePath: string;
+  readonly manifest: SkillManifest;
+  readonly generationId: string;
+  readonly manifestDigest: string;
+  readonly enabled: boolean;
+  readonly trusted: boolean;
+  readonly sourceState: SkillSourceState;
+  readonly resources: readonly string[];
+  readonly files: readonly SkillResourceInfo[];
+}
+
+export interface RegisterSkillInput {
+  readonly discoveryId: string;
+  readonly confirmedDigest: string;
+}
+
+export interface RefreshSkillInput {
+  readonly registrationId: string;
+  readonly confirmedDigest: string;
+}
+
 /** Transport-neutral application entry; queue, context and execution stay in Agent. */
 export interface AgentApplicationService {
   createSession(options?: CreateSessionOptions): Promise<SessionInfo>;
@@ -160,6 +215,33 @@ export interface McpManagementApplicationService extends AgentApplicationService
   listMcpToolCallTraces(sessionId?: string): readonly McpToolCallTrace[];
 }
 
+export interface SkillManagementApplicationService extends AgentApplicationService {
+  discoverSkills(query?: {
+    readonly scope?: SkillScope;
+    readonly workspaceId?: string;
+  }): Promise<SkillDiscoveryInfo>;
+  listSkills(query?: {
+    readonly workspaceId?: string;
+  }): Promise<readonly SkillInfo[]>;
+  getSkill(registrationId: string): Promise<SkillInfo | undefined>;
+  registerSkill(input: RegisterSkillInput): Promise<SkillInfo>;
+  enableSkill(registrationId: string): Promise<SkillInfo>;
+  disableSkill(registrationId: string): Promise<SkillInfo>;
+  refreshSkill(input: RefreshSkillInput): Promise<SkillInfo>;
+  removeSkill(registrationId: string): Promise<boolean>;
+  setSessionSkills(
+    sessionId: string,
+    registrationIds: readonly string[],
+  ): Promise<void>;
+  getSessionSkills(sessionId: string): readonly string[];
+  submitWithSkill(
+    sessionId: string,
+    registrationId: string,
+    input: string,
+    options?: SessionSubmitOptions,
+  ): SessionExecution;
+}
+
 export function hasMcpManagement(
   service: AgentApplicationService,
 ): service is McpManagementApplicationService {
@@ -179,10 +261,29 @@ export function hasMcpManagement(
   ].every((name) => typeof Reflect.get(service, name) === 'function');
 }
 
+export function hasSkillManagement(
+  service: AgentApplicationService,
+): service is SkillManagementApplicationService {
+  return [
+    'discoverSkills',
+    'listSkills',
+    'getSkill',
+    'registerSkill',
+    'enableSkill',
+    'disableSkill',
+    'refreshSkill',
+    'removeSkill',
+    'setSessionSkills',
+    'getSessionSkills',
+    'submitWithSkill',
+  ].every((name) => typeof Reflect.get(service, name) === 'function');
+}
+
 export type AgentApplicationErrorCode =
   | 'invalid_input'
   | 'session_not_found'
   | 'mcp_server_not_found'
+  | 'skill_not_found'
   | 'operation_failed'
   | 'application_disposed';
 
@@ -190,6 +291,7 @@ const messages: Record<AgentApplicationErrorCode, string> = {
   invalid_input: 'Application input or session options are invalid.',
   session_not_found: 'Session was not found.',
   mcp_server_not_found: 'MCP server was not found.',
+  skill_not_found: 'Skill registration was not found.',
   operation_failed: 'Application operation failed.',
   application_disposed: 'Application is shutting down or has been disposed.',
 };

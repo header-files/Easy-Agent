@@ -27,7 +27,12 @@ export interface EasyAgentConfig {
   providers: Readonly<Record<string, ProviderConfig>>;
   models: readonly string[];
   defaultModel: string;
-  agent: { maxModelRetries: number; maxToolResultTokens: number };
+  agent: {
+    maxModelRetries: number;
+    maxToolResultTokens: number;
+    maxInputTokens?: number;
+    inputSafetyMarginTokens?: number;
+  };
   cli: { stream: boolean };
   logging: { level: LogLevel };
   workspace?: {
@@ -243,6 +248,8 @@ export function resolveConfig(
     let agent: Record<string, unknown> = {
       maxModelRetries: 2,
       maxToolResultTokens: 4096,
+      maxInputTokens: 32_768,
+      inputSafetyMarginTokens: 1_024,
     };
     let cli: Record<string, unknown> = { stream: true };
     let logging: Record<string, unknown> = { level: 'info' };
@@ -268,7 +275,12 @@ export function resolveConfig(
       if (root.defaultModel !== undefined) defaultModel = root.defaultModel;
       agent = {
         ...agent,
-        ...section(root.agent, ['maxModelRetries', 'maxToolResultTokens']),
+        ...section(root.agent, [
+          'maxModelRetries',
+          'maxToolResultTokens',
+          'maxInputTokens',
+          'inputSafetyMarginTokens',
+        ]),
       };
       cli = { ...cli, ...section(root.cli, ['stream']) };
       logging = { ...logging, ...section(root.logging, ['level']) };
@@ -305,6 +317,18 @@ export function resolveConfig(
       agent.maxToolResultTokens > 100_000_000
     ) {
       invalid('agent.maxToolResultTokens');
+    }
+    if (
+      typeof agent.maxInputTokens !== 'number' ||
+      !Number.isSafeInteger(agent.maxInputTokens) ||
+      agent.maxInputTokens <= 0 ||
+      agent.maxInputTokens > 100_000_000 ||
+      typeof agent.inputSafetyMarginTokens !== 'number' ||
+      !Number.isSafeInteger(agent.inputSafetyMarginTokens) ||
+      agent.inputSafetyMarginTokens < 0 ||
+      agent.inputSafetyMarginTokens >= agent.maxInputTokens
+    ) {
+      invalid('agent.maxInputTokens');
     }
     if (typeof cli.stream !== 'boolean') invalid('cli.stream');
     if (
@@ -347,6 +371,8 @@ export function resolveConfig(
       agent: {
         maxModelRetries: agent.maxModelRetries,
         maxToolResultTokens: agent.maxToolResultTokens,
+        maxInputTokens: agent.maxInputTokens,
+        inputSafetyMarginTokens: agent.inputSafetyMarginTokens,
       },
       cli: { stream: cli.stream },
       logging: { level: logging.level as LogLevel },

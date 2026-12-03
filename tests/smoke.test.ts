@@ -60,13 +60,15 @@ test('编译后CLI入口可显示帮助/版本，导入时不执行且不需模�
     { env: {} },
   );
   assert.match(help.stdout, /easy-agent chat/);
+  assert.match(help.stdout, /\/mcp/);
+  assert.match(help.stdout, /\/skills/);
   assert.equal(help.stderr, '');
   const version = await execFileAsync(
     process.execPath,
     [bin.pathname, '--version'],
     { env: {} },
   );
-  assert.equal(version.stdout.trim(), 'easy-agent 0.1.0');
+  assert.equal(version.stdout.trim(), 'easy-agent 0.2.0');
   assert.equal(version.stderr, '');
   const imported = await execFileAsync(
     process.execPath,

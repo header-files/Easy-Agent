@@ -17,6 +17,7 @@ import type {
   ToolResultData,
 } from '../src/harness/contracts/tool/index.ts';
 import {
+  ContextBudgetError,
   DefaultContextManager,
   TEXT_ONLY_MODEL_CAPABILITIES,
 } from '../src/runtime/context/index.ts';
@@ -192,6 +193,77 @@ test('Token预算只裁剪派生视图并优先保留最新工具结果', () => 
   if (oldData.content[0]?.type === 'text') {
     assert.equal(oldData.content[0].text.length, 504);
   }
+});
+
+test('整体预算保留当前用户任务及完整Assistant Tool Call与Result协议组', () => {
+  const manager = new DefaultContextManager();
+  const protectedMessages = [
+    { role: 'system' as const, content: 'a'.repeat(265) },
+    { role: 'system' as const, content: 'b'.repeat(265) },
+  ];
+  const currentUser = { role: 'user' as const, content: 'current task' };
+  const activationCall = {
+    role: 'assistant' as const,
+    content: null,
+    toolCalls: [
+      {
+        id: 'call',
+        name: 'activate_skill',
+        argumentsJson: '{"skillId":"skill"}',
+      },
+    ],
+  };
+  const activationResult = {
+    role: 'tool' as const,
+    toolCallId: 'call',
+    content: '{"skillId":"skill","activated":true}',
+  };
+  const current = [currentUser, activationCall, activationResult];
+  const requiredCharacters =
+    530 +
+    currentUser.content.length +
+    activationCall.toolCalls[0]!.id.length +
+    activationCall.toolCalls[0]!.name.length +
+    activationCall.toolCalls[0]!.argumentsJson.length +
+    activationResult.content.length;
+  const request = {
+    modelId: 'local/text',
+    messages: [
+      { role: 'user' as const, content: 'old task'.repeat(100) },
+      { role: 'assistant' as const, content: 'old answer'.repeat(100) },
+      ...current,
+    ],
+    protectedMessages,
+    capabilities: TEXT_ONLY_MODEL_CAPABILITIES,
+    tokenBudget: {
+      maxToolResultTokens: 1_000,
+      maxInputTokens: requiredCharacters,
+      charactersPerToken: 1,
+    },
+  };
+  const projected = manager.project(request);
+  assert.deepEqual(
+    projected.messages.map((message) => message.role),
+    ['system', 'system', 'user', 'assistant', 'tool'],
+  );
+  assert.equal(projected.messages[2]?.content, 'current task');
+  assert.equal(
+    projected.messages[3]?.role === 'assistant'
+      ? projected.messages[3].toolCalls?.[0]?.id
+      : undefined,
+    'call',
+  );
+  assert.throws(
+    () =>
+      manager.project({
+        ...request,
+        tokenBudget: {
+          ...request.tokenBudget,
+          maxInputTokens: requiredCharacters - 1,
+        },
+      }),
+    ContextBudgetError,
+  );
 });
 
 test('极小预算、多条省略和Artifact引用共享严格文本上限', () => {

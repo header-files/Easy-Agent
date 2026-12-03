@@ -36,7 +36,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 这张图是**职责组织图，不是执行请求调用链**。Harness 不是 Execution 与 Runtime 之间的必经中间件；Composition / Bootstrap 负责装配，不负责运行用户任务。各模块通过必要的契约直接协作。
 
-**Phase 0、Logging、Phase 1.1～1.6、Phase 2.1、Phase 2.2、[Phase 2.4](phase-2.4.md) 与 [Phase 2.5](phase-2.5.md) 已完成；Phase 2.3 HTTP/SSE 仍暂缓。** Phase 2.5 的本机（darwin）验收和跨平台限制见 [验收报告](phase-2.5-acceptance.md)。
+**Phase 0、Logging、Phase 1 与 [Phase 2](phase-2.md) 已完成；Phase 2 对应第二个 MVP `v0.2.0`。Phase 2.3 HTTP/SSE 经确认延期且未实现。** Phase 2.5/2.6 的本机（darwin）验收和跨平台限制见各自验收报告。
 
 ## 2. 核心模块职责
 
@@ -70,7 +70,7 @@ SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同
 
 ### 2.5 Runtime
 
-具体能力按领域划分，例如 Model、Tool、MCP、Artifact、Context、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/model/` 提供两个文本-only Provider Adapter 与 Model Registry/Router；`src/runtime/tool/` 提供 Registry/Executor、Execution Binding、富结果事实与受控内置工具；`src/runtime/mcp/` 提供 SDK/Transport、Client Manager、Tool Adapter/Generation、严格持久化 Registry、Workspace 写安全、Artifact 结果与动态管理；`src/runtime/artifact/` 保存不可变 Blob；`src/runtime/context/` 按模型能力和 Token Budget 生成请求级派生 ToolResult。Composition 只在有效持久化安全链路下发布 MCP Tool，并显式装配 Context/Capabilities。模型与工具不自行互相调用，循环策略仍由 Execution 的 DefaultAgentLoop 实现。
+具体能力按领域划分，例如 Model、Tool、MCP、Artifact、Context、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/model/` 提供文本 Provider 与 Registry/Router；`src/runtime/tool/` 提供 Registry/Executor、Binding、富结果事实与受控工具；`src/runtime/mcp/` 提供 Transport、Generation、Registry 与 Workspace 写安全；`src/runtime/artifact/` 保存不可变 Blob；`src/runtime/context/` 生成有整体预算和受保护 contribution 的请求派生视图，并把当前用户任务及其 Tool 协议段作为不可拆边界；`src/runtime/skill/` 提供本地 Parser/Discovery/Generation/Registry/Binding/Activation/Resource/Staging，让激活预检复用 Default Loop 的实际 Context 投影实现，并从当前 Workspace Registry 动态派生 Workspace 发现根。Application 在精确注册时按 Runtime 单次根上限分批重新定位候选，CLI 只公开 Global 与当前 Session Workspace 的 Skill 视图。正式 MCP/Skill 管理都依赖有效持久化安全链路。模型与工具不自行互相调用，循环策略仍由 Execution 的 DefaultAgentLoop 实现。
 
 ### 2.6 Composition / Bootstrap
 

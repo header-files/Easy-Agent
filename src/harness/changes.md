@@ -99,3 +99,10 @@
 - 影响范围：Agent 公共接口、契约测试、新模块及 Harness 父文档；复用现有 AgentLoopContext、ExecutionEvent/Result 和 ModelParameters，不修改 Phase 1.1–1.4 公共接口。
 - 依据/验证：独立严格类型检查通过，`node --test tests/agent-management-contracts.test.ts` 6 项通过，定向 ESLint 与格式检查通过；基础契约验证完成后交接 Agent 实现阶段。
 - 现行说明：[Agent Contracts](contracts/agent/README.md)、[唯一阶段方案](../../docs/phase-1.5.md)；跨模块摘要见 [项目变更记录](../../docs/changes.md)。
+
+### 2026-12-02 — Phase 2.6 最小通用契约扩展
+
+- 主题 ID：`harness.skill-support.phase-2.6`
+- 变更前：Context 无受保护 contribution/整体预算，Session submit 无显式激活意图。
+- 变更后：仅增加可选通用字段；Skill Registry、Generation、Activation 和 Persistence 类型仍留在 Runtime/Application。
+- 原因与影响：支持本地 Skill 而不把产品能力耦合进 Harness 或破坏自定义 Loop/Agent。

@@ -8,6 +8,7 @@ import { WorkspaceLifecycleCoordinator } from './lifecycle-coordinator.ts';
 import {
   parseMcpRecord,
   parseSessionEvent,
+  parseSkillRecord,
   parseWorkspaceRecord,
 } from './operation-writer.ts';
 import { readJsonlFile } from './jsonl-store.ts';
@@ -24,6 +25,7 @@ import type {
   SessionEventDraft,
   WorkspaceRecordDraft,
   McpRecordDraft,
+  SkillRecordDraft,
 } from './session-write-coordinator.ts';
 import type { CommitOutcome } from './session-write-coordinator.ts';
 
@@ -44,6 +46,10 @@ export interface PersistenceRuntime {
   ): Promise<CommitOutcome>;
   commitMcpRecords(
     drafts: readonly McpRecordDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome>;
+  commitSkillRecords(
+    drafts: readonly SkillRecordDraft[],
     hooks?: DurableFsHooks,
   ): Promise<CommitOutcome>;
   commitSessionAndWorkspace(
@@ -171,6 +177,8 @@ export async function openPersistenceRuntime(
   await ensureDir(layout.sessionsDir);
   await ensureDir(layout.workspacesDir);
   await ensureDir(layout.mcpDir);
+  await ensureDir(layout.skillsDir);
+  await ensureDir(layout.skillGenerationsDir);
   await ensureDir(layout.artifactsDir);
 
   let lock: WriteLock;
@@ -251,6 +259,19 @@ export async function openPersistenceRuntime(
       projections.artifactReferences.clear();
       for (const [k, v] of next.artifactReferences)
         projections.artifactReferences.set(k, v);
+      projections.skills.clear();
+      for (const [k, v] of next.skills) projections.skills.set(k, v);
+      projections.workspaceSkillRefs.clear();
+      for (const [k, v] of next.workspaceSkillRefs)
+        projections.workspaceSkillRefs.set(k, v);
+      projections.sessionSkillSelections.clear();
+      for (const [k, v] of next.sessionSkillSelections)
+        projections.sessionSkillSelections.set(k, v);
+      projections.skillActivations.splice(
+        0,
+        projections.skillActivations.length,
+        ...next.skillActivations,
+      );
     };
 
     const reapplyColdInterrupts = (state: ProjectionState): void => {
@@ -299,6 +320,8 @@ export async function openPersistenceRuntime(
         ),
       commitMcpRecords: (drafts, hooks) =>
         ioGate.withCommit(() => coordinator.commitMcpRecords(drafts, hooks)),
+      commitSkillRecords: (drafts, hooks) =>
+        ioGate.withCommit(() => coordinator.commitSkillRecords(drafts, hooks)),
       commitSessionAndWorkspace: (
         sessionId,
         sessionDrafts,
@@ -432,6 +455,18 @@ async function seedSequences(
     }
   }
   coordinator.seedMcpSequence(maxMcp);
+
+  const skillRegistry = await readJsonlFile(
+    layout.skillRegistryFile,
+    parseSkillRecord,
+  );
+  let maxSkill = 0;
+  for (const record of skillRegistry.records) {
+    if (committed.has(record.transactionId) && record.sequence > maxSkill) {
+      maxSkill = record.sequence;
+    }
+  }
+  coordinator.seedSkillSequence(maxSkill);
 
   let sessions: string[];
   try {

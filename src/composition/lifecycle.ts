@@ -1,8 +1,10 @@
 import {
   AgentApplicationError,
   hasMcpManagement,
+  hasSkillManagement,
   type AgentApplicationService,
   type McpManagementApplicationService,
+  type SkillManagementApplicationService,
 } from '../application/index.ts';
 import type { SessionExecution } from '../harness/contracts/agent/index.ts';
 
@@ -13,6 +15,11 @@ interface ManagedLifecycle<T> {
   stop(): Promise<void>;
 }
 
+export function manageLifecycle(
+  delegate: McpManagementApplicationService & SkillManagementApplicationService,
+): ManagedLifecycle<
+  McpManagementApplicationService & SkillManagementApplicationService
+>;
 export function manageLifecycle(
   delegate: McpManagementApplicationService,
 ): ManagedLifecycle<McpManagementApplicationService>;
@@ -184,6 +191,70 @@ export function manageLifecycle(
       listMcpToolCallTraces(id) {
         check();
         return delegate.listMcpToolCallTraces(id);
+      },
+    };
+    Object.assign(service, management);
+  }
+  if (hasSkillManagement(delegate)) {
+    const management: Omit<
+      SkillManagementApplicationService,
+      keyof AgentApplicationService
+    > = {
+      discoverSkills(query) {
+        check();
+        return track(Promise.resolve(delegate.discoverSkills(query)));
+      },
+      listSkills(query) {
+        check();
+        return track(Promise.resolve(delegate.listSkills(query)));
+      },
+      getSkill(id) {
+        check();
+        return track(Promise.resolve(delegate.getSkill(id)));
+      },
+      registerSkill(input) {
+        check();
+        return track(Promise.resolve(delegate.registerSkill(input)));
+      },
+      enableSkill(id) {
+        check();
+        return track(Promise.resolve(delegate.enableSkill(id)));
+      },
+      disableSkill(id) {
+        check();
+        return track(Promise.resolve(delegate.disableSkill(id)));
+      },
+      refreshSkill(input) {
+        check();
+        return track(Promise.resolve(delegate.refreshSkill(input)));
+      },
+      removeSkill(id) {
+        check();
+        return track(Promise.resolve(delegate.removeSkill(id)));
+      },
+      setSessionSkills(sessionId, registrationIds) {
+        check();
+        return track(
+          Promise.resolve(
+            delegate.setSessionSkills(sessionId, registrationIds),
+          ),
+        );
+      },
+      getSessionSkills(sessionId) {
+        check();
+        return delegate.getSessionSkills(sessionId);
+      },
+      submitWithSkill(sessionId, registrationId, input, options) {
+        check();
+        const execution = delegate.submitWithSkill(
+          sessionId,
+          registrationId,
+          input,
+          options,
+        );
+        active.set(execution, sessionId);
+        void execution.result.finally(() => active.delete(execution));
+        return execution;
       },
     };
     Object.assign(service, management);

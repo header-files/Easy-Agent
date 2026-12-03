@@ -29,11 +29,13 @@ export const help = `用法：easy-agent chat [选项]
           /sessions 列出 Session，/session <id|前缀> 切换（前缀须唯一）；
           /executions [id] 查询当前 Session 的历史 Execution；
           /workspace status|list|register|create|use|recover；
+          /mcp 管理 MCP Server、工具与调用 Trace；
+          /skills 管理当前 Session 可见 Skill，/skill 显式执行已选 Skill；
           /tools [name,...|all] 选择下次 /new 的工具集合；
           /new [workspaceId] 新建 Session，/exit 退出，Ctrl+C 取消当前任务。
 多行输入：交互粘贴会合并为一轮；也可用行尾 \\ 续行，或三引号（""" / '''）块。
 写文件与 Terminal 默认需要审批；Terminal 不是强文件系统沙箱。
-配置 persistence.dataDir 时启动可恢复已有 Session 并继续会话。
+配置 persistence.dataDir 时可恢复 Session、Workspace、MCP 与 Skill Registry。
 `;
 
 export function parseChatArguments(args: readonly string[]): ChatArguments {

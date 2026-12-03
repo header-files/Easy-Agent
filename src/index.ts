@@ -11,6 +11,7 @@ export * from './harness/contracts/artifact/index.ts';
 export * from './runtime/artifact/index.ts';
 export * from './harness/contracts/context/index.ts';
 export * from './runtime/context/index.ts';
+export * from './runtime/skill/index.ts';
 export * from './harness/contracts/model/index.ts';
 export {
   DefaultModelRegistry,

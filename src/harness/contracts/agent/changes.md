@@ -24,3 +24,9 @@
 - 修改原因：Phase 2.1 需要稳定的 Session 模型选择接口供 Application/CLI 使用。
 - 影响范围：SessionAgent 契约、DefaultSessionAgent、Application Service。
 - 验证：契约类型检查与相关离线测试通过。
+
+### 2026-12-02 — 可选显式 Skill 激活标识
+
+- 变更前：SessionSubmitOptions 只表达 config 覆盖。
+- 变更后：增加可选 `activateSkillId`，仅作为产品意图；Harness 不定义 Skill 生命周期。
+- 兼容性：可选字段不改变旧 Agent 实现的 Session/Execution 语义。

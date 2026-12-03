@@ -561,3 +561,79 @@
 - 原因与兼容：修复用户第二轮五项问题。新增通用事件及可选配置，不把 MCP 放进 Harness；旧日志 Outcome 为 unclassified；外部边界前后的事务窄窗口保守 unknown，绝不重放。
 - 最新验收：426/426，0 failed/cancelled/skipped；typecheck/lint/build 通过。首次 416 与第一轮 420 为历史快照，现行文档统一引用最新验收。
 - 关联：[MCP](../src/runtime/mcp/changes.md)、[Tool](../src/runtime/tool/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Application](../src/application/changes.md)、[验收报告](phase-2.5-acceptance.md)。
+
+### 2026-12-02 — Phase 2.6.1 Agent Skills Parser / Validator
+
+- 主题 ID：`delivery.phase-2.6.1`
+- 变更前：Skill 只存在于架构职责和 Phase 2.6 设计，没有本地输入解析实现。
+- 变更后：新增独立 Runtime Skill 模块，按 Agent Skills 规范安全读取和验证 `SKILL.md`，提供受限 YAML 1.2、Markdown Instructions、标准字段、目录入口检查和结构化诊断。
+- 原因与边界：正式开始 Phase 2.6，但严格停在 2.6.1；解析不会发现、注册、信任、启用、激活或执行 Skill，`allowed-tools` 不改变 Tool/Approval 安全语义。
+- 影响范围：Runtime Skill、根公共导出、`yaml` 生产依赖、架构现状和单元测试；其他公共契约不变。
+- 关联：[Phase 2.6](phase-2.6.md)、[Skill README](../src/runtime/skill/README.md)、[Skill 变更记录](../src/runtime/skill/changes.md)。
+
+### 2026-12-02 — Phase 2.6.2～2.6.12 本地 Agent Skills 全链路
+
+- 主题 ID：`delivery.phase-2.6.2-2.6.12`
+- 变更前：仅有 2.6.1 Parser/Validator。
+- 变更后：完成受限发现、不可变 Generation、事务 Registry/信任、Execution Binding/Lease、统一激活、Resource Reader、审批式 Staging、受保护 Context、Application/CLI 和故障/端到端测试。
+- 十一项决策：正式管理要求 dataDir；UUID Registration；Generation 不自动 GC；控制工具按 Execution Snapshot 条件可见；整体预算可配置并保守估算；不实现远程安装、自动更新、依赖管理、独立 Sandbox、HTTP API 或 Phase 3。
+- 状态：代码和测试已进入 2.6.12 验收，按设计要求仅在项目负责人确认后标记 Phase 2.6 完成。
+- 关联：[Phase 2.6](phase-2.6.md)、[Skill](../src/runtime/skill/README.md)、[Persistence](../src/runtime/persistence/changes.md)、[Context](../src/runtime/context/changes.md)、[Tool](../src/runtime/tool/changes.md)、[Application](../src/application/changes.md)、[Composition](../src/composition/changes.md)。
+
+### 2026-12-03 — Phase 2.6 依赖安全复核与负责人确认进展
+
+- 主题 ID：`delivery.phase-2.6.2-2.6.12`
+- 变更前：锁文件解析到 `cross-spawn@7.0.6`，命中 GHSA-ghv9-86vm-4v8m；Phase 2.6 的 Generation GC、Token 估算默认值和跨平台验收状态仍待确认。
+- 变更后：在既有 `^7.0.5`/`^7.0.6` 兼容范围内将传递依赖更新到 `cross-spawn@7.1.2`，不升级 MCP SDK、不新增顶层依赖；负责人接受前三项设计/验收取舍，正式里程碑状态仍待最终确认。
+- 修改原因：负责人明确授权修复第 4 项安全告警，并接受第 1～3 项待确认事项。
+- 影响范围：`package-lock.json`、Phase 2.6 验收记录；运行时公共契约、十一项设计决策和功能范围不变。
+- 验证：`npm audit --omit=dev` 为 0 vulnerabilities；完整工程检查和回归测试结果见 [Phase 2.6 验收报告](phase-2.6-acceptance.md)。
+
+### 2026-12-03 — Phase 2.6 契约阻断与安全复查修复
+
+- 主题 ID：`delivery.phase-2.6.2-2.6.12`
+- 变更前：Skill Registry 可能在 COMMITTED 后刷新失败时继续使用旧 Projection；Skill 控制工具绕过 `allowedNames`；脚本逐文件写最终目录；FIFO 可阻塞发现；CLI 信任流程缺少完整清单、差异和交互确认。
+- 变更后：Registry 在 Journal 重放成功前冻结并 fail-closed；Execution Tool Scope 只能收窄 allowlist；Staging 临时目录完整校验后原子发布；特殊文件 non-blocking 拒绝；Application 提供完整候选文件/失败诊断，CLI 展示内容和 Refresh diff 后绑定 digest 确认。
+- 修改原因：修复复查确认的两个 P1 契约问题和三个 P2 安全/验收缺口，恢复 Transaction Journal、Tool Selection 和 Phase 2.6 信任边界。
+- 影响范围：Runtime Skill/Persistence、Execution Loop、Application/CLI、专项测试和阶段验收；无 Event/Journal 格式迁移，不扩大 Phase 2.6 范围。
+- 关联：[Skill](../src/runtime/skill/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Execution](../src/execution/changes.md)、[Application](../src/application/changes.md)、[CLI](../src/application/cli/changes.md)。
+
+### 2026-12-03 — Phase 2.6 第二轮复验：预算一致性、根诊断与故障矩阵
+
+- 主题 ID：`delivery.phase-2.6.2-2.6.12`
+- 变更前：激活预算漏算真实受保护消息包装，可能先提交激活再在模型投影失败；Runtime 根级发现诊断未穿透 Application/CLI；Resource、Staging、Activation、Lease 的专项故障矩阵不完整。
+- 变更后：Skill 激活与 Default Loop 共享 Context 投影实现并在提交前校验完整受保护内容；发现返回原子候选/根诊断快照；补齐故障注入与并发测试。测试又发现并修复 Staging activity 登记晚于 intent I/O 的超时竞态，复制/发布边界现协作检查取消。
+- 修改原因：关闭一个 P1 验收阻断和两个 P2 验收完整性缺口，并以真实故障路径验证 fail-closed。
+- 影响范围：Runtime Skill、Application/CLI、Composition、架构/阶段文档和专项测试；无 Journal 格式迁移，不扩展 Phase 2.6 范围。
+- 验证：Skill 专项 26/26、全仓 455/455，typecheck/lint/format/build、`git diff --check` 与 `npm audit --omit=dev` 全部通过；0 vulnerabilities。
+- 关联：[Skill](../src/runtime/skill/changes.md)、[Application](../src/application/changes.md)、[CLI](../src/application/cli/changes.md)、[Composition](../src/composition/changes.md)、[验收报告](phase-2.6-acceptance.md)。
+
+### 2026-12-03 — Phase 2.6 第三轮复验：Context 协议、动态 Workspace 根与 Source
+
+- 主题 ID：`delivery.phase-2.6.2-2.6.12`
+- 变更前：总预算可删除当前 user 与 assistant tool call，只留孤立 Tool Result；Workspace Skill 根冻结在 Bootstrap；CLI list/info 不展示 Source 路径。
+- 变更后：当前用户任务到请求末尾成为不可拆协议段，超限 fail-closed；模型激活预检加入最小 Tool 往返；Workspace 根按当前 Registry 动态派生；CLI 分开显示 Source 与 Source State。
+- 修改原因：修复两个 P1 运行契约问题和一个 P2 管理验收缺口。
+- 影响范围：Runtime Context/Skill、Application/CLI、Composition、专项测试和阶段文档；Journal、权限、安全决策与阶段范围不变。
+- 验证：Skill 专项 27/27、全仓 457/457，typecheck/lint/format/build 全部通过；0 failed / cancelled / skipped / todo。
+- 关联：[Context](../src/runtime/context/changes.md)、[Skill](../src/runtime/skill/changes.md)、[Application](../src/application/changes.md)、[CLI](../src/application/cli/changes.md)、[Composition](../src/composition/changes.md)、[验收报告](phase-2.6-acceptance.md)。
+
+### 2026-12-03 — Phase 2.6 第四轮复验：精确候选批次与 Session 可见范围
+
+- 主题 ID：`delivery.phase-2.6.2-2.6.12`
+- 变更前：注册把动态派生的全部 Skill 根一次提交给 Runtime，超过 16 根后精确候选被清空；CLI `/skills list` 展示所有 Workspace Registration。
+- 变更后：Application 按单次根限制分批匹配 `discoveryId`，不放宽 Runtime 安全上限；CLI 列表与注册预览限定 Global + 当前 Session Workspace。
+- 修改原因：修复一个 P1 可用性阻断和一个 P2 Workspace 信息隔离缺口。
+- 影响范围：Application/CLI、架构/阶段文档和专项测试；Runtime Discovery、Journal、权限与阶段范围不变。
+- 验证：Skill 专项 28/28、CLI 23/23、全仓 459/459，typecheck/lint/build 通过；0 failed / cancelled / skipped / todo。
+- 关联：[Application](../src/application/changes.md)、[CLI](../src/application/cli/changes.md)、[验收报告](phase-2.6-acceptance.md)。
+
+### 2026-12-03 — Phase 2 第二个 MVP 收尾并定版 v0.2.0
+
+- 主题 ID：`milestone.phase-2.v0.2.0`
+- 变更前：Phase 2.1、2.2、2.4、2.5 已完成，Phase 2.6 代码和四轮复验通过但仍标记等待负责人确认；包版本和首页仍为 `0.1.0`，缺少 Phase 2 总验收与 Release Notes，部分现行文档仍把 Skills 写成未完成或显示过期的 447 项测试。
+- 变更后：项目负责人确认 Phase 2.6 和 Phase 2 正式完成；Phase 2.1、2.2、2.4、2.5、2.6 共同构成第二个 MVP `v0.2.0`。`package.json` / `package-lock.json`、CLI 版本烟测与 MCP Client handshake 元数据升至 `0.2.0`，新增 [Phase 2 总验收](phase-2.md) 与 [v0.2.0 Release Notes](releases/v0.2.0.md)，同步更新 README、路线图、架构、开发规范和 Runtime/Skill 现行状态。
+- 范围说明：Phase 2.3 HTTP/SSE 是经确认延期项，不属于 `v0.2.0` 已实现能力；本轮不创建/推送 Git Tag，不发布 GitHub Release，也不进入后续阶段。
+- 已知限制：darwin 完成原生端到端与故障矩阵；Linux/Windows 未完成原生矩阵。没有 OS Sandbox、自动 Loop/队列恢复、Inbox/Steer、Memory、多 Agent、MCP 高级能力或远程 Skill 管理。
+- 验证：里程碑收尾执行 typecheck、lint、format、build、全仓测试、Skill 专项、生产依赖审计、源码/构建 CLI `--help` 与 `--version`；最终结果记录于 [Phase 2 总验收](phase-2.md)。
+- Git 状态：收尾时 `main` 的 HEAD 为 `7164e54`（与 `origin/main` 一致），Phase 2.6 及里程碑文档仍为未提交工作区变更；必须先形成经确认的提交，才具备在该提交上创建 `v0.2.0` Tag 的条件。

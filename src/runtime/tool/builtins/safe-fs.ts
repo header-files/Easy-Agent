@@ -225,6 +225,45 @@ export async function writeFileExclusive(
   await handle.close();
 }
 
+/** Binary variant used by immutable Skill staging; still exclusive and no-follow. */
+export async function writeFileBytesExclusive(
+  absolute: string,
+  content: Uint8Array,
+  rootPath?: string,
+): Promise<void> {
+  if (!(content instanceof Uint8Array))
+    throw new TypeError('Bytes are required.');
+  if (rootPath !== undefined) {
+    await assertNoSymlinkComponents(rootPath, path.dirname(absolute));
+  }
+  let handle: FileHandle;
+  try {
+    handle = await fs.open(
+      absolute,
+      openFlags(
+        fs.constants.O_WRONLY,
+        fs.constants.O_CREAT | fs.constants.O_EXCL,
+      ),
+      0o600,
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ELOOP') {
+      throw new WorkspaceError('invalid_path');
+    }
+    throw error;
+  }
+  try {
+    await assertNotSymlinkHandle(handle);
+    await handle.writeFile(content);
+    await handle.sync();
+  } catch (error) {
+    await handle.close().catch(() => {});
+    await fs.unlink(absolute).catch(() => {});
+    throw error;
+  }
+  await handle.close();
+}
+
 /**
  * Replace an existing regular file by writing a sibling temp then renaming.
  * Failure before rename leaves the original file intact.

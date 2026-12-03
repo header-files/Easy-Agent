@@ -12,11 +12,13 @@ import {
   type PreparedTransaction,
   type McpRegistryRecord,
   type SessionEventEnvelope,
+  type SkillRegistryRecord,
   type WorkspaceRegistryRecord,
 } from './types.ts';
 
 const WORKSPACE_SCOPE = '__workspace_registry__';
 const MCP_SCOPE = '__mcp_registry__';
+const SKILL_SCOPE = '__skill_registry__';
 
 export type CommitOutcome =
   | { status: 'committed'; transactionId: string }
@@ -39,6 +41,11 @@ export interface McpRecordDraft {
   payload: unknown;
 }
 
+export interface SkillRecordDraft {
+  type: string;
+  payload: unknown;
+}
+
 /**
  * Runtime-level manager: global journal serialization + per-session FIFO queues
  * and sequence allocation. Workspace registry sequences are allocated separately.
@@ -50,6 +57,7 @@ export class SessionWriteCoordinator {
   private readonly sessionSequences = new Map<string, number>();
   private workspaceSequence = 0;
   private mcpSequence = 0;
+  private skillSequence = 0;
   private readonly committedIds = new Set<string>();
   /** Scopes frozen after COMMIT_UNCERTAIN until process restart / recovery. */
   private readonly frozenScopes = new Set<string>();
@@ -91,6 +99,10 @@ export class SessionWriteCoordinator {
 
   seedMcpSequence(lastSequence: number): void {
     if (lastSequence > this.mcpSequence) this.mcpSequence = lastSequence;
+  }
+
+  seedSkillSequence(lastSequence: number): void {
+    if (lastSequence > this.skillSequence) this.skillSequence = lastSequence;
   }
 
   async commitSessionEvents(
@@ -227,6 +239,51 @@ export class SessionWriteCoordinator {
       });
       return this.commitPreparedFixed(
         [MCP_SCOPE],
+        {
+          transactionId,
+          state: 'PREPARED',
+          schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+          operations,
+          createdAt: timestamp,
+        },
+        hooks,
+      );
+    });
+  }
+
+  async commitSkillRecords(
+    drafts: readonly SkillRecordDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome> {
+    if (drafts.length === 0) {
+      return {
+        status: 'not_prepared',
+        error: new PersistenceError('invalid_request'),
+      };
+    }
+    return this.enqueueSession(SKILL_SCOPE, async () => {
+      const frozen = this.rejectIfFrozen(SKILL_SCOPE);
+      if (frozen) return frozen;
+      const transactionId = randomUUID();
+      const timestamp = new Date().toISOString();
+      const operations: PersistOperation[] = drafts.map((draft) => {
+        const record: SkillRegistryRecord = {
+          id: randomUUID(),
+          sequence: ++this.skillSequence,
+          transactionId,
+          type: draft.type,
+          payload: structuredClone(draft.payload),
+          timestamp,
+          schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+        };
+        return {
+          operationId: randomUUID(),
+          target: 'skill_registry',
+          record,
+        };
+      });
+      return this.commitPreparedFixed(
+        [SKILL_SCOPE],
         {
           transactionId,
           state: 'PREPARED',

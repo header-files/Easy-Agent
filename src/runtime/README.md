@@ -8,7 +8,7 @@
 
 Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 tool/call 保存；MCP 授权按来源/契约而非连接代次生效，并支持显式更新重新授权；Context 文本预算包含标记与 Artifact 后缀；结果复制与持久化序列化保留合法 JSON 特殊键。细节与回归证据见各能力域 README/changes。
 
-按能力域提供模型、工具、MCP、Skill、Memory、Event、Persistence、Sandbox 等实际运行能力，优先支持独立替换。
+按能力域提供模型、工具、MCP、Skill、Memory、Event、Persistence、Sandbox 等实际运行能力，优先支持独立替换。Phase 2.6 已完成本地 Skill 全链路并纳入 `v0.2.0` 基线。
 
 ## 负责的内容
 
@@ -20,7 +20,8 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 - Artifact：Phase 2.5.7 提供 SHA-256 内容寻址、原子发布、容量/完整性校验与非破坏性孤儿审计。
 - Context：Phase 2.5.8 提供能力感知、受 Token Budget 约束的 ToolResult 请求级派生投影。
 - MCP：Phase 2.5 已完成官方 SDK v2、Transport/协议策略、Client Manager、原子目录/Tool Adapter、Execution Binding、Server Generation、严格持久化 Registry、Workspace 写活动安全、完整多类型结果及 Application/CLI 管理。
-- Skill，以及 Event Bus、Resource、Sandbox 等实际服务，在后续对应阶段开发。
+- Skill：提供 Agent Skills Parser、受限 Discovery、不可变 Generation、Journal Registry/信任、Execution Binding/Lease、Activation、Resource Reader 与审批式 Script Staging。
+- Event Bus、Resource、Sandbox 等其他实际服务，在后续对应阶段开发。
 
 ## 不负责的内容
 
@@ -30,7 +31,7 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 
 ## 当前实现状态
 
-**Logging、Model System、Tool Runtime、Workspace、Approval、Persistence 与最小 Context Manager 已完成，由 Composition 统一装配；MCP Phase 2.5.1～2.5.11 已完成，并仅在有效 dataDir 下正式发布与管理工具。**
+**Logging、Model System、Tool Runtime、Workspace、Approval、Persistence、Context Manager、MCP 与本地 Skill 均已完成并由 Composition 统一装配，构成 Phase 2 / `v0.2.0` Runtime 基线。**
 
 - [`logging/index.ts`](logging/index.ts) 提供供应商无关的 Logger 与 Pino 实现，支持四级结构化日志、错误信息、子 logger、环境级别、stderr 和脱敏，行为详见 [Logging README](logging/README.md)。
 - [`model/index.ts`](model/index.ts) 提供 `OpenAICompatibleModelClient`、`OpenAIResponsesModelClient`、`DefaultModelRegistry` 与 `ModelRouter`，行为详见 [Model README](model/README.md)。
@@ -41,13 +42,14 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 - [`mcp/index.ts`](mcp/index.ts) 提供 MCP 配置、SDK/Transport Adapter、Client Manager、不可变工具目录、稳定名称映射、原子 ToolRegistry 发布、Generation Lease 和严格持久化 Registry；详见 [MCP README](mcp/README.md)。
 - [`artifact/index.ts`](artifact/index.ts) 提供不解释 MCP 的不可变内容寻址 Blob；详见 [Artifact README](artifact/README.md)。
 - [`context/index.ts`](context/index.ts) 提供默认 Context Manager 与当前 Provider 的文本-only 能力声明；详见 [Context README](context/README.md)。
+- [`skill/index.ts`](skill/index.ts) 提供 Parser/Discovery/Generation/Registry/Execution Runtime 与通用控制工具；详见 [Skill README](skill/README.md)。
 - Model 与 Tool 复用既有 Logger，默认提供生命周期日志并允许构造时注入。日志只记录可诊断的白名单元数据；日志故障不改变结果或清理语义。
 
 不新增 Event Bus、Docker/OS 沙箱或 HTTP 事件订阅。
 
 ## 后续实现范围
 
-Phase 2.5 已结束。Artifact 保存原始事实，Context Manager 生成请求级派生视图；当前内置 Provider 仍为文本-only，不实现完整多模态编码或复杂上下文压缩。Phase 2.3 HTTP/SSE 仍暂缓，未自动进入 Phase 2.6 或 Phase 3。
+Phase 2.6 不包含远程 Skill 安装、自动更新、依赖管理或独立 Sandbox。Artifact 保存原始事实，Context Manager 生成请求级派生视图；当前内置 Provider 仍为文本-only，不实现完整多模态编码或复杂上下文压缩。Phase 2.3 HTTP/SSE 仍暂缓，未进入 Phase 3。
 
 ## 协作与边界
 
@@ -74,4 +76,5 @@ Model 与 Tool 分别通过 Harness 的 ModelClient / ToolRegistry / ToolExecuto
 - [MCP 说明](mcp/README.md) / [时间线](mcp/changes.md)
 - [Artifact 说明](artifact/README.md) / [时间线](artifact/changes.md)
 - [Context 说明](context/README.md) / [时间线](context/changes.md)
+- [Skill 说明](skill/README.md) / [时间线](skill/changes.md)
 - [Runtime 变更时间线](changes.md)

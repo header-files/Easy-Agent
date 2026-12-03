@@ -59,7 +59,12 @@ test('配置优先CLI>env>文件>默认，Provider环境引用安全解析且模
     },
     models: ['first/vendor/model', 'native/gpt-4.1-mini'],
     defaultModel: 'first/vendor/model',
-    agent: { maxModelRetries: 0, maxToolResultTokens: 4096 },
+    agent: {
+      maxModelRetries: 0,
+      maxToolResultTokens: 4096,
+      maxInputTokens: 32_768,
+      inputSafetyMarginTokens: 1_024,
+    },
     cli: { stream: true },
     logging: { level: 'warn' },
   });

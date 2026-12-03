@@ -39,7 +39,7 @@ for await (const event of loop.run(context)) {
 }
 ```
 
-构造阶段只注入三个可复用依赖，专属策略来自本次 Context。`run()` 返回惰性 AsyncIterable，创建但未消费时不会读取注册表、发请求或执行工具；启动前直接 return 也没有这些副作用。
+构造阶段注入可复用依赖，专属策略来自本次 Context。Phase 2.6 可选 `ExecutionContextProvider` 只为该 Execution 提供受保护 system contribution 和 Tool Catalog exclude，不把 Skill 类型写入通用 AgentLoopContext，也不能绕过 Session `allowedNames` 增加工具。`run()` 返回惰性 AsyncIterable，创建但未消费时不会读取注册表、发请求或执行工具；启动前直接 return 也没有这些副作用。
 
 ## 本次运行的配置与工具集合
 
@@ -86,6 +86,8 @@ Loop 将同一只读 Binding 交给支持 `bind()` 的 Executor。运行中新�
 | stop 携带工具、tool_calls 没有工具，或无效流/结果 | 抛出明确错误，不执行该批工具，不发 loop_end                |
 
 每批先验证**全部**调用及允许范围，再执行第一项。未允许的工具是 Loop 运行错误，不假造 Phase 1.2 业务错误码。工具逐个输出 tool_start、等待 execute、输出 tool_result，再将包含完整可选 ToolResultData 的消息写入权威历史；没有 Promise.all 并行执行。每次模型请求前由注入的 Context Manager 生成派生副本：文本/JSON 去重、按预算裁剪、图片/音频按当前 Provider 能力传递 Artifact 引用或明确降级。完整 data 不直接传给 Provider。
+
+Execution Tool Scope 在每次 run 的 Binding Snapshot 上运算：Session `allowedNames` 是模型可见工具的权威上限，内部 `forceExclude` 只能进一步移除已注册工具。默认 Skill Runtime 据此在没有 Skill Binding 时隐藏三个控制工具；存在 Binding 时仍必须由 `allowedNames` 允许。无 Selection 的路径保持原目录。
 
 普通 ToolResult.status=error 仍回填 isError=true，并继续该批剩余工具；整批完成后再请求模型。ToolExecutionError（取消/超时）或其他异常直接终止，不回填虚假结果，不执行后续工具，不发 loop_end。
 

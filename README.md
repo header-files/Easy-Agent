@@ -2,13 +2,13 @@
 
 > 一个开箱即用、灵活可扩展的通用 Agent。
 
-**项目状态：Phase 1 MVP（`v0.1.0`）与 Phase 2.1、2.2、2.4、2.5 已完成；Phase 2.3 HTTP/SSE 暂缓。**
+**项目状态：Phase 1（`v0.1.0`）与 Phase 2 第二个 MVP（`v0.2.0`）均已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现。**
 
-Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建和 [Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理。Phase 1 发布说明见 [v0.1.0 Release Notes](docs/releases/v0.1.0.md)。
+Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理和 [Phase 2.6](docs/phase-2.6.md) 本地 Agent Skills。总验收见 [Phase 2 里程碑](docs/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
 
-Phase 2.5 darwin 验收中，类型、Lint、格式、构建全部通过，**416 项测试通过、0 失败、0 跳过**；跨平台限制见 [Phase 2.5 验收报告](docs/phase-2.5-acceptance.md)。
+`v0.2.0` 里程碑在 darwin / Node.js 26 环境完成类型、Lint、格式、构建和端到端回归，**459 项测试通过、0 失败、0 跳过**。MCP/Skill 的故障矩阵、平台限制与剩余风险见各自验收报告。
 
-**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、持久化 Inbox、Steer / Follow-up、自动 Loop/队列恢复、Skill / Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
+**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、持久化 Inbox、Steer / Follow-up、自动 Loop/队列恢复、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
 
 ## 产品定位
 
@@ -29,8 +29,8 @@ Easy Agent 首先是一个能够直接使用的 Agent 产品，同时为开发�
 | 使用方式 | 目标能力                                              | 预计阶段               |
 | -------- | ----------------------------------------------------- | ---------------------- |
 | CLI      | 配置/切换模型、多轮对话、流式输出、Session 切换与取消 | Phase 1.6 + 2.1 已完成 |
-| SDK      | 开发者在应用中调用 Agent                              | Phase 2 逐步完善       |
-| HTTP API | 远程交互及 SSE 流式输出                               | Phase 2                |
+| SDK      | 统一应用服务和公共契约；正式 npm SDK 尚未发布         | Phase 2 已形成内部基线 |
+| HTTP API | 远程交互及 SSE 流式输出                               | 已延期，尚未实现       |
 | Web UI   | 可视化交互                                            | 后续阶段               |
 
 ## 工程使用
@@ -58,7 +58,7 @@ npm test
 | `npm run build`                   | 仅将 `src/` 编译到 `dist/`，不输出测试文件                   |
 | `npm test`                        | 自动先构建，再使用 Node.js 内置测试运行器执行全部离线测试    |
 
-`src/index.ts` 导出 Logger/createLogger、Model/Tool 公共契约、OpenAICompatibleModelClient、DefaultToolRegistry/DefaultToolExecutor、两个 Model Bridge、AgentLoop/Execution/Agent 契约、DefaultAgentLoop、DefaultExecutionEngine、DefaultAgentManager、SessionEventBufferOverflowError、统一 AgentApplicationService、配置解析和 bootstrap。测试保留源码/构建入口 ESM smoke test，并覆盖 Logging、公共模型契约、Adapter 映射、流式工具组装、取消/超时、并发隔离、Tool Runtime、Model Bridge、Loop 闭环/事件/重试/清理、Engine 生命周期/取消/快照、Session FIFO/上下文/取消、观察流与独立结果、配置/装配/CLI、端到端模型工具闭环及日志安全。该私有包尚未作为 Agent SDK 发布。
+`src/index.ts` 统一导出 Logger、Model/Tool/Agent/Execution 公共契约与默认实现、Application Service、Composition/Bootstrap，以及 Workspace、Approval、Persistence、Artifact、Context、MCP 和本地 Skill 能力。测试覆盖基础 Loop/Engine/FIFO 回归、多 Provider、本地受控工具、严格 Journal/Replay、MCP 真实 SDK Fixture、Skill 信任/Generation/Lease/激活/资源/Staging 与 CLI 端到端闭环。该私有包尚未作为正式 Agent SDK 发布。
 
 安装依赖需要访问 npm 源；安装后，上述检查、构建和测试均不需要模型 API Key、网络模型服务或数据库。低层 ModelClient 仍通过构造参数接收 Provider 配置；本地应用在 Composition 配置边界读取 CLI/环境/显式 JSON 文件，不自动加载 `.env`。
 
@@ -100,7 +100,7 @@ node dist/application/cli/bin.js --version
 
 [示例配置](easy-agent.config.example.json) 同时演示 Compatible 与 Responses；Provider 可用 `${ENV_NAME}` 引用进程环境变量（不自动加载 `.env`）。地址、凭据、非法重试次数等由统一配置入口安全校验；连接配置不放入多轮消息历史。
 
-每轮输入等待独立最终结果后再处理下一行。`/model` 管理模型，`/workspace` 管理本地 Workspace，`/mcp` 管理持久化 MCP Server/工具/Trace，`/tools` + `/new` 选择新 Session 可见工具。配置 `persistence.dataDir` 时 Session 与 MCP Registry 可在重启后恢复；未完成 Execution 只标记中断，不自动恢复或重新入队。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入。
+每轮输入等待独立最终结果后再处理下一行。`/model` 管理模型，`/workspace` 管理本地 Workspace，`/mcp` 管理持久化 MCP Server/工具/Trace，`/skills` 管理本地 Skill，`/skill` 显式激活已选 Skill，`/tools` + `/new` 选择新 Session 可见工具。配置 `persistence.dataDir` 时 Session、Workspace、MCP 与 Skill Registry 可在重启后恢复；未完成 Execution 只标记中断，不自动恢复或重新入队。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入。
 
 正文只根据 `output_delta` 实时输出，不重复打印模型事件或工具结果。最终结果是权威答案；观察流异常仍等待最终结果，必要时补足或明确替换此前预览。失败会显示清晰错误，不透传原始堆栈/敏感配置；`--no-stream` 只显示最终答案。详细交互与限制见 [CLI README](src/application/cli/README.md)。
 
@@ -359,8 +359,11 @@ easy-agent/
 │   │   └── agent/                 # Agent Management 契约与就近文档
 │   ├── runtime/
 │   │   ├── logging/               # Logger 门面、Pino 适配与就近文档
-│   │   ├── model/                 # Chat Completions Adapter 与就近文档
-│   │   └── tool/                  # Registry/Executor、Schema 校验和桥接
+│   │   ├── model/ / tool/         # 多 Provider 与统一工具执行链
+│   │   ├── workspace/ / approval/ # 本地工作区、安全协调与审批
+│   │   ├── persistence/           # Journal、Event Log、Projection 与恢复
+│   │   ├── artifact/ / context/   # 不可变结果与模型请求投影
+│   │   └── mcp/ / skill/          # MCP Tools 与本地 Agent Skills
 │   └── composition/               # 配置、Bootstrap、生命周期和安全演示工具
 └── tests/                         # 工程与所有已实现能力的离线验证
 ```
@@ -396,11 +399,18 @@ easy-agent/
 - [Phase 1.5：已完成 Agent Management 与历史验收](docs/phase-1.5.md)
 - [Phase 1.6：已完成 Application Service / Composition / CLI 验收](docs/phase-1.6.md)
 - [v0.1.0 Release Notes](docs/releases/v0.1.0.md)
+- [Phase 2：第二个 MVP 阶段索引与整体验收（v0.2.0）](docs/phase-2.md)
+- [Phase 2.1：多模型与 Provider](docs/phase-2.1.md)
+- [Phase 2.2：Workspace、Approval 与本地工具](docs/phase-2.2.md)
+- [Phase 2.4：Persistence、Journal 与冷启动重建](docs/phase-2.4.md)
+- [Phase 2.5：MCP Tools](docs/phase-2.5.md)
+- [Phase 2.6：本地 Agent Skills](docs/phase-2.6.md)
+- [v0.2.0 Release Notes](docs/releases/v0.2.0.md)
 - [后续功能路线图](docs/roadmap.md)
 - [项目级变更记录](docs/changes.md)
 - 模块就近文档：[Application](src/application/README.md) · [Agent](src/agent/README.md) · [Execution](src/execution/README.md) · [Harness](src/harness/README.md) · [Runtime](src/runtime/README.md) · [Composition](src/composition/README.md)
 
-**Phase 1（Phase 1.1～1.6）MVP `v0.1.0` 已收尾完成。** 后续 Phase 2（持久化、HTTP/SSE、SDK 等）需经明确授权后再启动，`docs/roadmap.md` 不作为自动接续开发清单。
+**Phase 2 第二个 MVP `v0.2.0` 已收尾完成。** Phase 2.3 HTTP/SSE 为明确延期项，不因里程碑完成而视为已实现；任何后续阶段仍需明确授权，`docs/roadmap.md` 不作为自动接续开发清单。
 
 ## 文档维护原则
 

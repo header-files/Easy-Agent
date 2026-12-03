@@ -1,4 +1,4 @@
-import type { ModelMessage } from '../model/index.ts';
+import type { ModelMessage, SystemMessage } from '../model/index.ts';
 
 /** Provider/model input abilities used by context projection. */
 export interface ModelCapabilities {
@@ -17,6 +17,8 @@ export interface ModelCapabilitiesResolver {
 /** A conservative budget for model-visible tool result content. */
 export interface ContextTokenBudget {
   readonly maxToolResultTokens: number;
+  readonly maxInputTokens?: number;
+  readonly safetyMarginTokens?: number;
   /** Deterministic estimate only; no Provider tokenizer is implied. */
   readonly charactersPerToken?: number;
 }
@@ -26,11 +28,13 @@ export interface ContextProjectionRequest {
   readonly messages: readonly ModelMessage[];
   readonly capabilities: ModelCapabilities;
   readonly tokenBudget: ContextTokenBudget;
+  readonly protectedMessages?: readonly SystemMessage[];
 }
 
 export interface ContextProjection {
   readonly messages: readonly ModelMessage[];
   readonly estimatedToolResultTokens: number;
+  readonly estimatedInputTokens?: number;
   readonly truncated: boolean;
 }
 

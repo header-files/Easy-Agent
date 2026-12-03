@@ -27,6 +27,19 @@ export interface DefaultAgentManagerOptions {
   executionIdFactory?: () => string;
   logger?: Logger;
   persistence?: PersistenceBridge;
+  executionPreparation?: ExecutionPreparationProvider;
+}
+
+export interface ExecutionPreparationProvider {
+  prepare(input: {
+    readonly sessionId: string;
+    readonly executionId: string;
+    readonly workspaceId?: string;
+    readonly input: string;
+    readonly explicitActivationId?: string;
+    readonly maxInputTokens: number;
+    readonly safetyMarginTokens: number;
+  }): Promise<{ release(): void | Promise<void> }>;
 }
 
 export interface RestoreSessionInput {
@@ -45,6 +58,8 @@ export class DefaultAgentManager implements AgentManager {
   private readonly executionIdFactory: () => string;
   private readonly logger: Logger | undefined;
   private readonly persistence: PersistenceBridge | undefined;
+  private readonly executionPreparation:
+    ExecutionPreparationProvider | undefined;
 
   constructor(
     engine: ExecutionEngine,
@@ -76,6 +91,7 @@ export class DefaultAgentManager implements AgentManager {
     this.sessionIdFactory = options.sessionIdFactory ?? randomUUID;
     this.executionIdFactory = options.executionIdFactory ?? randomUUID;
     this.persistence = options.persistence;
+    this.executionPreparation = options.executionPreparation;
     try {
       this.logger =
         options.logger === undefined
@@ -123,6 +139,9 @@ export class DefaultAgentManager implements AgentManager {
       ...(this.persistence === undefined
         ? {}
         : { persistence: this.persistence }),
+      ...(this.executionPreparation === undefined
+        ? {}
+        : { executionPreparation: this.executionPreparation }),
       ...(restored ? { restored: true } : {}),
     });
     this.sessions.set(id, session);

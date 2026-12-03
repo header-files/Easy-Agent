@@ -7,6 +7,7 @@ import {
   type McpRegistryRecord,
   type PersistOperation,
   type SessionEventEnvelope,
+  type SkillRegistryRecord,
   type WorkspaceRegistryRecord,
 } from './types.ts';
 
@@ -75,6 +76,25 @@ export async function writeOperation(
       );
     }
     await appendJsonlRecord(layout.mcpRegistryFile, record, hooks);
+    return 'written';
+  }
+
+  if (operation.target === 'skill_registry') {
+    const record = operation.record as SkillRegistryRecord;
+    assertSkillRecord(record);
+    const { records } = await readJsonlFile(
+      layout.skillRegistryFile,
+      parseSkillRecord,
+    );
+    const existing = findById(records, record.id, record);
+    if (existing) return 'skipped';
+    if (records.some((item) => item.sequence === record.sequence)) {
+      throw new PersistenceError(
+        'conflict',
+        `Skill registry sequence ${record.sequence} already used.`,
+      );
+    }
+    await appendJsonlRecord(layout.skillRegistryFile, record, hooks);
     return 'written';
   }
 
@@ -151,6 +171,21 @@ export async function verifyCommittedOperations(
       }
       continue;
     }
+    if (operation.target === 'skill_registry') {
+      const record = operation.record as SkillRegistryRecord;
+      const { records } = await readJsonlFile(
+        layout.skillRegistryFile,
+        parseSkillRecord,
+      );
+      const found = findById(records, record.id, record);
+      if (!found) {
+        throw new PersistenceError(
+          'corrupt_store',
+          `Committed Skill operation ${record.id} is missing from Registry.`,
+        );
+      }
+      continue;
+    }
     throw new PersistenceError('corrupt_store');
   }
 }
@@ -190,6 +225,10 @@ function assertMcpRecord(record: McpRegistryRecord): void {
   assertWorkspaceRecord(record);
 }
 
+function assertSkillRecord(record: SkillRegistryRecord): void {
+  assertWorkspaceRecord(record);
+}
+
 export function parseSessionEvent(value: unknown): SessionEventEnvelope {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new PersistenceError('invalid_record');
@@ -214,6 +253,15 @@ export function parseMcpRecord(value: unknown): McpRegistryRecord {
   }
   const record = value as McpRegistryRecord;
   assertMcpRecord(record);
+  return record;
+}
+
+export function parseSkillRecord(value: unknown): SkillRegistryRecord {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new PersistenceError('invalid_record');
+  }
+  const record = value as SkillRegistryRecord;
+  assertSkillRecord(record);
   return record;
 }
 

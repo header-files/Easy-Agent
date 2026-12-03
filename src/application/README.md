@@ -71,6 +71,8 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 
 CLI 支持多轮输入、模型/Workspace/Session 管理及 `/mcp` 管理族。`/mcp servers|server|register|update|enable|disable|remove|reconnect|refresh|tools|tool|trace` 展示实际持久化/运行状态；remove 要求 `confirm`。`/tools <mcp-name>` 与 `/new` 继续复用通用 `allowedNames`，没有 MCP 专用 Session 权限体系。
 
+Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManagement()`：发现、查询、精确摘要确认注册/Refresh、启停、删除、Session Selection 和显式 `submitWithSkill`。基础 `AgentApplicationService` 保持兼容；正式 Skill 管理缺少 Persistence 时 fail-closed。`discoverSkills()` 原子返回 `{ skills, diagnostics }`：候选诊断留在各 Skill，根路径不安全、读取失败或扫描超时等无法归属候选的诊断保留在顶层，CLI 即使候选为空也展示原因。Global 根由 Composition 配置；Workspace 根在每次发现与注册时从当前 WorkspaceManager 动态生成，因此 Bootstrap 后登记/删除的 Workspace 立即生效。注册按 Runtime 的 `maxRoots` 将当前根分为有界批次重新定位精确 `discoveryId`，合法 Workspace 数量超过单次发现上限时不会把已展示候选误报为不存在。返回视图包含 Source 路径、来源状态、Generation/digest 以及完整文件路径/大小/哈希/媒体类型，不返回物理 Generation 存储路径；来源无法完成不可变快照时返回明确 `source_snapshot_failed` 诊断，不静默省略 digest。
+
 仅打印 `output_delta` 作为实时正文，模型原始 text_delta 不重印；模型工具往返按 message_start 划分预览，最终回答一致时不重复打印、缺少后缀时补足。非一致最终结果明确标为替换预览。配置统一由 [Composition](../composition/README.md) 解析，Provider 密钥不进入 Session config 或错误输出。
 
 ## 验证
@@ -82,6 +84,8 @@ CLI 支持多轮输入、模型/Workspace/Session 管理及 `/mcp` 管理族。`
 `node --test tests/phase-2.2-application.test.ts` 覆盖 Workspace 绑定、写文件批准/拒绝与 CLI `/workspace` + 审批交互。完整工程与端到端实测见 [Phase 2.2](../../docs/phase-2.2.md)。
 
 `tests/mcp-application.test.ts` 覆盖脱敏管理视图、全部动态操作、工具目录、错误分类与不保存参数/正文的 Trace；`tests/mcp-cli.test.ts` 覆盖纯 CLI 动态注册 → 选择 → 审批 → 调用 → Trace → 重启 → 再调用。
+
+`tests/skill-runtime.test.ts` 覆盖 Application Skill 管理、根级 Discovery 诊断、Workspace 注册/删除竞态和完整执行链；`tests/cli.test.ts` 验证空候选时仍展示根级错误以及信任/Refresh 交互确认。
 
 ## 后续实现范围
 

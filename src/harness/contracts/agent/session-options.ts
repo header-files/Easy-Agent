@@ -13,6 +13,8 @@ export interface CreateSessionOptions {
 
 /** Partial per-submission override; Loop selection remains fixed for the session. */
 export interface SessionSubmitOptions {
+  /** Explicitly activate one already-selected Skill for this Execution. */
+  activateSkillId?: string;
   config?: {
     model?: {
       name?: string;

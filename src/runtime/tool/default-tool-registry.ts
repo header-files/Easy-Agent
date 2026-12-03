@@ -7,7 +7,10 @@ import type {
   ToolResult,
   ToolSpec,
 } from '../../harness/contracts/tool/index.ts';
-import type { WorkspaceRecordDraft } from '../persistence/index.ts';
+import type {
+  SessionEventDraft,
+  WorkspaceRecordDraft,
+} from '../persistence/index.ts';
 import { compileToolSchema, copyToolSpec } from './tool-validator.ts';
 import { normalizeToolMeta, type ToolRuntimeMeta } from './tool-meta.ts';
 
@@ -54,6 +57,10 @@ export type ToolResultCommitContext = Omit<ToolExecutionContext, 'signal'>;
 
 /** Runtime-only reliable result hook; generic Tool contracts stay persistence-agnostic. */
 export interface ToolResultCommitHook {
+  sessionEvents?(
+    context: ToolResultCommitContext,
+    result: ToolResult,
+  ): readonly SessionEventDraft[];
   workspaceRecords(
     context: ToolResultCommitContext,
     result: ToolResult,
@@ -136,6 +143,8 @@ function prepareRegistration(
     (typeof registration.resultCommit !== 'object' ||
       registration.resultCommit === null ||
       typeof registration.resultCommit.workspaceRecords !== 'function' ||
+      (registration.resultCommit.sessionEvents !== undefined &&
+        typeof registration.resultCommit.sessionEvents !== 'function') ||
       typeof registration.resultCommit.committed !== 'function' ||
       typeof registration.resultCommit.commitFailed !== 'function' ||
       typeof registration.resultCommit.abandoned !== 'function')

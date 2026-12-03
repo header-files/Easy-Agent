@@ -8,6 +8,7 @@ import type {
   ModelCapabilities,
   ModelCapabilitiesResolver,
 } from '../../harness/contracts/context/index.ts';
+import type { SystemMessage } from '../../harness/contracts/model/index.ts';
 import type {
   AgentLoop,
   AgentLoopContext,
@@ -25,7 +26,7 @@ import {
   TextOnlyModelCapabilitiesResolver,
 } from '../../runtime/context/index.ts';
 import { toToolResultMessage } from '../../runtime/tool/model-bridge.ts';
-import { prepare } from './prepare.ts';
+import { prepare, type ExecutionToolScope } from './prepare.ts';
 import { controlledRun, type LoopControl } from './control.ts';
 import { acquireToolBindings } from './tool-bindings.ts';
 import {
@@ -47,6 +48,12 @@ export interface DefaultAgentLoopDeps {
   persistence?: PersistenceBridge;
   contextManager?: ContextManager;
   modelCapabilities?: ModelCapabilitiesResolver;
+  executionContext?: ExecutionContextProvider;
+}
+
+export interface ExecutionContextProvider {
+  toolScope(context: AgentLoopContext): ExecutionToolScope;
+  protectedMessages(context: AgentLoopContext): readonly SystemMessage[];
 }
 
 /** Default policy only: reusable capabilities are supplied by the caller. */
@@ -57,6 +64,7 @@ export class DefaultAgentLoop implements AgentLoop {
   private readonly persistence: PersistenceBridge | undefined;
   private readonly contextManager: ContextManager;
   private readonly modelCapabilities: ModelCapabilitiesResolver;
+  private readonly executionContext: ExecutionContextProvider | undefined;
 
   constructor(
     modelClient: ModelClient,
@@ -71,6 +79,7 @@ export class DefaultAgentLoop implements AgentLoop {
     this.contextManager = deps.contextManager ?? new DefaultContextManager();
     this.modelCapabilities =
       deps.modelCapabilities ?? new TextOnlyModelCapabilitiesResolver();
+    this.executionContext = deps.executionContext;
   }
 
   run(context: AgentLoopContext): AsyncIterable<AgentLoopEvent> {
@@ -97,11 +106,17 @@ export class DefaultAgentLoop implements AgentLoop {
       bindings = acquireToolBindings(this.toolRegistry);
       const toolExecutor =
         this.toolExecutor.bind?.(bindings) ?? this.toolExecutor;
-      const input = prepare(context, bindings);
+      const input = prepare(
+        context,
+        bindings,
+        this.executionContext?.toolScope(context),
+      );
       const prepared = {
         ...input,
         capabilities: this.modelCapabilities.resolve(input.model),
         signal: control.signal,
+        protectedMessages: () =>
+          this.executionContext?.protectedMessages(context) ?? [],
       };
       control.check();
       const counts: Counts = { modelCalls: 0, modelRetries: 0, toolCalls: 0 };
@@ -226,6 +241,7 @@ export class DefaultAgentLoop implements AgentLoop {
   private async *modelRound(
     prepared: ReturnType<typeof prepare> & {
       capabilities: ModelCapabilities;
+      protectedMessages: () => readonly SystemMessage[];
     },
     modelCallIndex: number,
     counts: Counts,
@@ -246,7 +262,10 @@ export class DefaultAgentLoop implements AgentLoop {
           capabilities: prepared.capabilities,
           tokenBudget: {
             maxToolResultTokens: prepared.options.maxToolResultTokens!,
+            maxInputTokens: prepared.options.maxInputTokens!,
+            safetyMarginTokens: prepared.options.inputSafetyMarginTokens!,
           },
+          protectedMessages: prepared.protectedMessages(),
         });
         const request = {
           model: prepared.model,

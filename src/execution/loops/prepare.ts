@@ -19,9 +19,19 @@ export interface DefaultAgentLoopOptions {
   modelTimeoutMs?: number;
   toolTimeoutMs?: number;
   maxToolResultTokens?: number;
+  maxInputTokens?: number;
+  inputSafetyMarginTokens?: number;
 }
 
-export function prepare(context: AgentLoopContext, registry: ToolCatalog) {
+export interface ExecutionToolScope {
+  readonly forceExclude?: readonly string[];
+}
+
+export function prepare(
+  context: AgentLoopContext,
+  registry: ToolCatalog,
+  scope: ExecutionToolScope = {},
+) {
   if (!object(context)) return invalidContext();
   const { input, context: history, config, control } = context;
   if (!object(input) || !object(history) || !object(config) || !object(control))
@@ -49,14 +59,30 @@ export function prepare(context: AgentLoopContext, registry: ToolCatalog) {
     modelTimeoutMs,
     toolTimeoutMs,
     maxToolResultTokens: rawToolResultTokens,
+    maxInputTokens: rawInputTokens,
+    inputSafetyMarginTokens: rawSafetyMargin,
   } = raw;
   const maxModelRetries = retries === undefined ? 2 : retries;
   const maxToolResultTokens =
     rawToolResultTokens === undefined ? 4096 : rawToolResultTokens;
+  const maxInputTokens = rawInputTokens === undefined ? 32_768 : rawInputTokens;
+  const inputSafetyMarginTokens =
+    rawSafetyMargin === undefined ? 1_024 : rawSafetyMargin;
   if (
     typeof maxModelRetries !== 'number' ||
     !Number.isSafeInteger(maxModelRetries) ||
     maxModelRetries < 0
+  )
+    return invalidContext();
+  if (
+    typeof maxInputTokens !== 'number' ||
+    !Number.isSafeInteger(maxInputTokens) ||
+    maxInputTokens <= 0 ||
+    maxInputTokens > 100_000_000 ||
+    typeof inputSafetyMarginTokens !== 'number' ||
+    !Number.isSafeInteger(inputSafetyMarginTokens) ||
+    inputSafetyMarginTokens < 0 ||
+    inputSafetyMarginTokens >= maxInputTokens
   )
     return invalidContext();
   if (
@@ -80,6 +106,8 @@ export function prepare(context: AgentLoopContext, registry: ToolCatalog) {
     DefaultAgentLoopOptions = {
     maxModelRetries,
     maxToolResultTokens,
+    maxInputTokens,
+    inputSafetyMarginTokens,
     ...(modelTimeoutMs === undefined
       ? {}
       : { modelTimeoutMs: modelTimeoutMs as number }),
@@ -114,13 +142,18 @@ export function prepare(context: AgentLoopContext, registry: ToolCatalog) {
     allowed === undefined
       ? definitions
       : definitions.filter((tool) => allowed.includes(tool.name));
-  const allowedNames = new Set(selected.map((tool) => tool.name));
+  if (scope.forceExclude?.some((name) => !names.has(name))) {
+    throw new Error('Execution tool scope references an unregistered tool.');
+  }
+  const excluded = new Set(scope.forceExclude ?? []);
+  const scoped = selected.filter((tool) => !excluded.has(tool.name));
+  const allowedNames = new Set(scoped.map((tool) => tool.name));
   return {
     messages,
     model,
     parameters,
     options,
-    definitions: selected,
+    definitions: scoped,
     allowedNames,
     signal,
     data: history.data,

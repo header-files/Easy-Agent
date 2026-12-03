@@ -306,12 +306,18 @@ export class GuardedToolExecutor implements ToolExecutor {
             : { executionId: executionOptions.executionId }),
         };
         let workspaceRecords;
+        let sessionEvents;
         try {
+          sessionEvents =
+            resultCommit?.sessionEvents?.(commitContext, value) ?? [];
           workspaceRecords = resultCommit?.workspaceRecords(
             commitContext,
             value,
           );
-          if (workspaceRecords && workspaceRecords.length > 0) {
+          if (
+            (workspaceRecords && workspaceRecords.length > 0) ||
+            sessionEvents.length > 0
+          ) {
             if (!this.persistence) {
               throw new PersistenceError(
                 'unavailable',
@@ -319,15 +325,30 @@ export class GuardedToolExecutor implements ToolExecutor {
               );
             }
             if (executionOptions.sessionId) {
-              await this.persistence.requireSessionAndWorkspace(
-                executionOptions.sessionId,
-                [event],
-                workspaceRecords,
-              );
+              if (workspaceRecords && workspaceRecords.length > 0) {
+                await this.persistence.requireSessionAndWorkspace(
+                  executionOptions.sessionId,
+                  [event, ...sessionEvents],
+                  workspaceRecords ?? [],
+                );
+              } else {
+                await this.persistence.requireSessionEvents(
+                  executionOptions.sessionId,
+                  [event, ...sessionEvents],
+                );
+              }
             } else {
+              if (sessionEvents.length > 0) {
+                throw new PersistenceError(
+                  'unavailable',
+                  'Reliable tool result commit requires a Session.',
+                );
+              }
               // Direct ToolExecutor calls have no Session Event Log. They still
               // require a durable settled record before returning the result.
-              await this.persistence.requireWorkspaceRecords(workspaceRecords);
+              await this.persistence.requireWorkspaceRecords(
+                workspaceRecords ?? [],
+              );
             }
           } else {
             await this.persistSession(

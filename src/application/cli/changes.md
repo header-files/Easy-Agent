@@ -23,6 +23,39 @@
 - 验证：`tests/cli.test.ts`、`tests/phase-1.6-integration.test.ts` 通过。
 - 现行说明：[README.md](README.md)。
 
+### 2026-12-02 — Phase 2.6 Skill CLI
+
+- 主题 ID：`application.cli.skill.phase-2.6`
+- 变更前：CLI 只有 Session/Workspace/MCP 管理。
+- 变更后：新增 `/skills` 发现、摘要确认注册/Refresh、查询、启停、删除、`select`/`unselect` Selection，以及 `/skill <id> <message>` 首次请求前显式激活入口。
+- 安全：不静默确认候选变化；删除需 confirm；不提供远程安装、自动更新、依赖安装或脚本执行捷径。
+- 验证：Application 端到端与 CLI 全量回归。
+
+### 2026-12-03 — Skill 信任预览与交互确认
+
+- 主题 ID：`application.cli.skill.phase-2.6`
+- 变更前：register/refresh 接受手工 digest，CLI 未展示完整文件清单、版本差异或针对所展示候选的交互确认。
+- 变更后：register 重新发现并展示完整候选；refresh 展示旧/新 digest、逐文件差异和完整新清单；两者必须收到 `y/yes` 后才把所展示 digest 交给 Application。
+- 修改原因：信任必须绑定用户实际审阅的 Generation 内容，不能把复制摘要等同于完整确认流程。
+- 兼容性：命令参数移除手工 digest；Application 仍以精确 digest 做竞态校验，非 CLI 适配器契约不变。
+- 验证：`tests/cli.test.ts` 覆盖完整清单、差异、确认与准确 digest 提交。
+
+### 2026-12-03 — Discovery 根级失败可见
+
+- 主题 ID：`application.cli.skill.phase-2.6`
+- 变更前：`/skills discover` 只接收候选数组，根目录不安全、读取失败或超时在空结果时被显示为普通的“无 Skill”。
+- 变更后：消费 Application 的原子 `{ skills, diagnostics }` 结果；先显示候选，再显示根级 severity/code/path/message，空候选不再隐藏失败原因。
+- 修改原因：Discovery 的 fail-closed 诊断必须到达用户信任界面。
+- 验证：`tests/cli.test.ts` 空候选根级诊断回归。
+
+### 2026-12-03 — Skill Source 与源状态分开展示
+
+- 主题 ID：`application.cli.skill.phase-2.6`
+- 变更前：list/info 使用 `source=` 显示 SOURCE_MODIFIED 等状态，没有展示已注册来源路径。
+- 变更后：list/info 显示 `source=<sourcePath>` 与独立 `sourceState=<state>`，同时保留 Scope、Workspace、Generation 和 digest。
+- 修改原因：满足 Phase 2.6 管理界面对 Source 的明确验收要求，避免路径与状态同名混淆。
+- 验证：`tests/cli.test.ts` list/info 输出回归。
+
 ### 2026-11-24 — 文档去掉 .env.example 指引
 
 - 主题 ID：`application.local-cli`
@@ -148,3 +181,20 @@
 - 原因：准确表达调用不确定性并防止终端控制序列或换行伪造。
 - 验证：CLI Fake 注入 ESC/换行仍安全输出；完整 426 项通过。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-03 — Skill 列表与注册限定当前 Session 可见范围
+
+- 主题 ID：`application.cli.skill-visibility`
+- 变更前：`/skills list` 无查询参数列出所有 Workspace Registration；`register` 预览重新扫描全部根，既可能泄露其他 Workspace 元数据，也会在根数超过 Runtime 上限时找不到精确候选。
+- 变更后：列表向 Service 传入当前 Session Workspace 并再次过滤为 Global + 当前 Workspace；注册预览只分别发现 Global 与当前 Workspace。
+- 修改原因：CLI 的 Skill 管理视图必须服从当前 Session 作用域，不能因本地管理入口跨 Workspace 展示。
+- 验证：Fake Service 返回 Global、当前与外部 Workspace 三项时只显示前两项；CLI 注册/Refresh 信任确认回归继续通过。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-03 — v0.2.0 帮助文本对齐完整命令面
+
+- 主题 ID：`application.cli.v0.2.0-help`
+- 变更前：交互运行和未知命令提示已包含 `/mcp`、`/skills`、`/skill`，但 `--help` 仍停留在 Phase 2.2 之前，只描述 Session/Workspace/Tool。
+- 变更后：帮助文本补充 MCP 与 Skill 管理命令，并说明 `persistence.dataDir` 恢复 Session、Workspace、MCP 与 Skill Registry。
+- 修改原因：里程碑公开帮助必须与实际命令及 Release Notes 一致。
+- 验证：构建后 CLI smoke test 明确断言 `/mcp`、`/skills` 和 `easy-agent 0.2.0`。

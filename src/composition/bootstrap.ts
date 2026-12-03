@@ -2,6 +2,7 @@ import {
   DefaultAgentApplicationService,
   type AgentApplicationService,
   type McpManagementApplicationService,
+  type SkillManagementApplicationService,
 } from '../application/index.ts';
 import { DefaultAgentManager } from '../agent/index.ts';
 import { DefaultExecutionEngine } from '../execution/engine/index.ts';
@@ -46,6 +47,13 @@ import {
   WorkspaceAccessCoordinator,
   WorkspaceManager,
 } from '../runtime/workspace/index.ts';
+import {
+  createSkillTools,
+  SkillExecutionRuntime,
+  SkillGenerationStore,
+  SkillRegistry,
+  type SkillDiscoveryRoot,
+} from '../runtime/skill/index.ts';
 import {
   resolveConfig,
   type EasyAgentConfig,
@@ -130,7 +138,10 @@ export async function bootstrap(
   input: EasyAgentConfig,
   options: BootstrapOptions = {},
 ): Promise<
-  EasyAgentApplication & { readonly service: McpManagementApplicationService }
+  EasyAgentApplication & {
+    readonly service: McpManagementApplicationService &
+      SkillManagementApplicationService;
+  }
 > {
   const config = resolveConfig({ fileConfig: input });
   const releases: (() => Awaitable<void>)[] = [];
@@ -315,6 +326,34 @@ export async function bootstrap(
       }
     }
 
+    stage = 'skill-registry';
+    const contextManager = new DefaultContextManager();
+    const modelCapabilities = new TextOnlyModelCapabilitiesResolver();
+    let skillRegistry: SkillRegistry | undefined;
+    let skillExecution: SkillExecutionRuntime | undefined;
+    const skillDiscoveryRoots: SkillDiscoveryRoot[] = [
+      {
+        scope: 'global',
+        rootPath: path.join(os.homedir(), '.easy-agent', 'skills'),
+      },
+      {
+        scope: 'global',
+        rootPath: path.join(os.homedir(), '.agents', 'skills'),
+      },
+    ];
+    if (persistence) {
+      const generations = new SkillGenerationStore(
+        persistence.layout.skillGenerationsDir,
+      );
+      await generations.initialize();
+      skillRegistry = new SkillRegistry(persistence, generations);
+      await skillRegistry.verifyPublishedGenerations();
+      skillExecution = new SkillExecutionRuntime(skillRegistry, persistence, {
+        contextManager,
+        modelCapabilities,
+      });
+    }
+
     stage = 'mcp-registry';
     let mcpManager: McpClientManager | undefined;
     let mcpRegistry: McpRegistry | undefined;
@@ -369,6 +408,19 @@ export async function bootstrap(
           terminal,
           ...(persistence === undefined ? {} : { persistence }),
         });
+        if (skillRegistry && skillExecution && persistence) {
+          registry.replaceOwned(
+            skillRegistry,
+            createSkillTools({
+              runtime: skillExecution,
+              registry: skillRegistry,
+              artifacts: persistence.artifacts,
+              persistence,
+              workspaces,
+              coordinator,
+            }),
+          );
+        }
         if (mcpManager && durableMcpConfig && persistence) {
           const mcpTools = new McpToolAdapter(mcpManager, {
             defaultApproval: durableMcpConfig.approval.default,
@@ -410,9 +462,12 @@ export async function bootstrap(
         });
         stage = 'loop';
         loop = new DefaultAgentLoop(router, registry, executor, {
-          contextManager: new DefaultContextManager(),
-          modelCapabilities: new TextOnlyModelCapabilitiesResolver(),
+          contextManager,
+          modelCapabilities,
           ...(persistence === undefined ? {} : { persistence }),
+          ...(skillExecution === undefined
+            ? {}
+            : { executionContext: skillExecution }),
         });
       }
       stage = 'engine';
@@ -421,6 +476,9 @@ export async function bootstrap(
       manager = new DefaultAgentManager(engine, loop, {
         logger,
         ...(persistence === undefined ? {} : { persistence }),
+        ...(skillExecution === undefined
+          ? {}
+          : { executionPreparation: skillExecution }),
       });
       if (persistence && manager instanceof DefaultAgentManager) {
         for (const session of persistence.projections.sessions.values()) {
@@ -458,6 +516,9 @@ export async function bootstrap(
       ...(mcpRegistry === undefined || mcpManager === undefined
         ? {}
         : { mcpRegistry, mcpManager }),
+      ...(skillRegistry === undefined
+        ? {}
+        : { skillRegistry, skillDiscoveryRoots }),
       defaultSessionOptions: {
         config: {
           model: { name: config.defaultModel },
@@ -465,6 +526,9 @@ export async function bootstrap(
             defaultAgentLoop: {
               maxModelRetries: config.agent.maxModelRetries,
               maxToolResultTokens: config.agent.maxToolResultTokens,
+              maxInputTokens: config.agent.maxInputTokens ?? 32_768,
+              inputSafetyMarginTokens:
+                config.agent.inputSafetyMarginTokens ?? 1_024,
             },
           },
         },

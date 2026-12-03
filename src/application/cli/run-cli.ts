@@ -13,11 +13,16 @@ import {
 import {
   AgentApplicationError,
   hasMcpManagement,
+  hasSkillManagement,
   type AgentApplicationService,
+  type DiscoveredSkillInfo,
   type McpServerInfo,
   type McpServerRegistrationInput,
+  type SkillInfo,
+  type SkillResourceInfo,
 } from '../agent-application-service.ts';
 import type { SessionExecution } from '../../harness/contracts/agent/index.ts';
+import type { SkillDiagnostic } from '../../runtime/skill/index.ts';
 import { CliArgumentError, help, parseChatArguments } from './arguments.ts';
 import {
   renderExecution,
@@ -225,6 +230,7 @@ function reportFailure(error: unknown, destination: Writable): void {
       invalid_input: '输入或会话选项无效。',
       session_not_found: '找不到指定的 Session。',
       mcp_server_not_found: '找不到指定的 MCP Server。',
+      skill_not_found: '找不到指定的 Skill。',
       operation_failed: '应用操作失败，请重试。',
       application_disposed: '应用正在关闭。',
     };
@@ -406,6 +412,323 @@ async function handleMcp(
     }
     error.write(
       '用法：/mcp servers|server|register|update|enable|disable|remove|reconnect|refresh|tools|tool|trace\n',
+    );
+  } catch (cause) {
+    reportFailure(cause, error);
+  }
+}
+
+function renderSkillFiles(files: readonly SkillResourceInfo[]): string {
+  return files.length === 0
+    ? '  (no files)'
+    : files
+        .map(
+          (file) =>
+            `  - ${file.path} size=${file.size} sha256=${file.sha256} mediaType=${file.mediaType}`,
+        )
+        .join('\n');
+}
+
+function renderDiscoveredSkill(item: DiscoveredSkillInfo): string {
+  return (
+    `${item.discoveryId} ${item.manifest?.name ?? '(invalid)'}` +
+    ` scope=${item.scope}${item.workspaceId ? ` workspace=${item.workspaceId}` : ''}` +
+    ` digest=${item.candidateDigest ?? '(unavailable)'}` +
+    ` path=${item.sourcePath}` +
+    `${item.manifest ? `\ndescription=${item.manifest.description}` : ''}` +
+    `${item.files ? `\nfiles:\n${renderSkillFiles(item.files)}` : ''}` +
+    `${item.diagnostics.length > 0 ? `\ndiagnostics=${item.diagnostics.map((value) => value.code).join(',')}` : ''}`
+  );
+}
+
+function renderDiscoveryDiagnostics(
+  diagnostics: readonly SkillDiagnostic[],
+): string {
+  return diagnostics
+    .map(
+      (item) =>
+        `[discovery ${item.severity}] ${item.code}` +
+        `${item.path === undefined ? '' : ` path=${item.path}`}: ${item.message}`,
+    )
+    .join('\n');
+}
+
+function renderRefreshPreview(
+  current: SkillInfo,
+  candidate: DiscoveredSkillInfo & {
+    readonly candidateDigest: string;
+    readonly files: readonly SkillResourceInfo[];
+  },
+): string {
+  const oldFiles = new Map(current.files.map((file) => [file.path, file]));
+  const newFiles = new Map(candidate.files.map((file) => [file.path, file]));
+  const paths = [...new Set([...oldFiles.keys(), ...newFiles.keys()])].sort();
+  const changes = paths
+    .flatMap((filePath) => {
+      const before = oldFiles.get(filePath);
+      const after = newFiles.get(filePath);
+      if (!before && after) return [`  + ${filePath} ${after.sha256}`];
+      if (before && !after) return [`  - ${filePath} ${before.sha256}`];
+      if (before?.sha256 !== after?.sha256) {
+        return [
+          `  ~ ${filePath} ${before?.sha256 ?? '(missing)'} -> ${after?.sha256 ?? '(missing)'}`,
+        ];
+      }
+      return [];
+    })
+    .join('\n');
+  return (
+    '[Skill refresh preview]\n' +
+    `registration=${current.registrationId} name=${candidate.manifest?.name ?? current.manifest.name}\n` +
+    `source=${current.sourcePath}\n` +
+    `oldDigest=${current.manifestDigest}\n` +
+    `newDigest=${candidate.candidateDigest}\n` +
+    `changes:\n${changes || '  (no file changes)'}\n` +
+    `complete candidate files:\n${renderSkillFiles(candidate.files)}\n`
+  );
+}
+
+async function handleSkills(
+  service: AgentApplicationService,
+  sessionId: string,
+  command: string,
+  output: Writable,
+  error: Writable,
+  ask: (question: string) => Promise<string>,
+): Promise<void> {
+  if (!hasSkillManagement(service)) {
+    error.write('当前 Application Service 不支持 Skill 管理。\n');
+    return;
+  }
+  const match = /^\/skills(?:\s+(\S+))?(?:\s+([\s\S]*))?$/.exec(command);
+  const action = match?.[1] ?? 'list';
+  const rest = match?.[2]?.trim() ?? '';
+  try {
+    if (action === 'list') {
+      const workspaceId = service.getSessionWorkspaceId(sessionId);
+      const items = (
+        await service.listSkills(
+          workspaceId === undefined ? {} : { workspaceId },
+        )
+      ).filter(
+        (item) => item.scope === 'global' || item.workspaceId === workspaceId,
+      );
+      output.write(
+        items.length === 0
+          ? '(no Skills)\n'
+          : `${items
+              .map(
+                (item) =>
+                  `${item.registrationId} ${item.manifest.name}` +
+                  ` scope=${item.scope} enabled=${item.enabled}` +
+                  ` trusted=${item.trusted} sourceState=${item.sourceState}` +
+                  ` source=${item.sourcePath}` +
+                  ` generation=${item.generationId}`,
+              )
+              .join('\n')}\n`,
+      );
+      return;
+    }
+    if (action === 'discover') {
+      const [scope, workspaceId] = rest.split(/\s+/).filter(Boolean);
+      if (scope !== undefined && scope !== 'global' && scope !== 'workspace') {
+        error.write(
+          '用法：/skills discover [global|workspace [workspaceId]]\n',
+        );
+        return;
+      }
+      const discovery = await service.discoverSkills({
+        ...(scope === undefined ? {} : { scope }),
+        ...(workspaceId === undefined ? {} : { workspaceId }),
+      });
+      const rendered = [
+        discovery.skills.length === 0
+          ? '(no discovered Skills)'
+          : discovery.skills.map(renderDiscoveredSkill).join('\n'),
+        ...(discovery.diagnostics.length === 0
+          ? []
+          : [renderDiscoveryDiagnostics(discovery.diagnostics)]),
+      ];
+      output.write(`${rendered.join('\n')}\n`);
+      return;
+    }
+    if (action === 'info') {
+      const item = await service.getSkill(rest);
+      if (!item) {
+        error.write('Skill 不存在。\n');
+        return;
+      }
+      output.write(
+        `${item.registrationId} ${item.manifest.name}\n` +
+          `description=${item.manifest.description}\n` +
+          `scope=${item.scope}${item.workspaceId ? ` workspace=${item.workspaceId}` : ''}\n` +
+          `enabled=${item.enabled} trusted=${item.trusted} sourceState=${item.sourceState}\n` +
+          `source=${item.sourcePath}\n` +
+          `generation=${item.generationId} digest=${item.manifestDigest}\n` +
+          `resources=${item.resources.join(',')}\n`,
+      );
+      return;
+    }
+    if (action === 'register') {
+      const [discoveryId, extra] = rest.split(/\s+/);
+      if (!discoveryId || extra) {
+        error.write('用法：/skills register <discoveryId>\n');
+        return;
+      }
+      const workspaceId = service.getSessionWorkspaceId(sessionId);
+      const visibleDiscoveries = [
+        await service.discoverSkills({ scope: 'global' }),
+        ...(workspaceId === undefined
+          ? []
+          : [
+              await service.discoverSkills({
+                scope: 'workspace',
+                workspaceId,
+              }),
+            ]),
+      ];
+      const candidate = visibleDiscoveries
+        .flatMap((item) => item.skills)
+        .find((item) => item.discoveryId === discoveryId);
+      if (
+        !candidate?.manifest ||
+        !candidate.candidateDigest ||
+        !candidate.files ||
+        candidate.diagnostics.some((item) => item.severity === 'error')
+      ) {
+        error.write('Skill 候选不存在或无法形成完整可信 Generation。\n');
+        return;
+      }
+      output.write(
+        `[Skill registration preview]\n${renderDiscoveredSkill(candidate)}\n`,
+      );
+      const confirmation = await ask(
+        `确认信任并注册以上完整内容（digest=${candidate.candidateDigest}）？[y/N] `,
+      );
+      if (!/^y(?:es)?$/i.test(confirmation.trim())) {
+        output.write('[Skill registration cancelled]\n');
+        return;
+      }
+      const item = await service.registerSkill({
+        discoveryId,
+        confirmedDigest: candidate.candidateDigest,
+      });
+      output.write(
+        `[Skill registered] ${item.registrationId} ${item.manifest.name}\n`,
+      );
+      return;
+    }
+    if (action === 'refresh') {
+      const [registrationId, extra] = rest.split(/\s+/);
+      if (!registrationId || extra) {
+        error.write('用法：/skills refresh <registrationId>\n');
+        return;
+      }
+      const current = await service.getSkill(registrationId);
+      if (!current) {
+        error.write('Skill 不存在。\n');
+        return;
+      }
+      const candidate = (
+        await service.discoverSkills({
+          scope: current.scope,
+          ...(current.workspaceId === undefined
+            ? {}
+            : { workspaceId: current.workspaceId }),
+        })
+      ).skills.find((item) => item.sourcePath === current.sourcePath);
+      if (
+        !candidate?.manifest ||
+        !candidate.candidateDigest ||
+        !candidate.files ||
+        candidate.diagnostics.some((item) => item.severity === 'error')
+      ) {
+        error.write('Skill 源无法形成完整可信的 Refresh 候选。\n');
+        return;
+      }
+      output.write(
+        renderRefreshPreview(current, {
+          ...candidate,
+          candidateDigest: candidate.candidateDigest,
+          files: candidate.files,
+        }),
+      );
+      const confirmation = await ask(
+        `确认信任并发布以上变更（digest=${candidate.candidateDigest}）？[y/N] `,
+      );
+      if (!/^y(?:es)?$/i.test(confirmation.trim())) {
+        output.write('[Skill refresh cancelled]\n');
+        return;
+      }
+      const item = await service.refreshSkill({
+        registrationId,
+        confirmedDigest: candidate.candidateDigest,
+      });
+      output.write(
+        `[Skill refreshed] ${item.registrationId} generation=${item.generationId}\n`,
+      );
+      return;
+    }
+    if (action === 'enable' || action === 'disable') {
+      if (!rest) {
+        error.write(`用法：/skills ${action} <registrationId>\n`);
+        return;
+      }
+      const item =
+        action === 'enable'
+          ? await service.enableSkill(rest)
+          : await service.disableSkill(rest);
+      output.write(`${item.registrationId} enabled=${item.enabled}\n`);
+      return;
+    }
+    if (action === 'remove') {
+      const [registrationId, confirmation] = rest.split(/\s+/);
+      if (!registrationId || confirmation !== 'confirm') {
+        error.write('请使用 /skills remove <registrationId> confirm\n');
+        return;
+      }
+      await service.removeSkill(registrationId);
+      output.write(`[Skill removed] ${registrationId}\n`);
+      return;
+    }
+    if (action === 'selected') {
+      const selected = service.getSessionSkills(sessionId);
+      output.write(
+        selected.length === 0
+          ? '(no selected Skills)\n'
+          : `${selected.join('\n')}\n`,
+      );
+      return;
+    }
+    if (action === 'select') {
+      const ids = rest
+        .split(',')
+        .map((item) => item.trim())
+        .filter(Boolean);
+      await service.setSessionSkills(sessionId, ids);
+      output.write(`[Selected Skills] ${ids.join(',') || '(none)'}\n`);
+      return;
+    }
+    if (action === 'unselect') {
+      const removeIds = new Set(
+        rest
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      );
+      if (removeIds.size === 0) {
+        error.write('用法：/skills unselect <registrationId,...>\n');
+        return;
+      }
+      const ids = service
+        .getSessionSkills(sessionId)
+        .filter((registrationId) => !removeIds.has(registrationId));
+      await service.setSessionSkills(sessionId, ids);
+      output.write(`[Selected Skills] ${ids.join(',') || '(none)'}\n`);
+      return;
+    }
+    error.write(
+      '用法：/skills list|discover|info|register|refresh|enable|disable|remove|selected|select|unselect\n',
     );
   } catch (cause) {
     reportFailure(cause, error);
@@ -624,7 +947,7 @@ export async function runCli(
         `Easy Agent — OS=${process.platform} shell=${application.service.getTerminalShell()}\n`,
       );
       output.write(
-        '命令：/sessions、/session、/executions、/model、/workspace、/mcp、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
+        '命令：/sessions、/session、/executions、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
       );
       if (!state.workspaceId) {
         output.write(
@@ -637,6 +960,54 @@ export async function runCli(
       lines = createInterface({ input, output, terminal });
       lines.on('SIGINT', interrupt);
       const source = createLineSource(lines[Symbol.asyncIterator]());
+      const ask = async (question: string) => {
+        output.write(question);
+        const answer = await source.next();
+        return answer.done ? '' : String(answer.value);
+      };
+      const executeTurn = async (
+        line: string,
+        explicitSkillId?: string,
+      ): Promise<void> => {
+        const stopApprovals = subscribeApprovalPrompts(
+          application!.service,
+          output,
+          error,
+          ask,
+        );
+        try {
+          const service = application!.service;
+          const execution =
+            explicitSkillId === undefined
+              ? service.submit(state.sessionId, line)
+              : hasSkillManagement(service)
+                ? service.submitWithSkill(
+                    state.sessionId,
+                    explicitSkillId,
+                    line,
+                  )
+                : (() => {
+                    throw new AgentApplicationError('operation_failed');
+                  })();
+          active = { sessionId: state.sessionId, execution };
+          cancelRequested = false;
+          const status = await renderExecution(
+            execution,
+            output,
+            error,
+            config.cli.stream,
+            {
+              service,
+              ask,
+              approvalSubscriptionActive: true,
+            },
+          );
+          if (status === 'FAILED' || status === 'ERROR') exitCode = 1;
+        } finally {
+          stopApprovals();
+          active = undefined;
+        }
+      };
       while (!exiting) {
         if (terminal) output.write('> ');
         const next = await source.next();
@@ -815,9 +1186,34 @@ export async function runCli(
           await handleMcp(application.service, command, output, error);
           continue;
         }
+        if (command === '/skills' || command.startsWith('/skills ')) {
+          await handleSkills(
+            application.service,
+            state.sessionId,
+            command,
+            output,
+            error,
+            ask,
+          );
+          continue;
+        }
+        if (command.startsWith('/skill ')) {
+          const match = /^\/skill\s+(\S+)\s+([\s\S]+)$/.exec(command);
+          if (!match) {
+            error.write('用法：/skill <registrationId> <message>\n');
+            continue;
+          }
+          try {
+            await executeTurn(match[2]!, match[1]!);
+          } catch (cause) {
+            reportFailure(cause, error);
+            exitCode = 1;
+          }
+          continue;
+        }
         if (command.startsWith('/')) {
           error.write(
-            '未知交互命令。可使用 /sessions、/session、/executions、/model、/workspace、/mcp、/tools、/new 或 /exit。\n',
+            '未知交互命令。可使用 /sessions、/session、/executions、/model、/workspace、/mcp、/skills、/skill、/tools、/new 或 /exit。\n',
           );
           continue;
         }
@@ -826,37 +1222,7 @@ export async function runCli(
         });
         if (!line.trim()) continue;
         try {
-          const ask = async (question: string) => {
-            output.write(question);
-            const answer = await source.next();
-            return answer.done ? '' : String(answer.value);
-          };
-          // Open the approval channel before submit to avoid fail-closed races.
-          const stopApprovals = subscribeApprovalPrompts(
-            application.service,
-            output,
-            error,
-            ask,
-          );
-          try {
-            const execution = application.service.submit(state.sessionId, line);
-            active = { sessionId: state.sessionId, execution };
-            cancelRequested = false;
-            const status = await renderExecution(
-              execution,
-              output,
-              error,
-              config.cli.stream,
-              {
-                service: application.service,
-                ask,
-                approvalSubscriptionActive: true,
-              },
-            );
-            if (status === 'FAILED' || status === 'ERROR') exitCode = 1;
-          } finally {
-            stopApprovals();
-          }
+          await executeTurn(line);
         } catch (cause) {
           reportFailure(cause, error);
           exitCode = 1;

@@ -37,7 +37,7 @@ export const MODERN_MCP_PROTOCOL_VERSION = '2026-07-28';
 
 const CLIENT_INFO: Implementation = {
   name: 'easy-agent',
-  version: '0.1.0',
+  version: '0.2.0',
 };
 
 export interface McpConnection {

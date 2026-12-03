@@ -113,6 +113,40 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 验证：`tests/phase-2.4-persistence.test.ts`。
 - 现行说明：[README.md](README.md)。
 
+### 2026-12-02 — Phase 2.6 Skill 管理扩展
+
+- 主题 ID：`application.skill-management.phase-2.6`
+- 变更前：Application 没有本地 Skill 管理、Session Selection 或显式任务入口。
+- 变更后：新增可选 SkillManagementApplicationService/能力检测，覆盖 discover/info/list/register/refresh/enable/disable/remove、Selection 与 submitWithSkill；生命周期跟踪异步管理和显式执行。
+- 原因与影响：用户必须看到来源和精确 digest 后授权，管理逻辑不复制 Registry/Loop/Persistence。
+- 验证：`tests/skill-runtime.test.ts` 管理和执行闭环；旧 Service/CLI 兼容测试。
+
+### 2026-12-03 — Skill 候选文件视图与快照诊断
+
+- 主题 ID：`application.skill-management.phase-2.6`
+- 变更前：发现视图只有 manifest/digest；Generation 来源检查失败被捕获后只省略 digest，CLI 无法区分失败原因或审阅文件内容。
+- 变更后：发现和已注册视图都返回完整 Manifest 文件元数据；来源快照失败追加 `source_snapshot_failed` 错误诊断，注册/Refresh 因而不能进入信任确认。
+- 修改原因：Application 必须为任何适配器提供可审阅且绑定 digest 的完整候选，而非把 CLI 绑定到 Runtime 内部类型。
+- 兼容性：可选发现字段和 Skill 管理扩展内的新增只读字段；基础 AgentApplicationService 不变。
+- 验证：真实 Workspace 来源链接导致快照失败时无 digest 且诊断可见；CLI 完整预览/差异测试通过。
+
+### 2026-12-03 — Skill Discovery 根级诊断契约
+
+- 主题 ID：`application.skill.discovery-diagnostics`
+- 变更前：Runtime 返回根级诊断，但 Application 只返回候选数组，CLI 在空候选时误显示为普通的“无 Skill”。
+- 变更后：`discoverSkills()` 原子返回 `SkillDiscoveryInfo { skills, diagnostics }`；默认 Service 保留根路径不安全、I/O 与超时诊断，CLI 无论候选是否为空都显示根级原因。注册和 Refresh 从同一结果的 `skills` 中选择候选。
+- 修改原因：根级失败不能伪装成成功的空发现结果。
+- 影响与兼容性：仅调整尚待 Phase 2.6 正式确认的可选 `SkillManagementApplicationService` 发现返回形态；基础 `AgentApplicationService` 不变。
+- 验证：Application 真实不安全根与 CLI 空候选诊断回归。
+
+### 2026-12-03 — Workspace Skill 根动态派生与 Source 视图
+
+- 主题 ID：`application.skill.dynamic-workspace-roots`
+- 变更前：Application 保存 Bootstrap 时的 Workspace 根快照，之后 register/create/remove Workspace 不会更新 Skill Discovery；CLI 状态字段还占用了 `source` 标签而没有展示 sourcePath。
+- 变更后：每次 discover/register 从 WorkspaceManager 当前列表派生 `<root>/.agents/skills` 并与 Global 根去重；Skill 视图继续返回 sourcePath，CLI 分开显示 `source` 与 `sourceState`。
+- 修改原因：Workspace Registry 是运行期作用域真值，Source 是 Phase 2.6 管理界面的必显信息。
+- 验证：Bootstrap 后动态登记 Workspace → 发现 → 注册，以及 CLI list/info Source 输出。
+
 ### 2026-11-26 — createSession 锁内重检与登记失败回滚
 
 - 主题 ID：`application.persistence.phase-2.4`
@@ -194,4 +228,13 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 变更后：Trace 展示持久化 invocationPhase/outcome；未知外部结果即使有错误结果也 uncertain=true，请求前失败为 not_invoked；旧日志为 unclassified 并保守 uncertain=true。配置策略查询只读取自有属性。
 - 原因：区分错误结果与外部副作用不确定性，避免管理视图猜测。
 - 验证：mcp-hardening 覆盖断连、转换失败、确认业务错误、请求前审批提交失败、重启一致性；完整 426 项通过。
+- 现行说明：[README.md](README.md)。
+
+### 2026-12-03 — Skill 精确候选跨发现批次定位
+
+- 主题 ID：`application.skill.discovery-batches`
+- 变更前：`registerSkill()` 把所有 Global/Workspace 根一次交给 Runtime Discovery；超过 `maxRoots: 16` 时整个结果为空，已按指定 Workspace 发现和展示的精确候选仍被误报 `skill_not_found`。
+- 变更后：注册按 Runtime 单次根上限分批重新发现并按 `discoveryId` 精确匹配，命中后仍由 Registry 校验确认 digest 并发布；每批继续服从既有目录数和超时限制。
+- 修改原因：Workspace Registry 的合法数量不能破坏精确候选注册，同时不放宽 Runtime 单次 Discovery 安全上限。
+- 验证：默认 Workspace 加 15 个动态 Workspace（合计 18 个 Global/Workspace 根）时，最后一个 Workspace 的候选可发现并注册。
 - 现行说明：[README.md](README.md)。

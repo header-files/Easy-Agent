@@ -41,6 +41,13 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 - `/mcp remove <id> confirm`：确认后卸载；旧 Generation 按引用排空。
 - `/mcp tools [serverId]` / `/mcp tool <registeredName>`：查看统一工具身份、可用性、可信策略与 Schema。
 - `/mcp trace [sessionId]`：查看调用/审批/结果状态、错误码、不确定性与 Artifact 引用；不打印参数或结果正文。
+- `/skills discover [global|workspace [workspaceId]]`：显示精确 discovery ID、来源路径、candidate digest、完整文件路径/大小/哈希和诊断，不自动注册；根路径不安全、读取失败或扫描超时等根级诊断即使没有候选也会显示。
+- `/skills list|info`：显示 Registration、作用域、Source 路径、启用/信任/源状态和固定 Generation；`list` 只展示 Global 与当前 Session 所绑定 Workspace 的可见项。
+- `/skills register <discoveryId>`：只在 Global 与当前 Session Workspace 根中重新发现候选，展示名称、来源、完整文件清单和精确 digest；只有用户交互确认后才以所展示 digest 注册。
+- `/skills refresh <registrationId>`：展示旧/新 digest、逐文件新增/删除/修改差异和完整新清单；只有用户交互确认后才发布。确认后源再变化仍由 Application 的 digest 校验拒绝，不会静默授权。
+- `/skills enable|disable|remove`：管理持久 Registration；remove 要求 `confirm`。
+- `/skills selected|select <id,...>|unselect <id,...>`：查看、整体替换或按 ID 移除当前 Session Selection；`select` 空参数清空选择。
+- `/skill <registrationId> <message>`：只允许当前 Session 已选择的 Skill，在首次模型请求前提交用户激活并执行该任务。
 - `/tools [name,...|all]`：设定下次 `/new` 的 `allowedNames`（不改当前 Session）。
 - `/new [workspaceId]`：创建并切换 Session；可显式绑定 Workspace；沿用当前 `/tools` 选择。
 - 启动时若已有恢复的 Session，默认继续最后一个；否则新建。
@@ -63,4 +70,4 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 
 `index.ts` 导出 `runCli(args, options)`，返回退出码而不调用 `process.exit()`。`options` 可注入 `Readable` 输入、`Writable` 输出/错误流、`SIGINT` 信号源、配置加载函数和 Bootstrap 函数，便于 CLI 单元及完整离线集成测试；不会向 Harness 添加测试字段。
 
-`node --test tests/cli.test.ts tests/mcp-cli.test.ts` 还覆盖 MCP 管理命令及真实 stdio Server 的纯 CLI 跨重启闭环。完整工程检查见 [规范](../../../docs/conventions.md)，阶段依据见 [Phase 2.5](../../../docs/phase-2.5.md)。
+`node --test tests/cli.test.ts tests/mcp-cli.test.ts` 还覆盖 Skill 根级诊断、信任确认、MCP 管理命令及真实 stdio Server 的纯 CLI 跨重启闭环。完整工程检查见 [规范](../../../docs/conventions.md)，阶段依据见 [Phase 2.5](../../../docs/phase-2.5.md)。

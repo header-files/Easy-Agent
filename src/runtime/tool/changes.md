@@ -84,6 +84,14 @@
 - 影响范围：guarded-tool-executor、terminal 内置工具、registerBuiltinTools。
 - 现行说明：[README.md](README.md)。
 
+### 2026-12-02 — Phase 2.6 Tool Result 附加 Session 事实
+
+- 主题 ID：`runtime.tool.skill-activation.phase-2.6`
+- 变更前：内部结果钩子只能贡献 Workspace records。
+- 变更后：结果钩子可选贡献通用 Session events；Guarded Executor 与 `tool/result` 在同一事务提交，直接无 Session 调用明确拒绝。
+- 原因与影响：模型 `activate_skill` 的激活事实必须与成功 Tool Response 一致；通用 Tool/Harness 结果不引入 Skill 类型。
+- 验证：模型激活端到端、Tool/Persistence/MCP 全量回归。
+
 ### 2026-11-26 — 审批拒绝/超时的 resolved 持久化失败不再吞掉
 
 - 主题 ID：`runtime.tool.persistence.phase-2.4`

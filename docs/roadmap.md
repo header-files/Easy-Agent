@@ -1,50 +1,51 @@
 # Easy Agent 功能路线图与设计预留
 
-> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1（Phase 1.1～1.6）MVP、Phase 2.1、2.2、2.4 与 2.5 已完成；Phase 2.3 HTTP/SSE 仍暂缓，任何新阶段仍需明确授权。
+> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）与 Phase 2 第二个 MVP（`v0.2.0`）已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，任何新阶段仍需明确授权。
 
 ## 一、阶段划分
 
-| 阶段                      | 目标                 | 主要交付                                                              | 状态                       |
-| ------------------------- | -------------------- | --------------------------------------------------------------------- | -------------------------- |
-| **Phase 0**               | 工程初始化与架构骨架 | TypeScript/Node.js、质量脚本、目录规范与文档                          | 已完成                     |
-| **Logging 基线**          | Phase 1 前的统一日志 | Logger、Pino stderr、等级/错误/脱敏与离线测试                         | 已完成                     |
-| [Phase 1.1](phase-1.1.md) | Model System         | 模型契约、Chat Completions、流式/Tool Calling、并发及日志             | 已完成（v0.1.0）           |
-| [Phase 1.2](phase-1.2.md) | Tool Runtime         | 工具契约、Registry/Executor、严格 Schema、结果与桥接、取消/超时和并发 | 已完成（v0.1.0）           |
-| [Phase 1.3](phase-1.3.md) | Agent Loop           | 通用契约、DefaultAgentLoop、流式模型、串行工具、完整上下文            | 已完成（v0.1.0）           |
-| [Phase 1.4](phase-1.4.md) | Execution Engine     | 任意 Loop 驱动、内存状态/事件/结果、取消及有界快照                    | 已完成（v0.1.0）           |
-| [Phase 1.5](phase-1.5.md) | Agent Management     | 内存 Session、FIFO、上下文提交、取消和独立事件/结果观察               | 已完成（v0.1.0）           |
-| [Phase 1.6](phase-1.6.md) | Composition + CLI    | 统一 Service、配置与默认装配、本地 CLI、资源清理和端到端集成          | 已完成（v0.1.0）           |
-| [Phase 2.1](phase-2.1.md) | 多模型与 Provider    | Registry/Router、Providers 配置、Session/CLI 切换、Responses Provider | 已完成                     |
-| [Phase 2.2](phase-2.2.md) | 工具 / Workspace     | FileSystem/Terminal、Workspace 锁与 UNSAFE、审批、CLI 闭环            | 已完成（本机 darwin 验收） |
-| [Phase 2.4](phase-2.4.md) | 持久化与恢复事实     | Journal、Event Log、Projection、UNSAFE、冷启动重建                    | 已完成（本机 darwin 验收） |
-| [Phase 2.5](phase-2.5.md) | MCP Tools            | SDK/Transport、动态管理、可靠调用、Artifact、Context、CLI             | 已完成（本机 darwin 验收） |
-| **Phase 2.3**             | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）             |
-| **后续阶段**              | 扩展与可靠运行能力   | Skill、Memory、Sandbox、Recovery、多 Agent、Web UI 等                 | 规划（待授权）             |
+| 阶段                      | 目标                 | 主要交付                                                              | 状态                     |
+| ------------------------- | -------------------- | --------------------------------------------------------------------- | ------------------------ |
+| **Phase 0**               | 工程初始化与架构骨架 | TypeScript/Node.js、质量脚本、目录规范与文档                          | 已完成                   |
+| **Logging 基线**          | Phase 1 前的统一日志 | Logger、Pino stderr、等级/错误/脱敏与离线测试                         | 已完成                   |
+| [Phase 1.1](phase-1.1.md) | Model System         | 模型契约、Chat Completions、流式/Tool Calling、并发及日志             | 已完成（v0.1.0）         |
+| [Phase 1.2](phase-1.2.md) | Tool Runtime         | 工具契约、Registry/Executor、严格 Schema、结果与桥接、取消/超时和并发 | 已完成（v0.1.0）         |
+| [Phase 1.3](phase-1.3.md) | Agent Loop           | 通用契约、DefaultAgentLoop、流式模型、串行工具、完整上下文            | 已完成（v0.1.0）         |
+| [Phase 1.4](phase-1.4.md) | Execution Engine     | 任意 Loop 驱动、内存状态/事件/结果、取消及有界快照                    | 已完成（v0.1.0）         |
+| [Phase 1.5](phase-1.5.md) | Agent Management     | 内存 Session、FIFO、上下文提交、取消和独立事件/结果观察               | 已完成（v0.1.0）         |
+| [Phase 1.6](phase-1.6.md) | Composition + CLI    | 统一 Service、配置与默认装配、本地 CLI、资源清理和端到端集成          | 已完成（v0.1.0）         |
+| [Phase 2.1](phase-2.1.md) | 多模型与 Provider    | Registry/Router、Providers 配置、Session/CLI 切换、Responses Provider | 已完成（v0.2.0）         |
+| [Phase 2.2](phase-2.2.md) | 工具 / Workspace     | FileSystem/Terminal、Workspace 锁与 UNSAFE、审批、CLI 闭环            | 已完成（v0.2.0，darwin） |
+| [Phase 2.4](phase-2.4.md) | 持久化与恢复事实     | Journal、Event Log、Projection、UNSAFE、冷启动重建                    | 已完成（v0.2.0，darwin） |
+| [Phase 2.5](phase-2.5.md) | MCP Tools            | SDK/Transport、动态管理、可靠调用、Artifact、Context、CLI             | 已完成（v0.2.0，darwin） |
+| [Phase 2.6](phase-2.6.md) | Agent Skills         | 本地发现、Generation/Registry、激活、资源、脚本预备、Context 与 CLI   | 已完成（v0.2.0，darwin） |
+| **Phase 2.3**             | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）           |
+| **后续阶段**              | 扩展与可靠运行能力   | Memory、Sandbox、Recovery、多 Agent、Web UI 等                        | 规划（待授权）           |
 
-当前已完成基线以 [Phase 2.5](phase-2.5.md) 及其 [验收报告](phase-2.5-acceptance.md) 为准；历史演进依据见 [项目记录](changes.md)。
+当前正式完成基线为 [Phase 2 / v0.2.0](phase-2.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
 
 阶段切换需用户明确决定；不要把未来功能当成“顺手实现”。
 
 ## 二、未来能力与边界
 
-| 领域                           | 未来计划                             | 当前 v0.1.0（Phase 1）的处理                                 |
-| ------------------------------ | ------------------------------------ | ------------------------------------------------------------ |
-| Logging                        | 统一运行日志和按需扩展               | Model/Tool 生命周期复用既有门面；不实现轮转/远端服务/tracing |
-| Agent / Session                | 会话管理、交互历史和任务协调         | Session FIFO 与持久化历史/冷启动重建已实现                   |
-| Execution                      | Engine / Loop、执行实体与控制        | Loop/Engine 已完成；由 SessionAgent 内部唯一消费             |
-| Model                          | 多 Provider、路由与原生协议扩展      | 已实现 Compatible + Responses、Registry/Router 与显式模型表  |
-| CLI                            | 交互、配置模型、连续问答             | 已实现本地 chat、`/model`、多轮、Session 切换和取消          |
-| Tool                           | 工具注册、校验、调用、结果处理       | 独立执行能力已完成；由默认 Loop 按批次顺序串行调用           |
-| HTTP / SSE / SDK               | 远程调用、流式事件与开发者集成       | 不实现                                                       |
-| Context / Memory               | 历史、Token 预算、压缩、记忆         | 最小 Context/Capabilities 与 Token 预算已实现；Memory 未实现 |
-| Event / Persistence            | 可靠事实、分发、历史查询、重放与恢复 | Journal/Event Log/Projection 已实现；Event Bus 未实现        |
-| Inbox / Scheduler              | Follow-up / Steer、串行与排队        | 当前仅 Session FIFO；持久化 Inbox、Steer/Follow-up 不实现    |
-| MCP / Skill                    | 外部能力接入和 Skill 执行            | MCP Tools 已实现；Skills 与 MCP 高级能力未实现               |
-| Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | Workspace 已实现；OS Sandbox 未实现                          |
-| Approval / Governance          | 审批、权限、安全与限制               | 基础审批已实现；不新增 Tool Permission ACL                   |
-| Recovery                       | 执行核实、崩溃恢复与继续推进         | 不实现                                                       |
-| Agent Loop 扩展                | Planning Loop、多 Agent 等           | 不实现                                                       |
-| Web UI                         | 图形化入口                           | 不实现                                                       |
+| 领域                           | 未来计划                             | 当前 v0.2.0（Phase 2）的处理                                              |
+| ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------- |
+| Logging                        | 统一运行日志和按需扩展               | Model/Tool 生命周期复用既有门面；不实现轮转/远端服务/tracing              |
+| Agent / Session                | 会话管理、交互历史和任务协调         | Session FIFO 与持久化历史/冷启动重建已实现                                |
+| Execution                      | Engine / Loop、执行实体与控制        | Loop/Engine 已完成；由 SessionAgent 内部唯一消费                          |
+| Model                          | 多 Provider、路由与原生协议扩展      | 已实现 Compatible + Responses、Registry/Router 与显式模型表               |
+| CLI                            | 交互、配置模型、连续问答             | 已实现本地 chat、`/model`、多轮、Session 切换和取消                       |
+| Tool                           | 工具注册、校验、调用、结果处理       | 独立执行能力已完成；由默认 Loop 按批次顺序串行调用                        |
+| HTTP / SSE / SDK               | 远程调用、流式事件与开发者集成       | 不实现                                                                    |
+| Context / Memory               | 历史、Token 预算、压缩、记忆         | 最小 Context/Capabilities 与 Token 预算已实现；Memory 未实现              |
+| Event / Persistence            | 可靠事实、分发、历史查询、重放与恢复 | Journal/Event Log/Projection 已实现；Event Bus 未实现                     |
+| Inbox / Scheduler              | Follow-up / Steer、串行与排队        | 当前仅 Session FIFO；持久化 Inbox、Steer/Follow-up 不实现                 |
+| MCP / Skill                    | 外部能力接入和 Skill 执行            | MCP Tools 与本地 Agent Skills 已实现；MCP 高级能力、远程 Skill 管理未实现 |
+| Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | Workspace 已实现；OS Sandbox 未实现                                       |
+| Approval / Governance          | 审批、权限、安全与限制               | 基础审批已实现；不新增 Tool Permission ACL                                |
+| Recovery                       | 执行核实、崩溃恢复与继续推进         | 不实现                                                                    |
+| Agent Loop 扩展                | Planning Loop、多 Agent 等           | 不实现                                                                    |
+| Web UI                         | 图形化入口                           | 不实现                                                                    |
 
 ## 三、已确认、尚待逐步落地的设计方向
 

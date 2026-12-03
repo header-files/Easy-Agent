@@ -6,9 +6,9 @@
 
 - 全局 **Transaction Journal**（唯一提交依据）：`PREPARED` → Operations → `COMMITTED`。
 - **Session Write Coordinator**：每 Session FIFO、Sequence 分配、跨 Session 可并发；Runtime 对外仅暴露冻结/提交状态查询，写入必须经过 Commit / Replay Gate。
-- **Session Event Log** / **Workspace Registry** / **MCP Registry**：JSONL 追加，fsync 持久化。
+- **Session Event Log** / **Workspace Registry** / **MCP Registry** / **Skill Registry**：JSONL 追加，fsync 持久化。
 - **Roll Forward**：仅补写已固化的本地 Operations；不执行 LLM/Tool。
-- **Projection 重放**：Session / Execution / Message / Tool Call / Approval / Tool Result / Artifact Reference / Workspace / MCP Server；未 COMMITTED 不可见。Tool Call/Approval 诊断投影刻意不保存参数与结果正文。
+- **Projection 重放**：Session / Execution / Message / Tool Call / Approval / Tool Result / Artifact Reference / Workspace / MCP Server / Skill Registration / Selection / Activation；未 COMMITTED 不可见。Tool Call/Approval 诊断投影刻意不保存参数与结果正文。
 - **Commit / Replay Gate**：不同 Session 提交可重叠；Projection 读取取得独占静默窗口，禁止把在途 JSONL 尾部误判为崩溃残片并截断。
 - **Workspace Lifecycle Coordinator**：Session 创建、MCP Server 配置/Generation 绑定与 Workspace 删除引用协调；支持 DRAINING Generation 的长生命周期共享 Lease（≠ AccessCoordinator）。
 - **PersistenceBridge**：业务侧 fail-closed 提交门槛。
@@ -28,6 +28,8 @@
   sessions/<session-id>/events.jsonl
   workspaces/registry.jsonl
   mcp/registry.jsonl
+  skills/registry.jsonl
+  skills/generations/<sha256>/
   artifacts/<sha256>.blob
   .write.lock
 ```
@@ -39,7 +41,8 @@
 1. 获取写锁 → Roll Forward → 重放 Registry / Event Log → 重建 Projection并校验所有已提交 Artifact 引用（**仅此冷启动路径**将未终态 CREATED/STARTED 升为 INTERRUPTED）。
 2. Bootstrap **先**幂等写入 `execution/interrupted_detected`，再登记默认 Workspace / 恢复 Session；Runtime 在 `interrupted_detected` 落盘前对冷启动中断集合在每次 refresh 后重放，避免被普通刷新冲回 CREATED/STARTED。
 3. 恢复或首次初始化 MCP Registry，校验 MCP→Workspace 引用，再构建 MCP Client Manager。
-4. 再接受 CLI / Application 新操作。进程内新产生的 CREATED/STARTED **不会**被标为中断。
+4. 重放 Skill Registry/Selection/Activation，校验 Skill→Workspace 引用及已发布 Generation 完整性。
+5. 再接受 CLI / Application 新操作。进程内新产生的 CREATED/STARTED **不会**被标为中断。
 
 ## 关键提交门槛（摘要）
 
@@ -56,6 +59,9 @@
 | Terminal 启动         | `workspace/terminal_intent`                                                                                 |
 | Workspace MCP 写调用  | `workspace/mcp_call_intent`                                                                                 |
 | MCP 写活动确认结束    | 与 Session `tool/result` 同一 PREPARED 中的 `workspace/mcp_call_settled`；无 Session 的直接调用单独可靠提交 |
+| Skill 注册/Refresh    | `skill_registry` 的 Generation/信任/启用事实；Generation Blob 先发布                                        |
+| 模型 Skill 激活       | 与 Session `tool/result` 同一 PREPARED 中的 `skill/activated`                                               |
+| Skill Script Staging  | 写前 `workspace/skill_stage_intent`；结果与 `workspace/skill_stage_settled` 同一 PREPARED                   |
 | Workspace 恢复 NORMAL | `workspace/recovered`                                                                                       |
 
 ## 测试
@@ -65,6 +71,7 @@
 - `tests/mcp-call-safety.test.ts`：MCP 写 intent/settled、提交失败、冷启动 UNSAFE 与人工恢复。
 - `tests/artifact-store.test.ts`：Artifact 完整性、跨目标事务、Roll Forward 与孤儿审计。
 - `tests/mcp-application.test.ts`：Tool Call / Approval 安全投影与进程内 refresh 可见性。
+- `tests/skill-runtime.test.ts`：Skill Registry、Roll Forward、Selection/Activation、Generation 与 Staging。
 
 ## 访问保护
 
@@ -78,13 +85,14 @@
 - 单写进程；不扫描历史 PID 接管 Shell。
 - Application `createSession` / `setSessionModel` / `deleteSession` 为 async；创建与模型切换仅在对应事件 COMMITTED 后对外确认；删除提交 `session/deleted` 后冷启动不再恢复。
 - `session/created` 保存模型参数、extensions 与初始 context；`execution/completed` 写入权威 `context` 快照（完整替换 Message Projection）。
-- COMMITTED 后 Projection 刷新失败抛出 `durableCommitted`；`commit_uncertain` 不得当作「未发生」回滚。
+- COMMITTED 后 Projection 刷新失败抛出 `durableCommitted`；`commit_uncertain` 不得当作「未发生」回滚。Bridge 提供受协调的显式 Projection 重放；Skill Registry 在该重放成功前冻结同步视图和新 Binding。
 - Session ID 仅允许安全单段路径字符，事件文件不得逃出 `dataDir/sessions`。
 - Journal 追加故障冻结**全部**新事务；单 Session Event Log 故障仅冻结该 Session。
 - Projection 刷新串行执行，并与全部在途提交共享/独占协调；避免跨 Session 并发提交后旧重放覆盖新视图或读取修复截断正在追加的 JSONL。
 - Runtime `dispose()` 先关闭新 Commit/Replay 入口、等待已受理 I/O 结算，再释放 dataDir 写锁；关闭后新操作返回 `unavailable`，重复 dispose 复用同一 Promise。
 - 冷启动校验 Session→Workspace 引用；PREPARED 内 Operation/record 的 `transactionId` 必须与事务一致，否则 `corrupt_store` 拒绝可写启动。
 - 冷启动同样校验未移除 MCP Server→Workspace 引用；DISABLED Server 仍计入引用，MCP 动态配置不写入 Session Event Log。
+- 冷启动同样校验未移除 Workspace Skill→Workspace 引用；Disabled Registration 仍阻止删除。Skill Registry 使用独立 sequence/scope，Session Selection/Activation 留在对应 Event Log。
 - `commitSessionAndWorkspace` 在一个固定 PREPARED 中固化 Session 与 Workspace Operations，并同时冻结涉及 scope；用于确保确认的 MCP 写结果和 settled 不产生分裂可见性。
 - Artifact 先于引用事务发布，失败或未提交可能留下孤儿；`listArtifactOrphans` 只做非破坏性识别。Roll Forward 先于 Projection/孤儿判断，系统不自动删除恢复事务仍可能引用的 Blob。
 - 已提交 Artifact 缺失、长度或 SHA-256 不符时以 `corrupt_store` 拒绝启动/刷新；原始 ToolResultData 由 tool result Projection 跨重启恢复。

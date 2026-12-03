@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { ownValue } from '../runtime/mcp/dictionary.ts';
 import type {
   AgentManager,
@@ -42,8 +43,21 @@ import type {
   WorkspaceStatus,
 } from '../runtime/workspace/index.ts';
 import {
+  DEFAULT_SKILL_DISCOVERY_LIMITS,
+  discoverSkills as discoverSkillSources,
+  SkillRegistryError,
+  type DiscoveredSkill,
+  type SkillDiscoveryRoot,
+  type SkillRegistry,
+} from '../runtime/skill/index.ts';
+import {
   AgentApplicationError,
   type McpManagementApplicationService,
+  type SkillManagementApplicationService,
+  type SkillDiscoveryInfo,
+  type SkillInfo,
+  type RegisterSkillInput,
+  type RefreshSkillInput,
   type ExecutionInfo,
   type McpServerInfo,
   type McpServerRegistrationInput,
@@ -66,6 +80,8 @@ export interface DefaultAgentApplicationServiceOptions {
   mcpManager?: McpClientManager;
   /** Effective approval of the currently published binding, supplied by Composition. */
   mcpToolApproval?: (registeredName: string) => 'always' | 'never' | undefined;
+  skillRegistry?: SkillRegistry;
+  skillDiscoveryRoots?: readonly SkillDiscoveryRoot[];
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -175,7 +191,9 @@ function mergeConfig(
 }
 
 /** Thin delegation only: it owns no sessions, execution state, history or queue. */
-export class DefaultAgentApplicationService implements McpManagementApplicationService {
+export class DefaultAgentApplicationService
+  implements McpManagementApplicationService, SkillManagementApplicationService
+{
   private readonly manager: AgentManager;
   private readonly models: ModelCatalog;
   private readonly defaults: CreateSessionOptions;
@@ -188,6 +206,8 @@ export class DefaultAgentApplicationService implements McpManagementApplicationS
   private readonly mcpRegistry: McpRegistry | undefined;
   private readonly mcpManager: McpClientManager | undefined;
   private readonly mcpToolApproval: DefaultAgentApplicationServiceOptions['mcpToolApproval'];
+  private readonly skillRegistry: SkillRegistry | undefined;
+  private readonly skillDiscoveryRoots: readonly SkillDiscoveryRoot[];
 
   constructor(
     manager: AgentManager,
@@ -227,6 +247,10 @@ export class DefaultAgentApplicationService implements McpManagementApplicationS
     this.mcpRegistry = options.mcpRegistry;
     this.mcpManager = options.mcpManager;
     this.mcpToolApproval = options.mcpToolApproval;
+    this.skillRegistry = options.skillRegistry;
+    this.skillDiscoveryRoots = Object.freeze([
+      ...(options.skillDiscoveryRoots ?? []),
+    ]);
   }
 
   async createSession(options?: CreateSessionOptions): Promise<SessionInfo> {
@@ -535,6 +559,8 @@ export class DefaultAgentApplicationService implements McpManagementApplicationS
           (this.persistence!.projections.workspaceSessionRefs.get(workspaceId)
             ?.size ?? 0) > 0 ||
           (this.persistence!.projections.workspaceMcpRefs.get(workspaceId)
+            ?.size ?? 0) > 0 ||
+          (this.persistence!.projections.workspaceSkillRefs.get(workspaceId)
             ?.size ?? 0) > 0;
         // Active MCP Generations hold a long shared lifecycle lease. Reject
         // known durable references before waiting for exclusive acquisition;
@@ -576,6 +602,342 @@ export class DefaultAgentApplicationService implements McpManagementApplicationS
 
   getTerminalShell(): string {
     return this.terminalShell;
+  }
+
+  async discoverSkills(
+    query: {
+      readonly scope?: 'global' | 'workspace';
+      readonly workspaceId?: string;
+    } = {},
+  ): Promise<SkillDiscoveryInfo> {
+    const registry = this.skills();
+    if (
+      query.scope !== undefined &&
+      query.scope !== 'global' &&
+      query.scope !== 'workspace'
+    ) {
+      invalid();
+    }
+    const roots = this.currentSkillDiscoveryRoots().filter(
+      (root) =>
+        (query.scope === undefined || root.scope === query.scope) &&
+        (query.workspaceId === undefined ||
+          root.workspaceId === query.workspaceId),
+    );
+    try {
+      const result = await discoverSkillSources(roots);
+      const skills = Object.freeze(
+        await Promise.all(
+          result.skills.map(async (item) => {
+            let candidateDigest: string | undefined;
+            let files:
+              | readonly {
+                  readonly path: string;
+                  readonly size: number;
+                  readonly sha256: string;
+                  readonly mediaType: string;
+                }[]
+              | undefined;
+            const diagnostics = [...item.diagnostics];
+            if (
+              item.skill &&
+              !item.diagnostics.some(
+                (diagnostic) => diagnostic.severity === 'error',
+              )
+            ) {
+              try {
+                const inspected = await registry.generations.inspectSource(
+                  item.sourcePath,
+                );
+                candidateDigest = inspected.digest;
+                files = Object.freeze(
+                  inspected.files.map((file) => Object.freeze({ ...file })),
+                );
+              } catch {
+                diagnostics.push(
+                  Object.freeze({
+                    code: 'source_snapshot_failed' as const,
+                    severity: 'error' as const,
+                    message:
+                      'Skill source could not be inspected as a complete immutable candidate.',
+                    path: item.sourcePath,
+                  }),
+                );
+              }
+            }
+            return Object.freeze({
+              discoveryId: item.discoveryId,
+              scope: item.scope,
+              ...(item.workspaceId === undefined
+                ? {}
+                : { workspaceId: item.workspaceId }),
+              sourcePath: item.sourcePath,
+              ...(item.skill === undefined
+                ? {}
+                : { manifest: item.skill.manifest }),
+              ...(candidateDigest === undefined ? {} : { candidateDigest }),
+              ...(files === undefined ? {} : { files }),
+              diagnostics: Object.freeze(diagnostics),
+            });
+          }),
+        ),
+      );
+      return Object.freeze({
+        skills,
+        diagnostics: Object.freeze(
+          result.diagnostics.map((diagnostic) =>
+            Object.freeze({ ...diagnostic }),
+          ),
+        ),
+      });
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+  }
+
+  async listSkills(
+    query: {
+      readonly workspaceId?: string;
+    } = {},
+  ): Promise<readonly SkillInfo[]> {
+    const registry = this.skills();
+    try {
+      const values = registry
+        .list()
+        .filter(
+          (item) =>
+            query.workspaceId === undefined ||
+            item.scope === 'global' ||
+            item.workspaceId === query.workspaceId,
+        );
+      return Object.freeze(
+        await Promise.all(
+          values.map((item) => this.skillInfo(item.registrationId)),
+        ),
+      );
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+  }
+
+  async getSkill(registrationId: string): Promise<SkillInfo | undefined> {
+    validId(registrationId);
+    try {
+      const registry = this.skills();
+      if (!registry.get(registrationId)) return undefined;
+      return await this.skillInfo(registrationId);
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+  }
+
+  async registerSkill(input: RegisterSkillInput): Promise<SkillInfo> {
+    if (!record(input)) invalid();
+    validId(input.discoveryId);
+    validId(input.confirmedDigest);
+    const registry = this.skills();
+    try {
+      const candidate = await this.rediscoverSkill(input.discoveryId);
+      if (!candidate) throw new SkillRegistryError('not_found');
+      const item = await registry.register(candidate, input.confirmedDigest);
+      return await this.skillInfo(item.registrationId);
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+  }
+
+  async enableSkill(registrationId: string): Promise<SkillInfo> {
+    return this.changeSkill(registrationId, true);
+  }
+
+  async disableSkill(registrationId: string): Promise<SkillInfo> {
+    return this.changeSkill(registrationId, false);
+  }
+
+  async refreshSkill(input: RefreshSkillInput): Promise<SkillInfo> {
+    if (!record(input)) invalid();
+    validId(input.registrationId);
+    validId(input.confirmedDigest);
+    try {
+      await this.skills().refresh(input.registrationId, input.confirmedDigest);
+      return await this.skillInfo(input.registrationId);
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+  }
+
+  async removeSkill(registrationId: string): Promise<boolean> {
+    validId(registrationId);
+    try {
+      await this.skills().remove(registrationId);
+      return true;
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+  }
+
+  async setSessionSkills(
+    sessionId: string,
+    registrationIds: readonly string[],
+  ): Promise<void> {
+    const session = this.session(sessionId);
+    const registry = this.skills();
+    if (
+      !Array.isArray(registrationIds) ||
+      new Set(registrationIds).size !== registrationIds.length
+    ) {
+      invalid();
+    }
+    try {
+      const workspaceId = session.getWorkspaceId?.();
+      for (const id of registrationIds) {
+        validId(id);
+        const item = registry.get(id);
+        if (
+          !item ||
+          !item.enabled ||
+          !item.trusted ||
+          (item.scope === 'workspace' && item.workspaceId !== workspaceId)
+        ) {
+          throw new AgentApplicationError('invalid_input');
+        }
+        const sourceState = await registry.sourceState(id);
+        if (
+          sourceState === 'SOURCE_MISSING' ||
+          sourceState === 'SOURCE_INVALID'
+        ) {
+          throw new AgentApplicationError('invalid_input');
+        }
+      }
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+    if (!this.persistence) throw new AgentApplicationError('operation_failed');
+    try {
+      await this.persistence.requireSessionEvents(sessionId, [
+        {
+          type: 'skill/selection_changed',
+          payload: { skillIds: [...registrationIds] },
+        },
+      ]);
+    } catch (error) {
+      if (isDurableCommittedFailure(error)) {
+        try {
+          await registry.recoverCommittedProjection();
+          return;
+        } catch {
+          throw new AgentApplicationError('operation_failed');
+        }
+      }
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  getSessionSkills(sessionId: string): readonly string[] {
+    this.session(sessionId);
+    return Object.freeze([
+      ...(this.persistence?.projections.sessionSkillSelections.get(sessionId) ??
+        []),
+    ]);
+  }
+
+  submitWithSkill(
+    sessionId: string,
+    registrationId: string,
+    input: string,
+    options?: SessionSubmitOptions,
+  ): SessionExecution {
+    if (!this.getSessionSkills(sessionId).includes(registrationId)) {
+      throw new AgentApplicationError('invalid_input');
+    }
+    return this.submit(sessionId, input, {
+      ...options,
+      activateSkillId: registrationId,
+    });
+  }
+
+  private skills(): SkillRegistry {
+    if (!this.skillRegistry || !this.persistence) {
+      throw new AgentApplicationError('operation_failed');
+    }
+    return this.skillRegistry;
+  }
+
+  private currentSkillDiscoveryRoots(): readonly SkillDiscoveryRoot[] {
+    const roots = [...this.skillDiscoveryRoots];
+    for (const workspace of this.workspaces?.list() ?? []) {
+      roots.push({
+        scope: 'workspace',
+        workspaceId: workspace.id,
+        rootPath: path.join(workspace.rootPath, '.agents', 'skills'),
+      });
+    }
+    const unique = new Map<string, SkillDiscoveryRoot>();
+    for (const root of roots) {
+      const key = `${root.scope}\0${root.workspaceId ?? ''}\0${path.resolve(root.rootPath)}`;
+      unique.set(key, root);
+    }
+    return Object.freeze(
+      [...unique.values()].map((root) => Object.freeze({ ...root })),
+    );
+  }
+
+  private async rediscoverSkill(
+    discoveryId: string,
+  ): Promise<DiscoveredSkill | undefined> {
+    const roots = this.currentSkillDiscoveryRoots();
+    const batchSize = DEFAULT_SKILL_DISCOVERY_LIMITS.maxRoots;
+    for (let offset = 0; offset < roots.length; offset += batchSize) {
+      const discovered = await discoverSkillSources(
+        roots.slice(offset, offset + batchSize),
+      );
+      const candidate = discovered.skills.find(
+        (item) => item.discoveryId === discoveryId,
+      );
+      if (candidate) return candidate;
+    }
+    return undefined;
+  }
+
+  private async skillInfo(registrationId: string): Promise<SkillInfo> {
+    const registry = this.skills();
+    const item = registry.get(registrationId);
+    if (!item) throw new SkillRegistryError('not_found');
+    const generation = await registry.generations.get(item.generationId);
+    return Object.freeze({
+      ...item,
+      sourceState: await registry.sourceState(registrationId),
+      resources: Object.freeze(
+        generation.manifest.files
+          .map((file) => file.path)
+          .filter((file) => file !== 'SKILL.md'),
+      ),
+      files: Object.freeze(
+        generation.manifest.files.map((file) => Object.freeze({ ...file })),
+      ),
+    });
+  }
+
+  private async changeSkill(
+    registrationId: string,
+    enabled: boolean,
+  ): Promise<SkillInfo> {
+    validId(registrationId);
+    try {
+      if (enabled) await this.skills().enable(registrationId);
+      else await this.skills().disable(registrationId);
+      return await this.skillInfo(registrationId);
+    } catch (error) {
+      throw this.mapSkillError(error);
+    }
+  }
+
+  private mapSkillError(error: unknown): AgentApplicationError {
+    if (error instanceof AgentApplicationError) return error;
+    if (error instanceof SkillRegistryError && error.code === 'not_found') {
+      return new AgentApplicationError('skill_not_found');
+    }
+    return new AgentApplicationError('operation_failed');
   }
 
   listPendingApprovals(): readonly ApprovalRequest[] {

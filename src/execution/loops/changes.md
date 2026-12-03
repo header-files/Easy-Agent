@@ -68,3 +68,12 @@
 - 修改原因：保证 ToolSpec/ToolHandler 同版本，并让 MCP Generation 在 disable/update/uninstall 后安全排空旧 Execution。
 - 兼容取舍：ToolRegistry/Executor 新能力为可选；旧实现使用静态兼容目录。Loop 不依赖 MCP 类型、不增加工具重试或参数迁移。
 - 验证：既有 Loop 控制/并发回归，以及 `tests/agent-loop-integration.test.ts` 的运行中注销快照用例。
+
+### 2026-12-03 — Execution Tool Scope 仅允许收窄
+
+- 主题 ID：`execution.skill-context.phase-2.6`
+- 变更前：Phase 2.6 初版 `forceInclude` 可在 Session `allowedNames` 之外重新加入 Skill 控制工具。
+- 变更后：Scope 只保留 `forceExclude`；先应用权威 allowlist，再按 Execution 条件进一步隐藏工具。
+- 修改原因：Skill Binding 不能修改既有 Tool Selection 契约，写能力即使仍需审批也不能绕过选择进入模型目录。
+- 兼容性：无 Skill 的路径不变；用户通过 Application 显式激活不依赖模型工具目录。
+- 验证：选中 Skill 且 allowlist 仅含 `read_file` 时，模型目录精确为 `read_file`。

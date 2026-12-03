@@ -213,6 +213,99 @@ function copyNonToolMessage(message: ModelMessage): ModelMessage {
   return structuredClone(message);
 }
 
+export class ContextBudgetError extends Error {
+  readonly code = 'context_budget_exceeded';
+  constructor() {
+    super(
+      'Protected context and the current task exceed the configured input budget.',
+    );
+    this.name = 'ContextBudgetError';
+  }
+}
+
+function messageCharacters(message: ModelMessage): number {
+  let total = typeof message.content === 'string' ? message.content.length : 0;
+  if (message.role === 'assistant' && message.toolCalls) {
+    total += message.toolCalls.reduce(
+      (sum, call) =>
+        sum + call.id.length + call.name.length + call.argumentsJson.length,
+      0,
+    );
+  }
+  return total;
+}
+
+function applyTotalBudget(
+  messages: readonly ModelMessage[],
+  protectedMessages: readonly ModelMessage[],
+  maxCharacters: number | undefined,
+): ModelMessage[] {
+  const protectedCopies = protectedMessages.map(copyNonToolMessage);
+  if (maxCharacters === undefined) return [...protectedCopies, ...messages];
+  const protectedCharacters = protectedCopies.reduce(
+    (sum, message) => sum + messageCharacters(message),
+    0,
+  );
+  let currentTaskStart = messages.findLastIndex(
+    (message) => message.role === 'user',
+  );
+  if (currentTaskStart < 0 && messages.length > 0) {
+    currentTaskStart = messages.length - 1;
+    const current = messages[currentTaskStart]!;
+    if (current.role === 'tool') {
+      for (let index = currentTaskStart - 1; index >= 0; index--) {
+        const candidate = messages[index]!;
+        if (
+          candidate.role === 'assistant' &&
+          candidate.toolCalls?.some((call) => call.id === current.toolCallId)
+        ) {
+          currentTaskStart = index;
+          break;
+        }
+      }
+    }
+  }
+  const requiredCharacters = messages
+    .slice(Math.max(0, currentTaskStart))
+    .reduce((sum, message) => sum + messageCharacters(message), 0);
+  if (protectedCharacters + requiredCharacters > maxCharacters) {
+    throw new ContextBudgetError();
+  }
+  const selected = [...messages];
+  let removableCount = Math.max(0, currentTaskStart);
+  let total =
+    protectedCharacters +
+    selected.reduce((sum, message) => sum + messageCharacters(message), 0);
+  while (total > maxCharacters && removableCount > 0) {
+    const first = selected[0]!;
+    let count = 1;
+    if (first.role === 'user') {
+      const nextUser = selected.findIndex(
+        (message, index) =>
+          index > 0 && index < removableCount && message.role === 'user',
+      );
+      count = nextUser < 0 ? removableCount : nextUser;
+    } else if (first.role === 'assistant' && first.toolCalls?.length) {
+      const ids = new Set(first.toolCalls.map((call) => call.id));
+      while (
+        count < removableCount &&
+        selected[count]?.role === 'tool' &&
+        ids.has((selected[count] as ToolResultMessage).toolCallId)
+      ) {
+        count += 1;
+      }
+    }
+    const removed = selected.splice(0, count);
+    removableCount -= count;
+    total -= removed.reduce(
+      (sum, message) => sum + messageCharacters(message),
+      0,
+    );
+  }
+  if (total > maxCharacters) throw new ContextBudgetError();
+  return [...protectedCopies, ...selected];
+}
+
 /**
  * Minimal Phase 2.5 context implementation. It trims only derived tool-result
  * text and never summarizes or replaces authoritative Session history.
@@ -242,6 +335,29 @@ export class DefaultContextManager implements ContextManager {
       charactersPerToken > 16
     ) {
       throw new Error('Invalid context token budget.');
+    }
+    const maxInputTokens = budget.maxInputTokens;
+    const safetyMarginTokens = budget.safetyMarginTokens ?? 0;
+    if (
+      (maxInputTokens !== undefined &&
+        (!Number.isSafeInteger(maxInputTokens) ||
+          maxInputTokens <= 0 ||
+          maxInputTokens > MAX_BUDGET)) ||
+      !Number.isSafeInteger(safetyMarginTokens) ||
+      safetyMarginTokens < 0 ||
+      (maxInputTokens !== undefined && safetyMarginTokens >= maxInputTokens)
+    ) {
+      throw new Error('Invalid context token budget.');
+    }
+    const protectedMessages = request.protectedMessages ?? [];
+    if (
+      !Array.isArray(protectedMessages) ||
+      protectedMessages.some(
+        (message) =>
+          message.role !== 'system' || typeof message.content !== 'string',
+      )
+    ) {
+      throw new Error('Invalid protected context messages.');
     }
     let remaining = maxTokens * charactersPerToken;
     let used = 0;
@@ -294,9 +410,28 @@ export class DefaultContextManager implements ContextManager {
           : { artifactInputs: rendered.artifactInputs }),
       } satisfies ToolResultMessage;
     }
-    return {
+    const maxCharacters =
+      maxInputTokens === undefined
+        ? undefined
+        : (maxInputTokens - safetyMarginTokens) * charactersPerToken;
+    const projected = applyTotalBudget(
       messages,
+      protectedMessages,
+      maxCharacters,
+    );
+    return {
+      messages: projected,
       estimatedToolResultTokens: Math.ceil(used / charactersPerToken),
+      ...(maxInputTokens === undefined
+        ? {}
+        : {
+            estimatedInputTokens: Math.ceil(
+              projected.reduce(
+                (sum, message) => sum + messageCharacters(message),
+                0,
+              ) / charactersPerToken,
+            ),
+          }),
       truncated,
     };
   }

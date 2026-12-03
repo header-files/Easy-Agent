@@ -5,6 +5,7 @@ import type {
   SessionEventDraft,
   WorkspaceRecordDraft,
   McpRecordDraft,
+  SkillRecordDraft,
 } from './session-write-coordinator.ts';
 
 /**
@@ -34,6 +35,10 @@ export class PersistenceBridge {
 
   get artifacts() {
     return this.runtime.artifacts;
+  }
+
+  get layout() {
+    return this.runtime.layout;
   }
 
   /** @internal Test-only: next `count` refreshes after commit throw. */
@@ -89,6 +94,18 @@ export class PersistenceBridge {
     return outcome.transactionId;
   }
 
+  async requireSkillRecords(
+    drafts: readonly SkillRecordDraft[],
+  ): Promise<string> {
+    const outcome = await this.runtime.commitSkillRecords(
+      drafts,
+      this.takeCommitHooks(),
+    );
+    if (outcome.status !== 'committed') throw outcome.error;
+    await this.refreshAfterCommit(outcome.transactionId);
+    return outcome.transactionId;
+  }
+
   async requireSessionAndWorkspace(
     sessionId: string,
     sessionDrafts: readonly SessionEventDraft[],
@@ -110,6 +127,22 @@ export class PersistenceBridge {
     return this.runtime.listArtifactOrphans();
   }
 
+  /**
+   * Rebuild all in-memory projections from durable facts.
+   * Callers that observed a durable-committed refresh failure use this as the
+   * only recovery gate before making stale projection state visible again.
+   */
+  async refreshProjections(): Promise<void> {
+    if (this.refreshFailuresRemaining > 0) {
+      this.refreshFailuresRemaining -= 1;
+      throw new PersistenceError(
+        'projection_refresh_failed',
+        'Injected projection refresh failure.',
+      );
+    }
+    await this.runtime.refreshProjections();
+  }
+
   private takeCommitHooks(): DurableFsHooks | undefined {
     if (this.committedSyncFailuresRemaining <= 0) return undefined;
     this.committedSyncFailuresRemaining -= 1;
@@ -118,14 +151,7 @@ export class PersistenceBridge {
 
   private async refreshAfterCommit(transactionId: string): Promise<void> {
     try {
-      if (this.refreshFailuresRemaining > 0) {
-        this.refreshFailuresRemaining -= 1;
-        throw new PersistenceError(
-          'projection_refresh_failed',
-          'Injected projection refresh failure.',
-        );
-      }
-      await this.runtime.refreshProjections();
+      await this.refreshProjections();
     } catch (error) {
       if (isDurableCommittedFailure(error)) throw error;
       throw new PersistenceError(

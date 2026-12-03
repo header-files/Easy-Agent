@@ -22,6 +22,14 @@
 - 验证：`tests/artifact-store.test.ts` 覆盖正常提交、COMMIT_UNCERTAIN Roll Forward、缺失 Blob fail-closed 和孤儿识别。
 - 现行说明：[README.md](README.md)。
 
+### 2026-12-02 — Phase 2.6 Skill 事务与 Projection
+
+- 主题 ID：`runtime.persistence.skill.phase-2.6`
+- 变更前：Journal 目标只有 Session、Workspace 和 MCP，无法可靠保存 Skill Registry/Selection/Activation/Staging。
+- 变更后：新增 `skill_registry` store/sequence/Operation 校验与 Roll Forward；Projection 增加 Registration、Workspace 引用、Session Selection、Activation，并把 Skill Stage intent 纳入 UNSAFE 恢复。
+- 原因与影响：Generation 信任、激活结果和 Workspace Staging 必须继续以 Transaction Journal 为唯一提交依据；Event Replay 不重执行模型、工具或 Skill。
+- 验证：`tests/skill-runtime.test.ts` 的注册重启、COMMITTED sync 故障 Roll Forward、Activation/Staging 与端到端恢复。
+
 ### 2026-12-01 — MCP Workspace activity intent / settled 投影
 
 - 主题 ID：`runtime.persistence.mcp-call.phase-2.5.6`
@@ -180,3 +188,12 @@
 - 兼容：schemaVersion 不变，新增事件和可选字段；旧 Event Log 无需迁移。写结果与 settled 仍共用固定 PREPARED。
 - 验证：mcp-hardening 重启分类、artifact-store 原子结果故障和完整 426 项回归。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-03 — Skill Projection 恢复门
+
+- 主题 ID：`runtime.persistence.skill-registry.phase-2.6`
+- 变更前：Bridge 只在提交内部刷新 Projection；调用方收到 `durableCommitted` 后没有受控的显式重放入口。
+- 变更后：Bridge 暴露同一受协调 `refreshProjections()`；Skill Registry 用它在 COMMITTED 后恢复 Journal 真值，失败期间保持冻结。
+- 修改原因：禁止 Registry 在已提交禁用/刷新/删除后继续读取旧 Projection 或发放新 Binding。
+- 影响：无持久化格式变化；既有事务和恢复语义不变。
+- 验证：`tests/skill-runtime.test.ts` 连续刷新失败、冻结、重放及 disable/enable/refresh/remove 回归。
