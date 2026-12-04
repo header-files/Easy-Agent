@@ -26,5 +26,7 @@ export interface AgentLoopContext {
     sessionId?: string;
     executionId?: string;
     workspaceId?: string;
+    /** Durable source when this Execution was created from an Inbox Follow-up. */
+    sourceInboxItemId?: string;
   };
 }

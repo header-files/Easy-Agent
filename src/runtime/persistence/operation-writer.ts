@@ -1,9 +1,14 @@
 import { PersistenceError } from './errors.ts';
 import { appendJsonlRecord, findById, readJsonlFile } from './jsonl-store.ts';
 import { stableStringify, type DurableFsHooks } from './durable-fs.ts';
-import { sessionEventsPath, type PersistenceLayout } from './paths.ts';
+import {
+  sessionEventsPath,
+  sessionInboxPath,
+  type PersistenceLayout,
+} from './paths.ts';
 import {
   PERSISTENCE_SCHEMA_VERSION,
+  type InboxRecordEnvelope,
   type McpRegistryRecord,
   type PersistOperation,
   type SessionEventEnvelope,
@@ -35,6 +40,32 @@ export async function writeOperation(
       throw new PersistenceError(
         'conflict',
         `Sequence ${record.sequence} already used in session ${operation.sessionId}.`,
+      );
+    }
+    await appendJsonlRecord(filePath, record, hooks);
+    return 'written';
+  }
+
+  if (operation.target === 'session_inbox') {
+    if (
+      typeof operation.sessionId !== 'string' ||
+      operation.sessionId.length === 0
+    ) {
+      throw new PersistenceError('invalid_request');
+    }
+    const record = operation.record as InboxRecordEnvelope;
+    assertInboxRecord(record);
+    if (record.sessionId !== operation.sessionId) {
+      throw new PersistenceError('invalid_record');
+    }
+    const filePath = sessionInboxPath(layout, operation.sessionId);
+    const { records } = await readJsonlFile(filePath, parseInboxRecord);
+    const existing = findById(records, record.id, record);
+    if (existing) return 'skipped';
+    if (records.some((item) => item.sequence === record.sequence)) {
+      throw new PersistenceError(
+        'conflict',
+        `Inbox sequence ${record.sequence} already used in session ${operation.sessionId}.`,
       );
     }
     await appendJsonlRecord(filePath, record, hooks);
@@ -156,6 +187,27 @@ export async function verifyCommittedOperations(
       }
       continue;
     }
+    if (operation.target === 'session_inbox') {
+      if (
+        typeof operation.sessionId !== 'string' ||
+        operation.sessionId.length === 0
+      ) {
+        throw new PersistenceError('corrupt_store');
+      }
+      const record = operation.record as InboxRecordEnvelope;
+      const { records } = await readJsonlFile(
+        sessionInboxPath(layout, operation.sessionId),
+        parseInboxRecord,
+      );
+      const found = findById(records, record.id, record);
+      if (!found) {
+        throw new PersistenceError(
+          'corrupt_store',
+          `Committed Inbox operation ${record.id} is missing from Inbox Log.`,
+        );
+      }
+      continue;
+    }
     if (operation.target === 'mcp_registry') {
       const record = operation.record as McpRegistryRecord;
       const { records } = await readJsonlFile(
@@ -221,6 +273,26 @@ function assertWorkspaceRecord(record: WorkspaceRegistryRecord): void {
   }
 }
 
+function assertInboxRecord(record: InboxRecordEnvelope): void {
+  if (
+    typeof record.id !== 'string' ||
+    typeof record.sessionId !== 'string' ||
+    typeof record.inboxItemId !== 'string' ||
+    record.inboxItemId.length === 0 ||
+    typeof record.sequence !== 'number' ||
+    !Number.isSafeInteger(record.sequence) ||
+    record.sequence < 1 ||
+    typeof record.transactionId !== 'string' ||
+    !['CREATED', 'CLAIMED', 'LEASE_RENEWED', 'RELEASED', 'CONSUMED'].includes(
+      record.type,
+    ) ||
+    typeof record.timestamp !== 'string' ||
+    record.schemaVersion !== PERSISTENCE_SCHEMA_VERSION
+  ) {
+    throw new PersistenceError('invalid_record');
+  }
+}
+
 function assertMcpRecord(record: McpRegistryRecord): void {
   assertWorkspaceRecord(record);
 }
@@ -244,6 +316,15 @@ export function parseWorkspaceRecord(value: unknown): WorkspaceRegistryRecord {
   }
   const record = value as WorkspaceRegistryRecord;
   assertWorkspaceRecord(record);
+  return record;
+}
+
+export function parseInboxRecord(value: unknown): InboxRecordEnvelope {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new PersistenceError('invalid_record');
+  }
+  const record = value as InboxRecordEnvelope;
+  assertInboxRecord(record);
   return record;
 }
 

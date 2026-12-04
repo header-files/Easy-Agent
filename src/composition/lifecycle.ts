@@ -2,9 +2,11 @@ import {
   AgentApplicationError,
   hasMcpManagement,
   hasSkillManagement,
+  hasFollowUp,
   type AgentApplicationService,
   type McpManagementApplicationService,
   type SkillManagementApplicationService,
+  type FollowUpApplicationService,
 } from '../application/index.ts';
 import type { SessionExecution } from '../harness/contracts/agent/index.ts';
 
@@ -16,9 +18,13 @@ interface ManagedLifecycle<T> {
 }
 
 export function manageLifecycle(
-  delegate: McpManagementApplicationService & SkillManagementApplicationService,
+  delegate: McpManagementApplicationService &
+    SkillManagementApplicationService &
+    FollowUpApplicationService,
 ): ManagedLifecycle<
-  McpManagementApplicationService & SkillManagementApplicationService
+  McpManagementApplicationService &
+    SkillManagementApplicationService &
+    FollowUpApplicationService
 >;
 export function manageLifecycle(
   delegate: McpManagementApplicationService,
@@ -258,6 +264,20 @@ export function manageLifecycle(
       },
     };
     Object.assign(service, management);
+  }
+  if (hasFollowUp(delegate)) {
+    const followUp: Omit<
+      FollowUpApplicationService,
+      keyof AgentApplicationService
+    > = {
+      submitFollowUp(sessionId, input, options) {
+        check();
+        return track(
+          Promise.resolve(delegate.submitFollowUp(sessionId, input, options)),
+        );
+      },
+    };
+    Object.assign(service, followUp);
   }
   return {
     service,

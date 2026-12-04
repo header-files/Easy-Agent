@@ -3,6 +3,7 @@ import type {
   SessionExecution,
   SessionSubmitOptions,
   SessionSummary,
+  FollowUpExecutionSnapshot,
 } from '../harness/contracts/agent/index.ts';
 import type {
   AgentLoop,
@@ -55,6 +56,7 @@ interface Submission {
   /** Set when cancel arrives before durable create finishes. */
   cancelRequested: boolean;
   explicitActivationId?: string;
+  sourceInboxItemId?: string;
 }
 
 /** Session-owned scheduling, independent from whether any observer consumes events. */
@@ -251,26 +253,8 @@ export class DefaultSessionAgent implements SessionAgent {
   }
 
   submit(input: string, options?: SessionSubmitOptions): SessionExecution {
-    if (this.closed) throw new Error('Session is closed.');
-    if (
-      typeof input !== 'string' ||
-      (options !== undefined &&
-        (typeof options !== 'object' ||
-          options === null ||
-          Array.isArray(options)))
-    )
-      return invalidInput();
-    const overrides = configSnapshot(options?.config, true);
-    const explicitActivationId = options?.activateSkillId;
-    if (
-      explicitActivationId !== undefined &&
-      (typeof explicitActivationId !== 'string' ||
-        explicitActivationId.trim().length === 0)
-    ) {
-      return invalidInput();
-    }
-    // Freeze all effective options now; later Session model switches cannot rewrite queued work.
-    const config = resolveConfig(this.defaults, overrides);
+    const captured = this.captureFollowUp(input, options);
+    const { config, explicitActivationId } = captured;
     const id = this.options.executionId();
     const buffer = new SessionEventBuffer(this.options.eventBufferCapacity);
     let settle!: (result: ExecutionResult) => void;
@@ -296,6 +280,94 @@ export class DefaultSessionAgent implements SessionAgent {
       void this.persistThenQueue(submission);
     }
     return Object.freeze({ executionId: id, events: buffer.events, result });
+  }
+
+  /** @internal Freeze Follow-up execution facts without freezing Session Context. */
+  captureFollowUp(
+    input: string,
+    options?: SessionSubmitOptions,
+  ): FollowUpExecutionSnapshot {
+    if (this.closed) throw new Error('Session is closed.');
+    if (
+      typeof input !== 'string' ||
+      (options !== undefined &&
+        (typeof options !== 'object' ||
+          options === null ||
+          Array.isArray(options)))
+    )
+      return invalidInput();
+    const overrides = configSnapshot(options?.config, true);
+    const explicitActivationId = options?.activateSkillId;
+    if (
+      explicitActivationId !== undefined &&
+      (typeof explicitActivationId !== 'string' ||
+        explicitActivationId.trim().length === 0)
+    ) {
+      return invalidInput();
+    }
+    // Freeze all effective options now; later Session model switches cannot rewrite queued work.
+    const config = resolveConfig(this.defaults, overrides);
+    return {
+      input,
+      config,
+      ...(explicitActivationId === undefined ? {} : { explicitActivationId }),
+    };
+  }
+
+  /** @internal Enqueue an Execution whose create facts already committed atomically. */
+  enqueueFollowUpExecution(input: {
+    executionId: string;
+    sourceInboxItemId: string;
+    snapshot: FollowUpExecutionSnapshot;
+  }): SessionExecution {
+    if (
+      this.closed ||
+      typeof input !== 'object' ||
+      input === null ||
+      !input.executionId.trim() ||
+      !input.sourceInboxItemId.trim() ||
+      typeof input.snapshot?.input !== 'string' ||
+      this.submissions.has(input.executionId)
+    ) {
+      return invalidInput();
+    }
+    const config = resolveConfig(
+      {},
+      configSnapshot(input.snapshot.config, false),
+    );
+    const explicitActivationId = input.snapshot.explicitActivationId;
+    if (
+      explicitActivationId !== undefined &&
+      (typeof explicitActivationId !== 'string' ||
+        explicitActivationId.trim().length === 0)
+    ) {
+      return invalidInput();
+    }
+    const buffer = new SessionEventBuffer(this.options.eventBufferCapacity);
+    let settle!: (result: ExecutionResult) => void;
+    const result = new Promise<ExecutionResult>((resolve) => {
+      settle = resolve;
+    });
+    const submission: Submission = {
+      id: input.executionId,
+      input: input.snapshot.input,
+      config,
+      controller: new AbortController(),
+      buffer,
+      settle,
+      state: 'QUEUED',
+      cancelRequested: false,
+      sourceInboxItemId: input.sourceInboxItemId,
+      ...(explicitActivationId === undefined ? {} : { explicitActivationId }),
+    };
+    this.submissions.set(input.executionId, submission);
+    this.queue.push(submission);
+    this.schedule();
+    return Object.freeze({
+      executionId: input.executionId,
+      events: buffer.events,
+      result,
+    });
   }
 
   private queuedCancelResult(): ExecutionResult {
@@ -671,6 +743,9 @@ export class DefaultSessionAgent implements SessionAgent {
           ...(this.workspaceId === undefined
             ? {}
             : { workspaceId: this.workspaceId }),
+          ...(submission.sourceInboxItemId === undefined
+            ? {}
+            : { sourceInboxItemId: submission.sourceInboxItemId }),
         },
       };
       const iterable = this.engine.execute({

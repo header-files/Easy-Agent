@@ -28,6 +28,28 @@
 
 Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加演进记录。
 
+### 2026-12-04 — Inbox 与 Session 删除共享生命周期临界区
+
+- 主题 ID：`agent.inbox.phase-3.1`
+- 变更前：Manager 删除只检查内存执行，Application 对 Inbox 的检查与 CREATED 提交不原子；消费 COMMITTED 后到 FIFO 入队也可能被删除穿过。
+- 变更后：Manager 删除与 Inbox 全生命周期使用 Runtime 共享的 per-Session 排他协调，并在锁内依据 Inbox Projection 拒绝未消费 Item；消费持锁直至既有 FIFO 入队。
+- 修改原因：保持“有活动/排队输入不能删除 Session”的既有语义，避免已接受 Follow-up 对应 Execution 永久搁置。
+- 影响范围：DefaultAgentManager、InboxService 与 Persistence Session Lifecycle Coordinator；无新 Scheduler 或 Execution Recovery。
+- 依据/验证：`tests/phase-3.1-inbox.test.ts` 的确定性提交/删除故障门控。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-03 — Phase 3.1 Inbox / Follow-up 与既有 FIFO 集成
+
+- 主题 ID：`agent.inbox.phase-3.1`
+- 变更前：直接 `submit` 才能创建 Execution；运行中的后续输入没有持久化 Item、Claim/Lease 或重启恢复。
+- 变更后：新增 Inbox 子模块和 `FollowUpScheduler` 实现；Manager 在原子事务前分配 ExecutionId，并仅把已 COMMITTED 的 Follow-up Execution 放入原 SessionAgent queue。Session 增加“已持久化创建”的 enqueue 路径，仍由原 pump 在实际启动时读取最新 Context。
+- 修改原因：实现可靠 Follow-up，同时保持 Scheduler/Engine/Loop 分离和 Session FIFO/跨 Session 并发语义。
+- 影响范围：`src/agent/inbox/`、DefaultAgentManager、DefaultSessionAgent、Application/Composition 装配；普通 submit、取消、观察流和结果语义不变。
+- 原子与幂等：完整细节见 [Inbox 变更记录](inbox/changes.md)；`sourceInboxItemId` 最多映射一个 Execution。
+- 阶段边界：Phase 3.2 队列增强、Phase 3.3 Steer、Phase 3.4 Execution Recovery 未实现。
+- 验证：`tests/phase-3.1-inbox.test.ts` 与全仓回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-01 — 富 ToolResult 随权威上下文恢复
 
 - 主题 ID：`agent.context.phase-2.5.8`

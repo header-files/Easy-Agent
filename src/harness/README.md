@@ -19,7 +19,7 @@
 
 ## 当前实现状态
 
-**Phase 1.1–1.5 公共契约已完成；Phase 2.5.4 为 Tool 契约增加通用 Execution Binding，Phase 2.5.7 增加非 MCP 专属的 Artifact 引用与富 ToolResult 事实，Phase 2.5.8 增加最小 Context / Model Capabilities / Token Budget 边界。**
+**Phase 1.1–1.5 公共契约已完成；Phase 2 增加 Tool Binding、Artifact 与 Context 边界；Phase 3.1 增加 Follow-up 到既有 Session FIFO 的最小 Scheduler 协作契约及可选来源 metadata。**
 
 - [`contracts/model/index.ts`](contracts/model/index.ts) 提供 ModelClient、消息、统一模型参数、Tool Calling、响应与 Usage、流式事件、调用控制和 ModelError；行为见 [Model Contracts](contracts/model/README.md)。
 - [`contracts/tool/index.ts`](contracts/tool/index.ts) 提供 ToolSpec、ToolHandler、ToolRegistry、ToolExecutor、ToolResult，以及执行上下文、选项和 ToolExecutionError；行为见 [Tool Contracts](contracts/tool/README.md)。
@@ -27,7 +27,7 @@
 - [`contracts/context/index.ts`](contracts/context/index.ts) 提供请求级 Context 投影、模型输入能力解析与工具结果 Token Budget；详见 [Context Contracts](contracts/context/README.md)。
 - [`contracts/agent-loop/index.ts`](contracts/agent-loop/index.ts) 提供 AgentLoopContext、AgentLoopEvent、AgentLoopResult 和 AgentLoop；使用统一异步事件流，自定义实现无需模型或工具依赖；行为见 [AgentLoop Contracts](contracts/agent-loop/README.md)。
 - [`contracts/execution/index.ts`](contracts/execution/index.ts) 提供 ExecutionEngine、Request、Event、Result、Snapshot 与状态/错误类型；规范惰性单次消费、取消请求和内存快照；行为见 [Execution Contracts](contracts/execution/README.md)。
-- [`contracts/agent/index.ts`](contracts/agent/index.ts) 提供 AgentManager、SessionAgent、SessionExecution、创建/提交配置和 SessionSummary；规范同步入队、独立观察流、结果 Promise 与 Session 生命周期；行为见 [Agent Contracts](contracts/agent/README.md)。
+- [`contracts/agent/index.ts`](contracts/agent/index.ts) 提供 AgentManager、SessionAgent、SessionExecution、创建/提交配置、SessionSummary 及可选 FollowUpScheduler；行为见 [Agent Contracts](contracts/agent/README.md)。
 
 公共契约不依赖具体 Provider/MCP SDK、默认 Loop 算法或实际工具实现，不充当请求代理。Tool Binding 只表达只读目录与 Lease，不包含 MCP generation 字段；ToolResultData/ArtifactReference 也不决定存储或模型投影。Agent 契约继续直接引用现有 Context、ExecutionEvent/Result 与 ModelParameters。
 
@@ -37,7 +37,7 @@ Context Management 已落地 Phase 2.5.8 的最小请求投影契约；复杂压
 
 ## 协作与边界
 
-Agent 实现 Session 生命周期、FIFO、上下文与结果收敛，并作为 Engine 流的内部唯一消费者；外部观察流不直接暴露 Engine 迭代器。Execution 提供 Loop 策略与 Engine 机制，Runtime Model/Tool 提供具体能力。自定义 Loop 不需要模型或工具，Harness 不执行调度或写入 Session Event Log；未来物理读写仍属于 Runtime/Persistence。
+Agent 实现 Inbox、Session 生命周期、FIFO、上下文与结果收敛，并作为 Engine 流的内部唯一消费者；外部观察流不直接暴露 Engine 迭代器。Harness 只定义协作契约，不执行调度或写入 Session Event/Inbox Log；物理读写属于 Runtime/Persistence。
 
 ## Coding Agent 开发须知
 

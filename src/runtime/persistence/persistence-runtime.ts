@@ -4,9 +4,13 @@ import { normalizeToolResultData } from '../tool/tool-result-data.ts';
 import { ArtifactStore, ArtifactStoreError } from '../artifact/index.ts';
 import { ensureDir, type DurableFsHooks } from './durable-fs.ts';
 import { TransactionJournal } from './journal.ts';
-import { WorkspaceLifecycleCoordinator } from './lifecycle-coordinator.ts';
+import {
+  SessionLifecycleCoordinator,
+  WorkspaceLifecycleCoordinator,
+} from './lifecycle-coordinator.ts';
 import {
   parseMcpRecord,
+  parseInboxRecord,
   parseSessionEvent,
   parseSkillRecord,
   parseWorkspaceRecord,
@@ -15,6 +19,7 @@ import { readJsonlFile } from './jsonl-store.ts';
 import {
   resolveLayout,
   sessionEventsPath,
+  sessionInboxPath,
   type PersistenceLayout,
 } from './paths.ts';
 import { replayProjections, type ProjectionState } from './projections.ts';
@@ -23,6 +28,7 @@ import { SessionWriteCoordinator } from './session-write-coordinator.ts';
 import { acquireWriteLock, type WriteLock } from './write-lock.ts';
 import type {
   SessionEventDraft,
+  InboxRecordDraft,
   WorkspaceRecordDraft,
   McpRecordDraft,
   SkillRecordDraft,
@@ -33,11 +39,23 @@ export interface PersistenceRuntime {
   readonly layout: PersistenceLayout;
   readonly coordinator: PersistenceCoordinatorView;
   readonly lifecycle: WorkspaceLifecycleCoordinator;
+  readonly sessionLifecycle: SessionLifecycleCoordinator;
   readonly artifacts: ArtifactStore;
   readonly projections: ProjectionState;
   commitSessionEvents(
     sessionId: string,
     drafts: readonly SessionEventDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome>;
+  commitInboxRecords(
+    sessionId: string,
+    drafts: readonly InboxRecordDraft[],
+    hooks?: DurableFsHooks,
+  ): Promise<CommitOutcome>;
+  commitSessionEventsAndInbox(
+    sessionId: string,
+    sessionDrafts: readonly SessionEventDraft[],
+    inboxDrafts: readonly InboxRecordDraft[],
     hooks?: DurableFsHooks,
   ): Promise<CommitOutcome>;
   commitWorkspaceRecords(
@@ -215,6 +233,7 @@ export async function openPersistenceRuntime(
       }
     }
     const lifecycle = new WorkspaceLifecycleCoordinator();
+    const sessionLifecycle = new SessionLifecycleCoordinator();
     const ioGate = new CommitReplayGate();
     const coordinatorView: PersistenceCoordinatorView = Object.freeze({
       isScopeFrozen: coordinator.isScopeFrozen.bind(coordinator),
@@ -228,6 +247,14 @@ export async function openPersistenceRuntime(
       for (const [k, v] of next.sessions) projections.sessions.set(k, v);
       projections.executions.clear();
       for (const [k, v] of next.executions) projections.executions.set(k, v);
+      projections.executionByInboxItem.clear();
+      for (const [k, v] of next.executionByInboxItem) {
+        projections.executionByInboxItem.set(k, v);
+      }
+      projections.inboxRecordsBySession.clear();
+      for (const [k, v] of next.inboxRecordsBySession) {
+        projections.inboxRecordsBySession.set(k, v);
+      }
       projections.messagesBySession.clear();
       for (const [k, v] of next.messagesBySession)
         projections.messagesBySession.set(k, v);
@@ -308,11 +335,30 @@ export async function openPersistenceRuntime(
       layout,
       coordinator: coordinatorView,
       lifecycle,
+      sessionLifecycle,
       artifacts,
       projections,
       commitSessionEvents: (sessionId, drafts, hooks) =>
         ioGate.withCommit(() =>
           coordinator.commitSessionEvents(sessionId, drafts, hooks),
+        ),
+      commitInboxRecords: (sessionId, drafts, hooks) =>
+        ioGate.withCommit(() =>
+          coordinator.commitInboxRecords(sessionId, drafts, hooks),
+        ),
+      commitSessionEventsAndInbox: (
+        sessionId,
+        sessionDrafts,
+        inboxDrafts,
+        hooks,
+      ) =>
+        ioGate.withCommit(() =>
+          coordinator.commitSessionEventsAndInbox(
+            sessionId,
+            sessionDrafts,
+            inboxDrafts,
+            hooks,
+          ),
         ),
       commitWorkspaceRecords: (drafts, hooks) =>
         ioGate.withCommit(() =>
@@ -487,5 +533,35 @@ async function seedSequences(
       }
     }
     coordinator.seedSessionSequence(sessionId, max);
+
+    const inbox = await readJsonlFile(
+      sessionInboxPath(layout, sessionId),
+      parseInboxRecord,
+    );
+    let maxInbox = 0;
+    for (const record of inbox.records) {
+      if (committed.has(record.transactionId) && record.sequence > maxInbox) {
+        maxInbox = record.sequence;
+      }
+      if (committed.has(record.transactionId) && record.type === 'CREATED') {
+        coordinator.seedInboxItemId(record.inboxItemId);
+      }
+      if (committed.has(record.transactionId) && record.type === 'CONSUMED') {
+        const payload = record.payload;
+        if (
+          typeof payload !== 'object' ||
+          payload === null ||
+          Array.isArray(payload) ||
+          typeof (payload as Record<string, unknown>).executionId !== 'string'
+        ) {
+          throw new PersistenceError('corrupt_store');
+        }
+        coordinator.seedInboxConsumption(
+          record.inboxItemId,
+          (payload as Record<string, unknown>).executionId as string,
+        );
+      }
+    }
+    coordinator.seedInboxSequence(sessionId, maxInbox);
   }
 }

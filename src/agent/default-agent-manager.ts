@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import type {
   AgentManager,
   CreateSessionOptions,
+  FollowUpExecutionSnapshot,
+  FollowUpScheduler,
   SessionAgent,
+  SessionExecution,
+  SessionSubmitOptions,
   SessionSummary,
 } from '../harness/contracts/agent/index.ts';
 import type { AgentLoop } from '../harness/contracts/agent-loop/index.ts';
@@ -19,6 +23,7 @@ import {
   isDurableCommittedFailure,
 } from '../runtime/persistence/index.ts';
 import { DefaultSessionAgent } from './default-session-agent.ts';
+import { projectInbox } from './inbox/inbox-projection.ts';
 import { validId } from './session-config.ts';
 
 export interface DefaultAgentManagerOptions {
@@ -47,7 +52,7 @@ export interface RestoreSessionInput {
   messages: readonly MessageProjectionItem[];
 }
 
-export class DefaultAgentManager implements AgentManager {
+export class DefaultAgentManager implements AgentManager, FollowUpScheduler {
   private readonly engine: ExecutionEngine;
   private readonly defaultLoop: AgentLoop;
   private readonly sessions = new Map<string, DefaultSessionAgent>();
@@ -91,6 +96,10 @@ export class DefaultAgentManager implements AgentManager {
     this.sessionIdFactory = options.sessionIdFactory ?? randomUUID;
     this.executionIdFactory = options.executionIdFactory ?? randomUUID;
     this.persistence = options.persistence;
+    for (const executionId of options.persistence?.projections.executions.keys() ??
+      []) {
+      this.executionIds.add(executionId);
+    }
     this.executionPreparation = options.executionPreparation;
     try {
       this.logger =
@@ -225,11 +234,56 @@ export class DefaultAgentManager implements AgentManager {
   getSession(sessionId: string): SessionAgent | undefined {
     return this.sessions.get(sessionId);
   }
+
+  captureFollowUp(
+    sessionId: string,
+    input: string,
+    options?: SessionSubmitOptions,
+  ): FollowUpExecutionSnapshot {
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error('Session was not found.');
+    return session.captureFollowUp(input, options);
+  }
+
+  allocateFollowUpExecutionId(): string {
+    return this.nextId(this.executionIdFactory, this.executionIds);
+  }
+
+  enqueueFollowUpExecution(input: {
+    readonly sessionId: string;
+    readonly executionId: string;
+    readonly sourceInboxItemId: string;
+    readonly snapshot: FollowUpExecutionSnapshot;
+  }): SessionExecution {
+    const session = this.sessions.get(input.sessionId);
+    if (!session || !this.executionIds.has(input.executionId)) {
+      throw new Error('Invalid prepared Follow-up execution.');
+    }
+    return session.enqueueFollowUpExecution({
+      executionId: input.executionId,
+      sourceInboxItemId: input.sourceInboxItemId,
+      snapshot: input.snapshot,
+    });
+  }
+
+  cancelFollowUpExecution(sessionId: string, executionId: string): boolean {
+    return this.sessions.get(sessionId)?.cancel(executionId) ?? false;
+  }
   listSessions(): SessionSummary[] {
     return [...this.sessions.values()].map((session) => session.summary());
   }
   async deleteSession(sessionId: string): Promise<boolean> {
+    if (this.persistence) {
+      return this.persistence.withSessionLifecycle(sessionId, () =>
+        this.deleteSessionLocked(sessionId),
+      );
+    }
+    return this.deleteSessionLocked(sessionId);
+  }
+
+  private async deleteSessionLocked(sessionId: string): Promise<boolean> {
     const session = this.sessions.get(sessionId);
+    if (this.hasOutstandingInbox(sessionId)) return false;
     if (!session || !session.closeIfIdle()) return false;
     if (this.persistence) {
       try {
@@ -250,6 +304,15 @@ export class DefaultAgentManager implements AgentManager {
     }
     this.sessions.delete(sessionId);
     return true;
+  }
+
+  private hasOutstandingInbox(sessionId: string): boolean {
+    if (!this.persistence) return false;
+    const records =
+      this.persistence.projections.inboxRecordsBySession.get(sessionId) ?? [];
+    return [...projectInbox(records).values()].some(
+      (item) => item.status !== 'CONSUMED',
+    );
   }
 }
 

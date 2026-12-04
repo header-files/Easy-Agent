@@ -19,7 +19,7 @@
 
 `config` 表示本次运行的生效配置。`config.model` 和 `config.tools` 都可选，自定义 Loop 可以完全不调用模型或工具。使用模型的实现通过 `model.name` 和现有 ModelParameters 传入请求参数；`tools.allowedNames` 可表达可用工具选择，具体运行策略由实现定义。`config.extensions` 承载具体算法自己的策略配置，不将默认实现的专属选项加入 Harness 必填字段。
 
-`control.signal` 是本次运行的取消信号；`metadata.sessionId/executionId` 只用于关联，不赋予 Loop 管理 Session 或 Execution 生命周期的职责。API Key、Base URL 等固定 Provider 配置不进入公共 Context。
+`control.signal` 是本次运行的取消信号；`metadata.sessionId/executionId/workspaceId/sourceInboxItemId` 只用于关联，不赋予 Loop 管理 Session、Inbox 或 Execution 生命周期的职责。API Key、Base URL 等固定 Provider 配置不进入公共 Context。
 
 输入、历史与配置作为只读快照使用。实现应创建自己的工作副本，不能修改调用方对象；可复用实例的消息、计数、取消状态等只能属于单次 run。字段只读不等于要求自定义 Loop 使用某种内部算法。
 

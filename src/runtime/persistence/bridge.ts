@@ -3,6 +3,7 @@ import type { DurableFsHooks } from './durable-fs.ts';
 import type { PersistenceRuntime } from './persistence-runtime.ts';
 import type {
   SessionEventDraft,
+  InboxRecordDraft,
   WorkspaceRecordDraft,
   McpRecordDraft,
   SkillRecordDraft,
@@ -31,6 +32,14 @@ export class PersistenceBridge {
 
   get lifecycle() {
     return this.runtime.lifecycle;
+  }
+
+  /** Serialize a complete Session read/validate/write lifecycle operation. */
+  withSessionLifecycle<T>(
+    sessionId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    return this.runtime.sessionLifecycle.withExclusive(sessionId, work);
   }
 
   get artifacts() {
@@ -66,6 +75,36 @@ export class PersistenceBridge {
     if (outcome.status !== 'committed') {
       throw outcome.error;
     }
+    await this.refreshAfterCommit(outcome.transactionId);
+    return outcome.transactionId;
+  }
+
+  async requireInboxRecords(
+    sessionId: string,
+    drafts: readonly InboxRecordDraft[],
+  ): Promise<string> {
+    const outcome = await this.runtime.commitInboxRecords(
+      sessionId,
+      drafts,
+      this.takeCommitHooks(),
+    );
+    if (outcome.status !== 'committed') throw outcome.error;
+    await this.refreshAfterCommit(outcome.transactionId);
+    return outcome.transactionId;
+  }
+
+  async requireSessionEventsAndInbox(
+    sessionId: string,
+    sessionDrafts: readonly SessionEventDraft[],
+    inboxDrafts: readonly InboxRecordDraft[],
+  ): Promise<string> {
+    const outcome = await this.runtime.commitSessionEventsAndInbox(
+      sessionId,
+      sessionDrafts,
+      inboxDrafts,
+      this.takeCommitHooks(),
+    );
+    if (outcome.status !== 'committed') throw outcome.error;
     await this.refreshAfterCommit(outcome.transactionId);
     return outcome.transactionId;
   }

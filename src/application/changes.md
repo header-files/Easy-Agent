@@ -26,6 +26,26 @@
 
 ## 变更时间线
 
+### 2026-12-04 — Follow-up 提交与删除一致性修复
+
+- 主题 ID：`application.follow-up.phase-3.1`
+- 变更前：Service 在调用 Manager 删除前只读取一次 Inbox，可能与尚未提交 CREATED 的 Follow-up 交错。
+- 变更后：Default Manager 在 Persistence 共享 Session 生命周期锁内复核未消费 Inbox；Application 的快速检查不再是唯一安全边界，提交先获得锁则删除返回 `false`，删除先获得锁则提交返回 Session 不存在。
+- 修改原因：防止 Service 已接受的 Follow-up 在 Session 删除后创建为无法入队的 Execution。
+- 影响范围：默认 Application/Manager/Inbox 组合；公共删除返回类型不变。
+- 验证：`tests/phase-3.1-inbox.test.ts` 确定性故障门控。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-03 — Phase 3.1 Follow-up 应用入口
+
+- 主题 ID：`application.follow-up.phase-3.1`
+- 变更前：应用入口只能直接 `submit` 并立即取得 Execution 句柄。
+- 变更后：新增向后兼容的 `FollowUpApplicationService` / `hasFollowUp` 和异步 `submitFollowUp`；返回 Inbox 身份，Execution 查询暴露可选 `sourceInboxItemId`。Lifecycle 包装会跟踪已受理的异步提交。
+- 修改原因：传输入口需要可靠接收运行期间的后续输入，但不能保存第二份 Inbox/Scheduler 状态。
+- 影响范围：Application 契约、默认 Service 与 Composition 生命周期；CLI 未增加 Phase 3.2 队列控制或 Steer 命令。
+- 验证：`tests/phase-3.1-inbox.test.ts` 的缺失 Session、正常提交与消费链路。
+- 现行说明：[README.md](README.md)
+
 Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加演进记录。
 
 ### 2026-12-01 — Workspace 恢复拒绝 live MCP 写活动

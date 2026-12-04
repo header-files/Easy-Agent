@@ -1,6 +1,6 @@
 # Easy Agent 技术栈、工程与文档规范
 
-> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`**，详见 [Phase 2 总验收](phase-2.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；后续阶段仍需明确授权。
+> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up 已完成工作基线**，详见 [Phase 2 总验收](phase-2.md) 与 [Phase 3.1](phase-3.1.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；Phase 3.2/3.3/3.4 仍需明确授权。
 
 ## 1. 技术基线
 
@@ -108,8 +108,8 @@
 - 配置覆盖按模型名、参数键、整组 allowedNames 和 extensions 命名空间处理；不递归深合并不透明策略，不修改调用方对象或 Session 默认值。
 - SessionExecution.events 单消费者、单次遍历且缓存有界。观察者退出只关闭观察流；溢出明确抛可识别错误并停止缓存，均不阻塞/取消 Engine，不妨碍 result 和后续队列。
 - result 独立且只结算一次，始终 resolve 标准 ExecutionResult；先确认底层迭代收尾、提交上下文，再 resolve，之后放行下一项。异常、缺少/重复终态均安全归一失败，不伪造 Engine 事件。
-- 排队取消不调用 Engine；运行取消通过独立 signal 覆盖惰性启动竞态，等待协作收尾。活跃/排队时不能删除 Session；删除后的旧引用不能继续提交。
-- Agent 模块仍不读写 Session Event Log、事务日志或恢复数据，不实现 Runtime 广播、持久化 Inbox 或 CLI；本阶段由统一应用服务委托其能力，实际 Agent 语义由 [Agent 模块](../src/agent/README.md) 与 [Phase 1.5](phase-1.5.md) 维护。
+- 排队取消不调用 Engine；运行取消通过独立 signal 覆盖惰性启动竞态，等待协作收尾。活跃/排队或存在未消费 Inbox Item 时不能删除 Session；Follow-up 接收/Claim/Consume 与删除必须共享覆盖“读取、校验、提交、入队”的 Session 生命周期临界区。删除后的旧引用不能继续提交。
+- Agent 模块通过 PersistenceBridge 管理 Phase 3.1 Inbox 业务 Projection、Claim/Lease 与 Follow-up Consumer；物理 JSONL、Journal、Roll Forward 和 Session 生命周期协调仍属于 Runtime Persistence。Agent 不实现 Runtime 广播、CLI、Steer 或 Execution Recovery；实际语义由 [Agent 模块](../src/agent/README.md)、[Inbox](../src/agent/inbox/README.md) 与 [Phase 3.1](phase-3.1.md) 维护。
 
 ### 3.6 Application Service、Bootstrap 与 CLI 规范
 
@@ -119,7 +119,7 @@
 - CLI 本地模式从 Bootstrap 取得 Service，终端适配器不直接创建或调用 ModelClient、ToolExecutor、DefaultAgentLoop 或 Engine，也不复制 FIFO。
 - 用户正文依据 output_delta 展示，不重复渲染 model_event.text_delta；最终 ExecutionResult 是权威结果。观察流关闭/溢出不自动取消 Execution，仍须独立处理 result。
 - Ctrl+C 通过 Service 显式发起取消，不能把退出观察等同于取消。/new 创建新 Session，原 Session 保留内存；/exit 等待必要收尾，不能伪装强制终止或回滚副作用。
-- 本阶段不实现 HTTP Server、持久化 Inbox/Steer；Session Event Log 与冷启动恢复见 [Phase 2.4](phase-2.4.md)。具体 API/配置及行为由 [Application](../src/application/README.md)、[Composition](../src/composition/README.md) 与阶段文档维护。
+- 本阶段不实现 HTTP Server、Phase 3.2 队列增强、Phase 3.3 Steer 或 Phase 3.4 Execution Recovery；Session Event Log 与冷启动恢复见 [Phase 2.4](phase-2.4.md)，Inbox / Follow-up 见 [Phase 3.1](phase-3.1.md)。具体 API/配置及行为由 [Application](../src/application/README.md)、[Composition](../src/composition/README.md) 与阶段文档维护。
 
 ## 4. 测试与验收规范
 

@@ -4,6 +4,15 @@
 
 ## 设计基线
 
+### 2026-12-03 — Follow-up 到既有 FIFO 的最小协作契约
+
+- 主题 ID：`harness.agent-follow-up-scheduler.phase-3.1`
+- 变更前：AgentManager 公共能力只覆盖直接 Session submit，没有办法将已由 Journal 原子创建的 Execution 以同一 ID 交给既有 FIFO。
+- 变更后：新增独立 `FollowUpScheduler`、提交事实快照和能力检测；不向 `SessionAgent.submit` 增加持久化分支，也不建立新的队列状态。
+- 修改原因：Inbox 原子消费必须先 COMMITTED 再调度，同时复用现有 Session pump。
+- 兼容性：`AgentManager`/`SessionAgent` 既有必选方法不变；自定义 Manager 可不实现该可选能力。
+- 验证：Phase 3.1 Application/Consumer/Session 集成和既有 Agent 契约回归。
+
 ### 2026-11-24 — Phase 1.5 Session 管理与提交句柄
 
 - 主题 ID：`harness.agent-management-contracts`

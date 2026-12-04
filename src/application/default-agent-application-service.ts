@@ -8,6 +8,7 @@ import type {
   SessionSubmitOptions,
   SessionSummary,
 } from '../harness/contracts/agent/index.ts';
+import type { FollowUpConsumer } from '../agent/index.ts';
 import type { AgentLoopContext } from '../harness/contracts/agent-loop/index.ts';
 import type {
   ModelCatalog,
@@ -53,6 +54,7 @@ import {
 import {
   AgentApplicationError,
   type McpManagementApplicationService,
+  type FollowUpApplicationService,
   type SkillManagementApplicationService,
   type SkillDiscoveryInfo,
   type SkillInfo,
@@ -82,6 +84,7 @@ export interface DefaultAgentApplicationServiceOptions {
   mcpToolApproval?: (registeredName: string) => 'always' | 'never' | undefined;
   skillRegistry?: SkillRegistry;
   skillDiscoveryRoots?: readonly SkillDiscoveryRoot[];
+  followUp?: FollowUpConsumer;
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -192,7 +195,10 @@ function mergeConfig(
 
 /** Thin delegation only: it owns no sessions, execution state, history or queue. */
 export class DefaultAgentApplicationService
-  implements McpManagementApplicationService, SkillManagementApplicationService
+  implements
+    McpManagementApplicationService,
+    SkillManagementApplicationService,
+    FollowUpApplicationService
 {
   private readonly manager: AgentManager;
   private readonly models: ModelCatalog;
@@ -208,6 +214,7 @@ export class DefaultAgentApplicationService
   private readonly mcpToolApproval: DefaultAgentApplicationServiceOptions['mcpToolApproval'];
   private readonly skillRegistry: SkillRegistry | undefined;
   private readonly skillDiscoveryRoots: readonly SkillDiscoveryRoot[];
+  private readonly followUp: FollowUpConsumer | undefined;
 
   constructor(
     manager: AgentManager,
@@ -251,6 +258,7 @@ export class DefaultAgentApplicationService
     this.skillDiscoveryRoots = Object.freeze([
       ...(options.skillDiscoveryRoots ?? []),
     ]);
+    this.followUp = options.followUp;
   }
 
   async createSession(options?: CreateSessionOptions): Promise<SessionInfo> {
@@ -349,6 +357,7 @@ export class DefaultAgentApplicationService
 
   async deleteSession(sessionId: string): Promise<boolean> {
     const session = this.session(sessionId);
+    if (this.followUp?.hasOutstanding(sessionId)) return false;
     const workspaceId = session.getWorkspaceId?.();
     try {
       const removed = await this.manager.deleteSession(sessionId);
@@ -409,6 +418,29 @@ export class DefaultAgentApplicationService
     const session = this.session(sessionId);
     try {
       return session.submit(input, options);
+    } catch {
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  async submitFollowUp(
+    sessionId: string,
+    input: string,
+    options?: SessionSubmitOptions,
+  ) {
+    if (typeof input !== 'string' || input.trim().length === 0) invalid();
+    const modelId = options?.config?.model?.name;
+    try {
+      if (options !== undefined && !record(options)) invalid();
+      validateConfig(options?.config, true);
+    } catch {
+      invalid();
+    }
+    if (modelId !== undefined && !this.models.has(modelId)) invalid();
+    this.session(sessionId);
+    if (!this.followUp) throw new AgentApplicationError('operation_failed');
+    try {
+      return await this.followUp.submitFollowUp(sessionId, input, options);
     } catch {
       throw new AgentApplicationError('operation_failed');
     }
@@ -1391,6 +1423,9 @@ function toExecutionInfo(item: ExecutionProjection): ExecutionInfo {
     status: item.status,
     ...(item.input === undefined ? {} : { input: item.input }),
     ...(item.model === undefined ? {} : { model: item.model }),
+    ...(item.sourceInboxItemId === undefined
+      ? {}
+      : { sourceInboxItemId: item.sourceInboxItemId }),
     ...(item.interrupted === undefined
       ? {}
       : { interrupted: item.interrupted }),

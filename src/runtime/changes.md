@@ -28,6 +28,26 @@
 
 Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追加如下。
 
+### 2026-12-04 — Phase 3.1 Inbox Item 全局身份边界
+
+- 主题 ID：`runtime.persistence.inbox.phase-3.1`
+- 变更前：per-Session 生命周期锁无法原子保护跨 Session 共用的 `inboxItemId` 命名空间。
+- 变更后：Persistence Write Coordinator 在 `CREATED` 的 PREPARED 前通过专用全局 scope 判重并保留身份，冷启动从 committed facts 重建索引。
+- 修改原因：避免自定义 ID 工厂碰撞造成两个合法事务和不可重放的全局 Projection。
+- 影响范围：Runtime Persistence 与 Agent Inbox；不改变 Journal 数据格式、普通 Inbox 跨 Session 并行度或后续阶段边界。
+- 依据/验证：Phase 3.1 双 Session 屏障与重启重复提交测试。
+- 现行说明：[README.md](README.md)、[Persistence README](persistence/README.md)。
+
+### 2026-12-04 — Phase 3.1 Session 生命周期可靠性边界
+
+- 主题 ID：`runtime.persistence.inbox.phase-3.1`
+- 变更前：Persistence 只保证每 Session 写入顺序，不能覆盖 Agent 在异步提交前后的 Projection/Lease 校验窗口。
+- 变更后：Persistence 能力域增加共享 per-Session Lifecycle Coordinator，供 Inbox 完整业务操作与 Session 删除共同持有；物理 Write Coordinator 与业务生命周期锁职责分离。
+- 修改原因：修复提交/删除及 Lease 到期/Consume 竞态，保持日志可重放和已受理输入可调度。
+- 影响范围：Persistence/Agent/Application；不增加新事务系统、分布式锁或 Execution Recovery。
+- 依据/验证：Phase 3.1 两项确定性故障门控及全仓回归。
+- 现行说明：[README.md](README.md)、[Persistence README](persistence/README.md)。
+
 ### 2026-12-02 — Phase 2.6.1 Agent Skills Parser / Validator
 
 - 主题 ID：`runtime.skill.parser.phase-2.6.1`
@@ -190,6 +210,15 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更后：新增 `persistence/` 子域（Journal、Coordinator、Roll Forward、Projection、Bridge）；Tool/Terminal 接入严格提交门槛。
 - 修改原因：Phase 2.4 本地可靠持久化与冷启动重建。
 - 影响范围：Runtime 父说明及 persistence/tool/workspace；详见 [persistence/changes.md](persistence/changes.md)。
+- 现行说明：[README.md](README.md)、[Persistence README](persistence/README.md)。
+
+### 2026-12-03 — Phase 3.1 Persistence Inbox 扩展
+
+- 主题 ID：`runtime.persistence.inbox.phase-3.1`
+- 变更前：Runtime 只保存 Session Execution/交互事实，没有独立输入生命周期流。
+- 变更后：现有 Persistence 增加 Session Inbox Log target、重放和与 Execution Event 的组合事务；不新增事务引擎。
+- 修改原因：Follow-up 的创建/消费/Lease 必须继续以同一 Journal 为提交依据。
+- 影响范围：Persistence 子域；详见 [persistence/changes.md](persistence/changes.md)。
 - 现行说明：[README.md](README.md)、[Persistence README](persistence/README.md)。
 
 ### 2026-12-02 — Phase 2.5 MCP 能力域完成验收

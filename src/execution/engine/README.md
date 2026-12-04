@@ -50,7 +50,7 @@ Logger 只记录必要的固定安全诊断码，例如清理失败；不记录 
 - metadata.executionId 与请求 ID 不一致。
 - ID 已在运行或仍有终态保留快照。
 
-Engine 仅验证公共 Context 字段，不要求自定义 Loop 配置 model 或 tools，也不使用默认 Loop 的策略限制。输入对象不被修改；传给 Loop 的独立 Context 补齐 metadata.executionId，并使用本次私有取消信号。metadata.sessionId 可选，无 Session ID 也可以执行。
+Engine 仅验证公共 Context 字段，不要求自定义 Loop 配置 model 或 tools，也不使用默认 Loop 的策略限制。输入对象不被修改；传给 Loop 的独立 Context 补齐 metadata.executionId，并使用本次私有取消信号。`metadata.sessionId/workspaceId/sourceInboxItemId` 均为可选关联标识；Engine 只验证和复制，不解释 Inbox 生命周期。
 
 ## 事件与唯一终态
 

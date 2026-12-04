@@ -1,6 +1,6 @@
 # Coding Agent 项目工作说明
 
-> 本文指导 Codex、Cursor 等 Coding Agent。**Phase 1 与 Phase 2 已完成，分别对应 `v0.1.0` 和第二个 MVP `v0.2.0`。** Phase 2.3（HTTP/SSE）经确认延期且未计入 `v0.2.0`；未经明确授权不得进入后续阶段。
+> 本文指导 Codex、Cursor 等 Coding Agent。**Phase 1、Phase 2 与 Phase 3.1 Inbox / Follow-up 已完成，前两者分别对应 `v0.1.0` 和第二个 MVP `v0.2.0`。** Phase 2.3（HTTP/SSE）经确认延期且未计入 `v0.2.0`；未经明确授权不得进入 Phase 3.2/3.3/3.4。
 
 ## 1. 产品目标与优先级
 
@@ -12,7 +12,7 @@ Easy Agent 定位为**开箱即用、灵活可扩展的通用 Agent**，优先�
 
 1. 用户在当前开发任务中的明确要求。
 2. `docs/architecture.md`：当前有效架构基线。
-3. **`docs/phase-2.md`：当前完成基线与第二个 MVP 总验收；** 各子阶段文档保留设计和历史验收；Phase 2.3 延期。
+3. **`docs/phase-2.md` 与 `docs/phase-3.1.md`：当前完成基线、第二个 MVP 总验收及 Inbox / Follow-up 设计；** 各子阶段文档保留设计和历史验收；Phase 2.3 延期。
 4. `docs/conventions.md`：工程、测试与文档规范。
 5. `docs/roadmap.md`：未来计划，**不是本次任务授权**。
 6. `src/<module>/README.md`：本次修改涉及的模块现行说明（必须先读）；`src/<module>/changes.md`：本模块的历史决策与演进时间线。
@@ -29,22 +29,22 @@ Easy Agent 定位为**开箱即用、灵活可扩展的通用 Agent**，优先�
 
 职责分层不等于固定调用链。不要建立万能 Runtime/Harness 接口，也不要提前实现复杂插件容器。职责和目录设计以 [architecture.md](architecture.md) 为准。
 
-## 3. 当前基线：Phase 2 / v0.2.0 已完成
+## 3. 当前基线：Phase 2 / v0.2.0 与 Phase 3.1 已完成
 
-Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.md)、[Phase 2.5](phase-2.5.md) 与 [Phase 2.6](phase-2.6.md) 均为已完成基线；总览见 [Phase 2 里程碑](phase-2.md)。**Phase 2.3（HTTP/SSE）明确延期且未实现**；不实现自动 Execution Recovery、Inbox、Steer/Follow-up、Snapshot 或数据库。
+Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.md)、[Phase 2.5](phase-2.5.md)、[Phase 2.6](phase-2.6.md) 与 [Phase 3.1 Inbox / Follow-up](phase-3.1.md) 均为已完成基线；Phase 2 总览见 [Phase 2 里程碑](phase-2.md)。**Phase 2.3（HTTP/SSE）明确延期且未实现**；Phase 3.2 队列增强、Phase 3.3 Steer、Phase 3.4 Execution Recovery、Snapshot 与数据库仍未实现。
 
 ## 4. 仍不在范围内的功能（待后续授权）
 
 - Docker / OS 级沙箱、Tool Permission ACL、`sensitive` 策略、文件删除/移动。
 - HTTP Server、REST/SSE、Web UI、正式 SDK、CLI 远程模式及 HTTP 专有路由、鉴权或线协议（Phase 2.3）。
-- 崩溃后自动继续 Agent Loop、自动重试 LLM/Tool、自动恢复排队任务（Phase 3）。
+- 崩溃后自动继续 Agent Loop、自动重试 LLM/Tool、自动恢复已创建或排队 Execution（Phase 3.4）。
 - Snapshot、数据库/Redis、多进程共享写入、完整跨进程 Execution Recovery。
-- Runtime Event Bus、持久化 Inbox、Steer/Follow-up、远程 Skill 安装/自动更新/依赖管理、模型自动发现、热更新 Provider、Alias/Fallback；MCP Resources/Prompts/Sampling/Elicitation/Roots/Tasks/OAuth 等高级能力。
+- Runtime Event Bus、Phase 3.2 队列查询/取消增强、Phase 3.3 Steer、远程 Skill 安装/自动更新/依赖管理、模型自动发现、热更新 Provider、Alias/Fallback；MCP Resources/Prompts/Sampling/Elicitation/Roots/Tasks/OAuth 等高级能力。
 - 擅自重写 Loop/Engine/FIFO；不向 Engine ExecutionStatus 加 QUEUED 或 WAITING_APPROVAL。
 
 ## 5. 推荐开发顺序
 
-维护 Phase 2.6 时遵守其十一项已确认设计决策。任何后续阶段仍需用户明确授权，不因 `v0.2.0` 收尾自动开始。
+维护 Phase 2.6 与 Phase 3.1 时遵守各自已确认设计决策。任何后续阶段仍需用户明确授权，不因现有阶段收尾自动开始。
 
 ## 6. 开发与验证约束
 
@@ -89,6 +89,7 @@ Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.m
 | `docs/phase-2.4.md`             | 已完成持久化 / Journal / Replay 阶段依据                                         |
 | `docs/phase-2.5.md`             | 已完成 MCP / Artifact / Context / CLI 管理阶段依据                               |
 | `docs/phase-2.6.md`             | 本地 Agent Skills 当前阶段设计与验收依据                                         |
+| `docs/phase-3.1.md`             | 已完成 Inbox / Follow-up 的设计、事务和阶段边界                                  |
 | `docs/phase-1.md`               | Phase 1 阶段顺序索引                                                             |
 | `src/runtime/logging/README.md` | 已完成 Logging 的接口、配置与安全边界                                            |
 | `docs/roadmap.md`               | 后续能力范围，不是本期待办                                                       |
@@ -129,6 +130,6 @@ Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.m
 
 1. 创建或修改了哪些文件，项目骨架实际完成到什么程度。
 2. 运行过的 `typecheck`、`lint`、`format:check`、`build`、`test` 命令及**真实结果**。
-3. 当前未实现的功能（尤其是 HTTP、自动 Loop/队列恢复、持久化 Inbox、远程 Skill 管理和工具并行）；本次影响的模块说明文件与本地变更日志。
+3. 当前未实现的功能（尤其是 HTTP、Phase 3.2 队列增强、Phase 3.3 Steer、Phase 3.4 Execution Recovery、远程 Skill 管理和工具并行）；本次影响的模块说明文件与本地变更日志。
 4. 是否涉及实质性设计/实现变更，变更记录是否已追加。
 5. 需要用户决策的架构偏离或阻塞，不自行扩大任务范围。

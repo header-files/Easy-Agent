@@ -8,6 +8,8 @@ export {
 export {
   PERSISTENCE_SCHEMA_VERSION,
   type CommittedMarker,
+  type InboxRecordEnvelope,
+  type InboxRecordType,
   type JournalRecord,
   type McpRegistryEventType,
   type McpRegistryRecord,
@@ -25,6 +27,7 @@ export {
 export {
   resolveLayout,
   sessionEventsPath,
+  sessionInboxPath,
   assertSafeSessionStorageId,
   type PersistenceLayout,
 } from './paths.ts';
@@ -43,6 +46,7 @@ export {
   writeAllOperations,
   verifyCommittedOperations,
   parseSessionEvent,
+  parseInboxRecord,
   parseWorkspaceRecord,
   parseMcpRecord,
   parseSkillRecord,
@@ -51,6 +55,7 @@ export {
   SessionWriteCoordinator,
   type CommitOutcome,
   type SessionEventDraft,
+  type InboxRecordDraft,
   type WorkspaceRecordDraft,
   type McpRecordDraft,
   type SkillRecordDraft,
@@ -73,7 +78,10 @@ export {
   type ApprovalProjection,
   type ExecutionTerminalStatus,
 } from './projections.ts';
-export { WorkspaceLifecycleCoordinator } from './lifecycle-coordinator.ts';
+export {
+  SessionLifecycleCoordinator,
+  WorkspaceLifecycleCoordinator,
+} from './lifecycle-coordinator.ts';
 export {
   openPersistenceRuntime,
   type PersistenceRuntime,

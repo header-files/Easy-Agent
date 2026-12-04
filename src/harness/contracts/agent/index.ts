@@ -6,3 +6,8 @@ export type {
   SessionSubmitOptions,
 } from './session-options.ts';
 export type { SessionSummary } from './session-summary.ts';
+export {
+  hasFollowUpScheduler,
+  type FollowUpExecutionSnapshot,
+  type FollowUpScheduler,
+} from './follow-up-scheduler.ts';

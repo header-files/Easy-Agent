@@ -56,7 +56,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 ### 2.2 Agent
 
-负责 Session 管理、输入接收及 Execution 协调。Phase 1.5 在 AgentManager/SessionAgent 中提供内存 Session 生命周期、上下文及每 Session FIFO；不为此引入独立全局 Scheduler 或持久化 Inbox。Inbox/Steer/Follow-up 与复杂调度保留长期定位，按后续授权落地。
+负责 Session 管理、输入接收及 Execution 协调。Phase 1.5 在 AgentManager/SessionAgent 中提供内存 Session 生命周期、上下文及每 Session FIFO；Phase 3.1 在 Agent 中增加持久化 Inbox Projection、Claim/Lease 与 Follow-up Consumer，但不引入独立全局 Scheduler，消费后的 Execution 仍进入原 Session FIFO。Steer、队列查询/取消增强与 Execution Recovery 按后续授权落地。
 
 SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同步入队后独立推进；外部观察流单次消费、缓存有界，其关闭或溢出不取消/阻塞执行。任务开始时读取最新已提交上下文，仅成功且存在 updatedContext 时整体提交，再结算独立 result、放行下一项。
 
@@ -70,7 +70,7 @@ SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同
 
 ### 2.5 Runtime
 
-具体能力按领域划分，例如 Model、Tool、MCP、Artifact、Context、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/model/` 提供文本 Provider 与 Registry/Router；`src/runtime/tool/` 提供 Registry/Executor、Binding、富结果事实与受控工具；`src/runtime/mcp/` 提供 Transport、Generation、Registry 与 Workspace 写安全；`src/runtime/artifact/` 保存不可变 Blob；`src/runtime/context/` 生成有整体预算和受保护 contribution 的请求派生视图，并把当前用户任务及其 Tool 协议段作为不可拆边界；`src/runtime/skill/` 提供本地 Parser/Discovery/Generation/Registry/Binding/Activation/Resource/Staging，让激活预检复用 Default Loop 的实际 Context 投影实现，并从当前 Workspace Registry 动态派生 Workspace 发现根。Application 在精确注册时按 Runtime 单次根上限分批重新定位候选，CLI 只公开 Global 与当前 Session Workspace 的 Skill 视图。正式 MCP/Skill 管理都依赖有效持久化安全链路。模型与工具不自行互相调用，循环策略仍由 Execution 的 DefaultAgentLoop 实现。
+具体能力按领域划分，例如 Model、Tool、MCP、Artifact、Context、Skill、Memory、Event、Persistence、Approval、Workspace、Sandbox、Resource。**优先按单项能力替换**；不要求替换模型时重做全部 Runtime。`src/runtime/model/` 提供文本 Provider 与 Registry/Router；`src/runtime/tool/` 提供 Registry/Executor、Binding、富结果事实与受控工具；`src/runtime/mcp/` 提供 Transport、Generation、Registry 与 Workspace 写安全；`src/runtime/artifact/` 保存不可变 Blob；`src/runtime/context/` 生成有整体预算和受保护 contribution 的请求派生视图，并把当前用户任务及其 Tool 协议段作为不可拆边界；`src/runtime/skill/` 提供本地 Parser/Discovery/Generation/Registry/Binding/Activation/Resource/Staging；`src/runtime/persistence/` 提供 Journal、Session Event/Inbox Logs、Projection、Roll Forward 与共享 Session 生命周期协调。Application 在精确注册时按 Runtime 单次根上限分批重新定位 Skill 候选，CLI 只公开 Global 与当前 Session Workspace 的 Skill 视图。正式 MCP/Skill/Inbox 管理都依赖有效持久化安全链路。模型与工具不自行互相调用，循环策略仍由 Execution 的 DefaultAgentLoop 实现。
 
 ### 2.6 Composition / Bootstrap
 

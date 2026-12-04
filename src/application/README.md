@@ -19,7 +19,7 @@
 
 ## 当前实现状态
 
-Phase 1.6 已实现统一的 `AgentApplicationService`、默认轻量实现及本地 CLI；Phase 2.1 增加模型目录与 Session 模型切换；Phase 2.2 增加 Workspace/审批；Phase 2.4 接入持久化事实。Phase 2.5.9 的 MCP 管理由独立的 `McpManagementApplicationService extends AgentApplicationService` 扩展提供；默认实现支持该扩展，旧自定义 Service/Fake 无需增加 MCP 方法。CLI 与生命周期包装通过 `hasMcpManagement()` 检测能力。HTTP、独立 SDK 和 Web UI 仍未实现。
+Phase 1.6 已实现统一的 `AgentApplicationService`；Phase 2 接入模型、Workspace、Persistence、MCP 与 Skill。Phase 3.1 新增可选 `FollowUpApplicationService` / `hasFollowUp()`，`submitFollowUp()` 可靠提交 Inbox Item 并返回其身份。默认实现支持该扩展；旧自定义 Service/Fake 无需增加 Follow-up 方法。HTTP、独立 SDK 和 Web UI 仍未实现。
 
 公共入口为 [`index.ts`](index.ts)：
 
@@ -50,6 +50,8 @@ const result = await execution.result;
 
 `createSession()` 只返回冻结的身份对象，不向传输适配器暴露 SessionAgent。`submit()` 原样返回 SessionExecution，不存储第二份上下文、队列、事件缓存或执行状态。输入必须为非空白字符串；这一限制属于交互入口，不改变自定义 Loop 可以通过底层 Session 提交空串的契约。启用 Persistence 时，`listSessionExecutions` / `getExecution` 从 Projection 查询历史 Execution；CLI 可用 `/sessions`、`/session <id>`、`/executions` 继续已恢复会话。
 
+`submitFollowUp(sessionId, input, options?)` 仅在正式 Inbox/Persistence 装配后可用，异步返回 `{ sessionId, inboxItemId }`，不承诺此时已经分配 ExecutionId。它复用与 `submit` 相同的输入和模型校验；输入生命周期、Claim/Lease、FIFO 和原子消费由 Agent Inbox 负责。Execution 历史查询会返回可选 `sourceInboxItemId`。
+
 构造必须提供 `modelCatalog`。`defaultSessionOptions` 由 Bootstrap 持有，服务生命周期内不应变更。创建 Session 时，显式 loop/context 覆盖默认值；模型名覆盖、模型参数按键合并、工具 `allowedNames` 整组替换（包括 `[]`）、extensions 按命名空间整体替换，不做递归深合并。默认模型、创建覆盖与 Execution 覆盖均需已注册；无效切换在改写 Session 前拒绝。最终合法性和 Session 快照仍由 Manager 负责；每轮覆盖直接交给既有 Session.submit 处理，由 Session 在提交时固化。
 
 `AgentApplicationError.code` 是应用层稳定分类：`invalid_input`、`session_not_found`、`mcp_server_not_found`、`operation_failed`、`application_disposed`。消息固定，不拼接输入、配置或底层异常，也不附带原始 cause。
@@ -77,7 +79,7 @@ Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManageme
 
 ## 验证
 
-`node --test tests/agent-application-service.test.ts` 覆盖共享非 CLI 调用、句柄透传、FIFO 与最新上下文、跨 Session 取消隔离、忙碌删除、应用错误安全、默认配置覆盖及模型优先级/固化。使用 Fake Manager 和真实 DefaultAgentManager/DefaultExecutionEngine 的离线协作；无网络或密钥依赖。
+`node --test tests/agent-application-service.test.ts` 覆盖共享非 CLI 调用、句柄透传、FIFO 与最新上下文、跨 Session 取消隔离、忙碌删除、应用错误安全、默认配置覆盖及模型优先级/固化。Phase 3.1 的 Application 提交/删除故障门控位于 `tests/phase-3.1-inbox.test.ts`：Default Manager 在共享 Session 生命周期锁内复核 Inbox，避免提交检查后并发删除。测试使用离线协作，无网络或密钥依赖。
 
 `node --test tests/cli.test.ts` 覆盖参数映射、帮助/版本、`/model`、顺序输入、新 Session、实时输出与模型往返去重、权威结果补足、观察错误、最终结果拒绝、Ctrl+C、初始化退出和清理。
 
@@ -89,11 +91,11 @@ Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManageme
 
 ## 后续实现范围
 
-HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Session Event Log、Transaction Journal 与冷启动恢复已在 [Phase 2.4](../../docs/phase-2.4.md) 落地（配置 `persistence.dataDir`）。
+HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Phase 3.2 队列查询/取消增强、Phase 3.3 Steer 与 Phase 3.4 Execution Recovery 尚未实现。
 
 ## 协作与边界
 
-通过 Agent 公共契约协调任务，订阅或接收执行结果；不直接绑定具体 Provider SDK。Agent 层负责 FIFO 和上下文提交；启用 Persistence 时另有 Session Event Log 事实。ExecutionEvent 仍为内存实时通知；观察中断不代表执行取消。
+通过 Agent 公共契约协调任务，订阅或接收执行结果；不直接绑定具体 Provider SDK。Agent 层负责 Inbox/FIFO 和上下文提交；启用 Persistence 时另有 Session Event/Inbox Log 事实。ExecutionEvent 仍为内存实时通知；观察中断不代表执行取消。
 
 ## Coding Agent 开发须知
 

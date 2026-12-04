@@ -28,6 +28,15 @@
 
 Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 
+### 2026-12-03 — Phase 3.1 Follow-up 来源关联保持机制边界
+
+- 主题 ID：`execution.metadata.phase-3.1`
+- 变更前：Execution Context 没有 Inbox 来源标识。
+- 变更后：Engine Protocol 接受并复制可选 `metadata.sourceInboxItemId`；不读取 Inbox Log、不调度 Follow-up。
+- 修改原因：为原子创建的 Follow-up Execution 提供稳定关联，同时不把输入生命周期或 Scheduler 放入 Execution 层。
+- 影响范围：Engine 启动校验和文档；Loop/Engine 状态机不变。
+- 验证：`tests/phase-3.1-inbox.test.ts` 与 Engine 回归。
+
 ### 2026-12-01 — DefaultAgentLoop 接入通用 Tool Binding
 
 - 主题 ID：`execution.loop.tool-binding.phase-2.5.4`

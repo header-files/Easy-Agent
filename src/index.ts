@@ -44,7 +44,15 @@ export {
 export * from './harness/contracts/agent/index.ts';
 export {
   DefaultAgentManager,
+  FollowUpConsumer,
+  InboxError,
+  InboxService,
+  projectInbox,
   type DefaultAgentManagerOptions,
+  type FollowUpConsumerOptions,
+  type FollowUpReceipt,
+  type InboxItemProjection,
+  type InboxServiceOptions,
   SessionEventBufferOverflowError,
 } from './agent/index.ts';
 export * from './application/index.ts';

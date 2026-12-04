@@ -1,6 +1,6 @@
 # Easy Agent 功能路线图与设计预留
 
-> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）与 Phase 2 第二个 MVP（`v0.2.0`）已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，任何新阶段仍需明确授权。
+> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1 Inbox / Follow-up 工作基线已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，Phase 3.2/3.3/3.4 仍需明确授权。
 
 ## 一、阶段划分
 
@@ -19,10 +19,11 @@
 | [Phase 2.4](phase-2.4.md) | 持久化与恢复事实     | Journal、Event Log、Projection、UNSAFE、冷启动重建                    | 已完成（v0.2.0，darwin） |
 | [Phase 2.5](phase-2.5.md) | MCP Tools            | SDK/Transport、动态管理、可靠调用、Artifact、Context、CLI             | 已完成（v0.2.0，darwin） |
 | [Phase 2.6](phase-2.6.md) | Agent Skills         | 本地发现、Generation/Registry、激活、资源、脚本预备、Context 与 CLI   | 已完成（v0.2.0，darwin） |
+| [Phase 3.1](phase-3.1.md) | Inbox / Follow-up    | append-only Inbox、Claim/Lease、原子消费、FIFO、重启恢复              | 已完成（darwin）         |
 | **Phase 2.3**             | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）           |
-| **后续阶段**              | 扩展与可靠运行能力   | Memory、Sandbox、Recovery、多 Agent、Web UI 等                        | 规划（待授权）           |
+| **后续阶段**              | 扩展与可靠运行能力   | Phase 3.2/3.3/3.4、Memory、Sandbox、多 Agent、Web UI 等               | 规划（待授权）           |
 
-当前正式完成基线为 [Phase 2 / v0.2.0](phase-2.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
+当前正式发布里程碑为 [Phase 2 / v0.2.0](phase-2.md)，当前开发工作基线另包含 [Phase 3.1](phase-3.1.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
 
 阶段切换需用户明确决定；不要把未来功能当成“顺手实现”。
 
@@ -39,22 +40,22 @@
 | HTTP / SSE / SDK               | 远程调用、流式事件与开发者集成       | 不实现                                                                    |
 | Context / Memory               | 历史、Token 预算、压缩、记忆         | 最小 Context/Capabilities 与 Token 预算已实现；Memory 未实现              |
 | Event / Persistence            | 可靠事实、分发、历史查询、重放与恢复 | Journal/Event Log/Projection 已实现；Event Bus 未实现                     |
-| Inbox / Scheduler              | Follow-up / Steer、串行与排队        | 当前仅 Session FIFO；持久化 Inbox、Steer/Follow-up 不实现                 |
+| Inbox / Scheduler              | Follow-up / Steer、串行与排队        | Phase 3.1 持久化 Inbox / Follow-up 已实现；队列增强与 Steer 未实现        |
 | MCP / Skill                    | 外部能力接入和 Skill 执行            | MCP Tools 与本地 Agent Skills 已实现；MCP 高级能力、远程 Skill 管理未实现 |
 | Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | Workspace 已实现；OS Sandbox 未实现                                       |
 | Approval / Governance          | 审批、权限、安全与限制               | 基础审批已实现；不新增 Tool Permission ACL                                |
-| Recovery                       | 执行核实、崩溃恢复与继续推进         | 不实现                                                                    |
+| Recovery                       | 执行核实、崩溃恢复与继续推进         | Inbox Projection/Lease 恢复已实现；Execution Recovery 未实现              |
 | Agent Loop 扩展                | Planning Loop、多 Agent 等           | 不实现                                                                    |
 | Web UI                         | 图形化入口                           | 不实现                                                                    |
 
 ## 三、已确认、尚待逐步落地的设计方向
 
-以下是后续实现的设计基线，**除既有 Execution/Session 内存状态和本阶段应用交互外，仍不是当前任务要求创建的实体或状态机**：
+以下包含已落地和后续设计方向；除明确标记 Phase 3.1 已实现的 Inbox / Follow-up 外，其余仍不是自动开发授权：
 
 - 核心执行概念：Session、Execution、Turn、Step、Attempt；Step 是逻辑步骤，Attempt 是实际尝试。
 - 同一 Session 的活动执行串行，不同 Session 允许并发；本阶段不增加复杂全局调度。
 - Agent Layer 负责任务协调，Loop 负责策略，Execution Engine 负责执行机制，Runtime 提供能力实现。
-- Follow-up 进入 Inbox，后续创建新 Execution，同一 Inbox Item 与 Execution 建立幂等关联。
+- Follow-up 已在 Phase 3.1 进入持久化 Inbox，后续原子创建新 Execution，同一 Inbox Item 与 Execution 建立幂等关联。
 - Steer 作用于正在执行的目标 Execution，在 Step 边界处理，不强制打断正在进行的模型或工具调用。
 - Approval 是独立实体，Step 引用 Approval；审批同意不等于操作执行成功。
 - Recovery 依据已记录事实恢复，不重写历史执行记录。

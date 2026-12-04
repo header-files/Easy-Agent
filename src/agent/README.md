@@ -1,12 +1,12 @@
 # Agent — 会话与任务管理层
 
-> 模块级现行说明。全局架构见 [`docs/architecture.md`](../../docs/architecture.md)，本模块能力依据为 [`docs/phase-1.5.md`](../../docs/phase-1.5.md)；当前 [`Phase 1.6`](../../docs/phase-1.6.md) 由 Application/Composition 复用这些公共能力。
+> 模块级现行说明。Session/FIFO 基线见 [`docs/phase-1.5.md`](../../docs/phase-1.5.md)，持久化 Follow-up 见 [`docs/phase-3.1.md`](../../docs/phase-3.1.md)。
 
 ## 职责与入口
 
-本模块已实现 Phase 1.5 的进程内 Agent Management。`DefaultAgentManager` 注入共享 `ExecutionEngine` 和默认 `AgentLoop`，管理 Session 的创建、查询、稳定列表及空闲删除；Session 管理输入、FIFO、已提交上下文、配置覆盖、取消和独立结果。
+本模块已实现 Phase 1.5 的 Agent Management 与 Phase 3.1 Inbox / Follow-up。`DefaultAgentManager` 管理 Session；Session 管理既有 FIFO、已提交上下文、配置、取消和结果。`InboxService` 管理持久化输入生命周期，`FollowUpConsumer` 将原子创建完成的 Execution 交回同一个 Session FIFO，不建立平行 Scheduler。
 
-公共入口为 [`index.ts`](index.ts)，导出 `DefaultAgentManager`、`DefaultAgentManagerOptions` 和 `SessionEventBufferOverflowError`。`AgentManager`、`SessionAgent`、`SessionExecution`、创建/提交选项与摘要类型由 [Harness Agent Contracts](../harness/contracts/agent/README.md) 定义。内部 `DefaultSessionAgent` 无需由调用方直接构造。
+公共入口为 [`index.ts`](index.ts)，同时导出 `InboxService`、`FollowUpConsumer`、Inbox 类型及 Projection；完整边界见 [Inbox README](inbox/README.md)。`AgentManager`、`SessionAgent`、`SessionExecution` 与 Follow-up Scheduler 契约由 [Harness Agent Contracts](../harness/contracts/agent/README.md) 定义。内部 `DefaultSessionAgent` 无需由调用方直接构造。
 
 ```typescript
 import { DefaultAgentManager } from './src/agent/index.ts';
@@ -39,9 +39,17 @@ Manager 在本实例内保留已发放 ID 的字符串集合，拒绝重复 ID�
 - `listSessions()` 返回按创建顺序排列的独立摘要，包含创建时间、队列长度及当前运行 ID。摘要不暴露内部 Map 或队列。
 - `submit()` 同步校验、生成 ID 并返回冻结的句柄。无持久化时立即入队；启用 Persistence 时先 `PENDING_PERSIST`（同事务提交 user/message + execution/created）成功后再入队。Session 自己启动单个调度泵，唯一地持续消费 Engine；外部何时读取事件或等待结果均不改变 FIFO。
 - 同 Session 仅有一个执行中的任务，不同 Session 的泵可并发。每个任务真正出队时才读取最新已提交上下文，构建独立输入、配置、signal 和 `{ sessionId, executionId }` 元数据。
-- 有运行中或排队任务时，`deleteSession()` 返回 `false`。空闲删除后返回 `true`，Manager 释放管理引用；仍被外部持有的旧 Session 拒绝新的提交，已结算句柄不受影响。
+- 有运行中/排队任务或未消费 Inbox Item 时，`deleteSession()` 返回 `false`。Follow-up 接收、Claim、Consume 和删除共享 Session 生命周期锁，因此删除不能穿过已受理但尚未写入 Projection 的提交，也不能发生在原子消费 COMMITTED 与既有 FIFO 入队之间。空闲删除后返回 `true`，Manager 释放管理引用；仍被外部持有的旧 Session 拒绝新的提交，已结算句柄不受影响。
 
 Agent 不重复拼接当前输入，不解析模型策略，不新增 Loop 次数、模型调用或工具调用上限。
+
+## Inbox / Follow-up
+
+- `submitFollowUp` 先将 `CREATED` 事实可靠提交，只返回 `{ sessionId, inboxItemId }`，此时不要求已有 ExecutionId。`inboxItemId` 在整个 Persistence Runtime 中全局唯一：`CREATED` 的 PREPARED 前门槛会拒绝不同 Session 的并发碰撞，冷启动从 committed facts 恢复该约束。
+- 同 Session 只 Claim 最早未消费 Item；Lease 未过期时阻止越过，过期后不新增状态即可重新 Claim。不同 Session 的 drain 可并发。
+- 原子消费同时写 `user/message`、带 `sourceInboxItemId` 的 `execution/created` 与 Inbox `CONSUMED`；COMMITTED 后才调用既有 FIFO。
+- Follow-up 提交时固化有效 Execution 配置，但不固化 Session Context；实际出队仍读取此前 Execution 成功提交后的最新历史。
+- 冷启动恢复 PENDING/CLAIMED/CONSUMED Projection；CONSUMED 不重复创建 Execution。已创建但中断的 Execution 不自动恢复。
 
 ## 上下文与配置
 
@@ -82,11 +90,12 @@ Phase 2.6 为 `SessionSubmitOptions` 增加可选 `activateSkillId`，并为默�
 
 ## 文件与验证
 
-- [`default-agent-manager.ts`](default-agent-manager.ts)：Session 注册、ID、列表与删除。
+- [`default-agent-manager.ts`](default-agent-manager.ts)：Session 注册、ID、列表、删除及 Inbox 到既有 FIFO 的桥接。
 - [`default-session-agent.ts`](default-session-agent.ts)：FIFO、上下文提交、取消、Engine 消费与结果收敛。
 - [`session-event-buffer.ts`](session-event-buffer.ts)：有界单消费者观察流。
 - [`session-config.ts`](session-config.ts)、[`session-protocol.ts`](session-protocol.ts)、[`snapshots.ts`](snapshots.ts)：配置解析、Engine 结果验证及本模块快照边界。
+- [`inbox/`](inbox/README.md)：持久化事实 Projection、Claim/Lease、原子消费与 Consumer。
 
 离线基础测试为 [`tests/default-agent-manager.test.ts`](../../tests/default-agent-manager.test.ts)，独立集成与控制回归见项目 tests 目录。可执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm test`、`npm run build`。实际验收记录见 [changes.md](changes.md)。
 
-本模块复用 Runtime Persistence 的 Session Event Log、Transaction Journal 与恢复投影，但不自行实现存储协议、Memory、Inbox、Steer/Follow-up、Workspace、复杂调度或 CLI/HTTP/UI。统一 Application Service 和 Bootstrap 负责应用交互与装配。
+本模块复用 Runtime Persistence 的 Session Event Log、Inbox Log、Transaction Journal 与恢复投影，不自行实现事务系统、Memory、Steer、Execution Recovery、Workspace、复杂调度或 CLI/HTTP/UI。统一 Application Service 和 Bootstrap 负责应用交互与装配。Phase 3.2 / 3.3 / 3.4 尚未实现。

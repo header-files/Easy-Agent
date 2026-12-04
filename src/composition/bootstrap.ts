@@ -3,11 +3,19 @@ import {
   type AgentApplicationService,
   type McpManagementApplicationService,
   type SkillManagementApplicationService,
+  type FollowUpApplicationService,
 } from '../application/index.ts';
-import { DefaultAgentManager } from '../agent/index.ts';
+import {
+  DefaultAgentManager,
+  FollowUpConsumer,
+  InboxService,
+} from '../agent/index.ts';
 import { DefaultExecutionEngine } from '../execution/engine/index.ts';
 import { DefaultAgentLoop } from '../execution/loops/index.ts';
-import type { AgentManager } from '../harness/contracts/agent/index.ts';
+import {
+  hasFollowUpScheduler,
+  type AgentManager,
+} from '../harness/contracts/agent/index.ts';
 import type { AgentLoop } from '../harness/contracts/agent-loop/index.ts';
 import type { ExecutionEngine } from '../harness/contracts/execution/index.ts';
 import type { ModelClient } from '../harness/contracts/model/index.ts';
@@ -140,7 +148,8 @@ export async function bootstrap(
 ): Promise<
   EasyAgentApplication & {
     readonly service: McpManagementApplicationService &
-      SkillManagementApplicationService;
+      SkillManagementApplicationService &
+      FollowUpApplicationService;
   }
 > {
   const config = resolveConfig({ fileConfig: input });
@@ -503,6 +512,14 @@ export async function bootstrap(
         await flushColdStartInterrupts(persistence);
       }
     }
+    stage = 'inbox';
+    let followUp: FollowUpConsumer | undefined;
+    if (persistence && hasFollowUpScheduler(manager)) {
+      const inbox = new InboxService(persistence, manager);
+      followUp = new FollowUpConsumer(inbox, manager, { logger });
+      releases.push(() => followUp!.dispose());
+      followUp.start();
+    }
     stage = 'application';
     const delegate = new DefaultAgentApplicationService(manager, {
       ...(mcpToolApproval === undefined ? {} : { mcpToolApproval }),
@@ -519,6 +536,7 @@ export async function bootstrap(
       ...(skillRegistry === undefined
         ? {}
         : { skillRegistry, skillDiscoveryRoots }),
+      ...(followUp === undefined ? {} : { followUp }),
       defaultSessionOptions: {
         config: {
           model: { name: config.defaultModel },

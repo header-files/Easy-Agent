@@ -15,6 +15,15 @@
 - 验证：Engine 主流程 8 项、独立控制/并发/背压 11 项、协议边界 5 项、数据图快照 4 项及真实 DefaultAgentLoop 离线链路 3 项共 31 项测试通过；完整工程真实结果见阶段验收记录。
 - 关联：[Harness Execution 时间线](../../harness/contracts/execution/changes.md)、[Execution 时间线](../changes.md)、[项目级记录](../../../docs/changes.md)。
 
+## 2026-12-03 — 接受 Follow-up 来源 Metadata
+
+- 主题 ID：`execution.engine.metadata.phase-3.1`
+- 变更前：启动协议只显式验证 Session/Execution/Workspace 关联标识。
+- 变更后：可选验证并复制 `metadata.sourceInboxItemId`；Engine 不查询 Inbox、不参与 Claim/消费或恢复。
+- 修改原因：Follow-up 创建的 Execution 需要把持久化幂等来源传给 Loop/Runtime 关联视图，同时保持 Engine 机制边界。
+- 影响范围：仅启动 Context 协议；状态机、事件、取消和快照语义不变。
+- 验证：Phase 3.1 原子消费/FIFO 集成及 Engine 全仓回归。
+
 ## 2026-11-24 — 原生 binary view 快照不执行自定义槽访问器
 
 - 主题 ID：`execution.engine`

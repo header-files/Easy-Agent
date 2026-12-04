@@ -4,6 +4,36 @@
 
 ## 变更时间线
 
+### 2026-12-04 — Inbox Item 全局身份提交门槛
+
+- 主题 ID：`runtime.persistence.inbox.phase-3.1`
+- 变更前：Inbox `CREATED` 只取得 Session scope；不同 Session 使用相同 ID 时能分别进入 PREPARED，之后才由全局 Projection 发现损坏。
+- 变更后：Session Write Coordinator 为 `CREATED` 增加内部全局 Inbox ID scope，在 PREPARED 前原子检查/保留身份；冷启动从 committed `CREATED` seed 唯一集合，重复历史 fail-closed。
+- 修改原因：per-Session 队列不能保护跨 Session 的 `sourceInboxItemId` 幂等键。
+- 影响范围：只串行 Inbox 身份创建，不改变普通 Lease/Consume 的跨 Session 并发、Journal 格式或 Roll Forward 语义。
+- 验证：Phase 3.1 双 Session 确定性屏障、单成功/单冲突、重启后重复 ID 拒绝。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-04 — Session 业务生命周期协调
+
+- 主题 ID：`runtime.persistence.inbox.phase-3.1`
+- 变更前：Session Write Coordinator 串行 PREPARED/Operations，但 Inbox 的 Projection/Lease 校验位于提交队列外；Session 删除也未共享该校验窗口。
+- 变更后：Runtime 新增与 Workspace Lifecycle 分离的 Session Lifecycle Coordinator；PersistenceBridge 暴露受控 per-Session 临界区，Inbox 操作与 Manager 删除共同持有，覆盖读取、校验、事务提交及消费后入队。
+- 修改原因：物理 append 顺序不能充当业务 CAS；必须阻止 stale Lease Consume、过期重领和删除在异步等待期间交叉。
+- 影响范围：lifecycle coordinator、Persistence Runtime/Bridge、Agent Inbox/Manager；不同 Session 仍可并发，不改变 Journal、Roll Forward 或 Event Replay 语义。
+- 验证：Phase 3.1 专项的提交/删除与 Lease/Consume 故障门控；全仓回归。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-03 — Phase 3.1 Session Inbox target 与原子消费
+
+- 主题 ID：`runtime.persistence.inbox.phase-3.1`
+- 变更前：Journal target 只有 Session Event、Workspace/MCP/Skill Registry；无法在一个 PREPARED 中同时提交 Execution 创建与 Inbox 消费。
+- 变更后：增加 `session_inbox` target、`sessions/<id>/inbox.jsonl`、独立每 Session Inbox sequence、Committed facts 重放，以及 `commitSessionEventsAndInbox` / Bridge 门槛。Coordinator 在 PREPARED 前保留已消费 Inbox 身份，Execution Projection 增加 `sourceInboxItemId` 唯一索引。
+- 修改原因：Follow-up 转换必须在任意崩溃窗口保持“Execution 创建与 Item CONSUMED 同时可见或同时不可见”，并继续由全局 Journal 作为唯一提交依据。
+- 影响范围：layout、record/operation 类型、Coordinator、Operation Writer、Roll Forward、Projection、Bridge；不改变 LLM/Tool 重放边界。
+- 验证：`tests/phase-3.1-inbox.test.ts` 覆盖部分 Operation、COMMITTED 前后崩溃、重复消费和重启。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-01 — Message Projection 保留富 ToolResult
 
 - 主题 ID：`runtime.persistence.context.phase-2.5.8`

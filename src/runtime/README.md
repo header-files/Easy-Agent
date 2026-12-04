@@ -16,7 +16,7 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 - Model Runtime：模型适配、调用与 Provider 实现，通过既有 Logger 门面记录请求生命周期。
 - Tool Runtime：本地工具注册、参数校验、执行控制和 Model 数据桥接。
 - Workspace / Approval：进程内 Workspace 管理、读写锁、UNSAFE 与审批门控（Phase 2.2）。
-- Persistence：Transaction Journal、Session Event Log、Workspace/MCP Registry、跨目标结果事务、Roll Forward 与 Projection（Phase 2.4、2.5.5、2.5.7）。
+- Persistence：Transaction Journal、Session Event/Inbox Log、Workspace/MCP/Skill Registry、跨目标事务、Roll Forward、Projection、Inbox/删除共享的 per-Session Lifecycle Coordinator，以及 PREPARED 前的全局 Inbox Item 身份门槛（Phase 2、Phase 3.1）。
 - Artifact：Phase 2.5.7 提供 SHA-256 内容寻址、原子发布、容量/完整性校验与非破坏性孤儿审计。
 - Context：Phase 2.5.8 提供能力感知、受 Token Budget 约束的 ToolResult 请求级派生投影。
 - MCP：Phase 2.5 已完成官方 SDK v2、Transport/协议策略、Client Manager、原子目录/Tool Adapter、Execution Binding、Server Generation、严格持久化 Registry、Workspace 写活动安全、完整多类型结果及 Application/CLI 管理。
@@ -31,7 +31,7 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 
 ## 当前实现状态
 
-**Logging、Model System、Tool Runtime、Workspace、Approval、Persistence、Context Manager、MCP 与本地 Skill 均已完成并由 Composition 统一装配，构成 Phase 2 / `v0.2.0` Runtime 基线。**
+**Phase 2 / `v0.2.0` Runtime 基线保持不变；Phase 3.1 在同一 Persistence 能力域增加 Session Inbox target 与原子消费，不增加数据库、消息队列或副作用重放。**
 
 - [`logging/index.ts`](logging/index.ts) 提供供应商无关的 Logger 与 Pino 实现，支持四级结构化日志、错误信息、子 logger、环境级别、stderr 和脱敏，行为详见 [Logging README](logging/README.md)。
 - [`model/index.ts`](model/index.ts) 提供 `OpenAICompatibleModelClient`、`OpenAIResponsesModelClient`、`DefaultModelRegistry` 与 `ModelRouter`，行为详见 [Model README](model/README.md)。
@@ -49,7 +49,7 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 
 ## 后续实现范围
 
-Phase 2.6 不包含远程 Skill 安装、自动更新、依赖管理或独立 Sandbox。Artifact 保存原始事实，Context Manager 生成请求级派生视图；当前内置 Provider 仍为文本-only，不实现完整多模态编码或复杂上下文压缩。Phase 2.3 HTTP/SSE 仍暂缓，未进入 Phase 3。
+Phase 2.6 不包含远程 Skill 安装、自动更新、依赖管理或独立 Sandbox。Phase 2.3 HTTP/SSE 仍暂缓。Phase 3.1 已实现 Inbox 持久化支撑；Phase 3.2 队列增强、Phase 3.3 Steer、Phase 3.4 Execution Recovery 未实现。
 
 ## 协作与边界
 

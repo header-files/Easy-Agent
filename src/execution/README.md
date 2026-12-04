@@ -24,7 +24,7 @@
 - [`engine/index.ts`](engine/index.ts) 提供统一 Engine，负责惰性执行、状态/结果、取消、Loop 协议校验和有界内存快照，详见 [Engine README](engine/README.md)。
 - DefaultAgentLoop 入口为 [`loops/index.ts`](loops/index.ts)。它实现 Harness AgentLoop，注入既有 ModelClient、ToolRegistry、ToolExecutor 与可替换 Context/Capabilities，在实际启动、首次模型请求前固定 Execution Tool Binding，再通过流式事件完成模型—串行工具—模型闭环。具体配置、投影、重试、取消与资源行为见 [Loop README](loops/README.md)。
 
-Engine 可驱动任意满足 Harness 契约的第三方 Loop，不要求复用默认算法。完整执行实体和持久化仍未实现；Session FIFO 已由 Agent 层实现，当前事件只是内存实时通知。
+Engine 可驱动任意满足 Harness 契约的第三方 Loop，不要求复用默认算法。Session FIFO 与 Phase 3.1 Inbox/Follow-up 均由 Agent 层协调；Engine 只接受可选 `sourceInboxItemId` 关联 metadata，当前 ExecutionEvent 仍是内存实时通知。
 
 ## 后续实现范围
 

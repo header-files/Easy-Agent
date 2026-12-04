@@ -1,8 +1,5 @@
-/**
- * Coordinates Session create vs Workspace delete without using the Phase 2.2
- * file AccessCoordinator. Shared vs exclusive locks per workspace id.
- */
-export class WorkspaceLifecycleCoordinator {
+/** Keyed shared/exclusive lifecycle gate, separate from file access locking. */
+class KeyedLifecycleCoordinator {
   private readonly shared = new Map<string, number>();
   private readonly exclusive = new Set<string>();
   private readonly waiters: Array<() => void> = [];
@@ -87,3 +84,12 @@ export class WorkspaceLifecycleCoordinator {
     for (const wake of pending) wake();
   }
 }
+
+/** Workspace reference lifecycle used by Session/MCP/Skill ownership changes. */
+export class WorkspaceLifecycleCoordinator extends KeyedLifecycleCoordinator {}
+
+/**
+ * Session lifecycle gate shared by Inbox state transitions and Session delete.
+ * The whole read/validate/commit/enqueue operation must run while held.
+ */
+export class SessionLifecycleCoordinator extends KeyedLifecycleCoordinator {}

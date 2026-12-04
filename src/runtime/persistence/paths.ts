@@ -69,6 +69,21 @@ export function sessionEventsPath(
   layout: PersistenceLayout,
   sessionId: string,
 ): string {
+  return sessionFilePath(layout, sessionId, 'events.jsonl');
+}
+
+export function sessionInboxPath(
+  layout: PersistenceLayout,
+  sessionId: string,
+): string {
+  return sessionFilePath(layout, sessionId, 'inbox.jsonl');
+}
+
+function sessionFilePath(
+  layout: PersistenceLayout,
+  sessionId: string,
+  filename: 'events.jsonl' | 'inbox.jsonl',
+): string {
   assertSafeSessionStorageId(sessionId);
   const sessionDir = path.resolve(layout.sessionsDir, sessionId);
   const relative = path.relative(path.resolve(layout.sessionsDir), sessionDir);
@@ -82,5 +97,5 @@ export function sessionEventsPath(
       'Session event path would escape the data directory.',
     );
   }
-  return path.join(sessionDir, 'events.jsonl');
+  return path.join(sessionDir, filename);
 }

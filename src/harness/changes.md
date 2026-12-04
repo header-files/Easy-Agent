@@ -26,6 +26,15 @@
 
 ## 变更时间线
 
+### 2026-12-03 — Phase 3.1 Follow-up 协作边界
+
+- 主题 ID：`harness.follow-up.phase-3.1`
+- 变更前：Agent/Loop metadata 与 Agent 契约没有持久化 Inbox 来源关联和已创建 Execution 入队边界。
+- 变更后：Agent 子契约增加可选 FollowUpScheduler；AgentLoop metadata 增加可选 `sourceInboxItemId`。Harness 不实现 Inbox 状态、事务或 Scheduler。
+- 修改原因：让 Agent/Persistence/Application 以最小公共类型协作，不把 Inbox 耦合进 Engine 或 Loop 策略。
+- 影响范围：[Agent Contracts](contracts/agent/changes.md)、[AgentLoop Contracts](contracts/agent-loop/changes.md)。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-01 — Context、Model Capabilities 与 Token Budget 公共边界
 
 - 主题 ID：`harness.context.phase-2.5.8`

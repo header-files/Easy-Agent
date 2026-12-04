@@ -4,7 +4,11 @@ export const PERSISTENCE_SCHEMA_VERSION = 1;
 export type TransactionState = 'PREPARED' | 'COMMITTED';
 
 export type PersistTargetKind =
-  'session_events' | 'workspace_registry' | 'mcp_registry' | 'skill_registry';
+  | 'session_events'
+  | 'session_inbox'
+  | 'workspace_registry'
+  | 'mcp_registry'
+  | 'skill_registry';
 
 export interface SessionEventEnvelope {
   id: string;
@@ -28,6 +32,19 @@ export interface WorkspaceRegistryRecord {
   schemaVersion: number;
 }
 
+/** Session-scoped append-only Inbox fact. Business projection lives in Agent. */
+export interface InboxRecordEnvelope {
+  id: string;
+  sessionId: string;
+  inboxItemId: string;
+  sequence: number;
+  transactionId: string;
+  type: InboxRecordType;
+  payload: unknown;
+  timestamp: string;
+  schemaVersion: number;
+}
+
 /** MCP Registry uses the same immutable JSONL envelope as Workspace Registry. */
 export type McpRegistryRecord = WorkspaceRegistryRecord;
 /** Skill Registry uses the same immutable JSONL envelope. */
@@ -41,6 +58,7 @@ export interface PersistOperation {
   /** Frozen record content; must be fully recoverable without process memory. */
   record:
     | SessionEventEnvelope
+    | InboxRecordEnvelope
     | WorkspaceRegistryRecord
     | McpRegistryRecord
     | SkillRegistryRecord;
@@ -62,6 +80,9 @@ export interface CommittedMarker {
 }
 
 export type JournalRecord = PreparedTransaction | CommittedMarker;
+
+export type InboxRecordType =
+  'CREATED' | 'CLAIMED' | 'LEASE_RENEWED' | 'RELEASED' | 'CONSUMED';
 
 export type SessionEventType =
   | 'session/created'

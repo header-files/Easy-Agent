@@ -4,6 +4,14 @@
 
 ## 设计基线
 
+### 2026-12-03 — 可选 Inbox 来源关联
+
+- 主题 ID：`harness.agent-loop-context.phase-3.1`
+- 变更前：metadata 只定义 Session/Execution/Workspace 标识。
+- 变更后：增加可选 `sourceInboxItemId` 字符串，供 Follow-up Execution 关联持久化来源。
+- 兼容性：可选字段；Loop 不获得 Claim、消费或恢复职责，旧实现无需处理。
+- 验证：Phase 3.1 FIFO/Context 集成和全仓契约回归。
+
 ### 2026-11-22 — Phase 1.3 通用输入、事件流与最终结果
 
 - 主题 ID：`harness.agent-loop-contracts`

@@ -4,9 +4,9 @@
 
 MCP JSON 的 Streamable HTTP Server 可配置 maxResponseBytes，默认 64 MiB，旧 Registry 未配置时使用同一默认值；限制在 SDK fetch 注入边界实施。MCP 工具发现的整体定义限制由 Manager 构造选项 maxDefinitionBytes 控制，默认 2 * maxSchemaBytes + 64 KiB。
 
-Bootstrap 的默认 Service 实现 `McpManagementApplicationService`；通用 `EasyAgentApplication.service` 仍允许旧 `AgentApplicationService`。Lifecycle 按能力检测后才包装 MCP 方法，保留旧实现兼容性。正式装配把 durable Registry 的授权记录 ID 传给 Adapter，并将发布 Binding 的有效审批查询注入 Application，保证管理视图与执行一致。
+Bootstrap 的默认 Service 实现 MCP/Skill 管理扩展与 Phase 3.1 `FollowUpApplicationService`；通用 `EasyAgentApplication.service` 仍允许旧 `AgentApplicationService`。Lifecycle 按能力检测后包装扩展方法，保留旧实现兼容性。
 
-已实现统一配置解析、多 Provider 静态工厂装配、Model Registry / Router 注入、可选 Persistence 打开与冷启动恢复，以及应用生命周期。它是初始化边界，不是新的业务运行层：不实现 Loop 算法、Session FIFO、上下文提交或 HTTP。
+已实现统一配置解析、多 Provider 静态工厂装配、Model Registry / Router 注入、可选 Persistence 打开与冷启动恢复、Inbox Consumer 装配，以及应用生命周期。它是初始化边界，不是新的业务运行层：不实现 Loop 算法、Session FIFO、Inbox 状态机、上下文提交或 HTTP。
 
 入口 [index.ts](index.ts) 导出 `resolveConfig`、`loadConfig`、`bootstrap`、配置/应用类型及安全错误。项目根入口也提供这些导出。
 
@@ -86,9 +86,9 @@ bootstrap(config, {
 
 ## 生命周期与所有权
 
-应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的 Execution 句柄和异步变更操作用于关闭，不复制 Session 历史、队列或调度状态。MCP Client Manager 由 Composition 所有；仅在 Persistence、Registry、Workspace 安全协调均可用时把 MCP 目录附加到默认 ToolRegistry，并把该 Persistence Runtime 的 Artifact Store 注入结果适配器；退出逆序先撤下发布器再关闭 Manager。
+应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的 Execution 句柄和异步变更操作用于关闭，不复制 Session 历史、Inbox、队列或调度状态。有效 `persistence.dataDir` 且 Manager 支持 Follow-up Scheduler 时，Bootstrap 在恢复 Session 后构造 Inbox Service/Consumer 并启动 PENDING/过期 Lease drain。
 
-`dispose()` 同步关闭应用操作入口、返回同一个 Promise，然后取消全部已登记运行/排队任务、等待各自 `result`，并等待关闭前已受理的 Session/模型/Workspace 异步变更结算，再逆序释放 Persistence 与自有 Provider。清理采用既有协作语义，不设置隐藏超时。重复或取消回调重入 dispose 不会重复释放。退出后 Service 返回 `application_disposed`。
+`dispose()` 同步关闭应用操作入口、返回同一个 Promise，然后等待关闭前已受理操作，逆序停止 Inbox Consumer（取消并等待其已创建的 Execution）、释放 Persistence 与自有 Provider。清理采用既有协作语义，不设置隐藏超时。重复 dispose 不会重复释放。
 
 共享注入项及 Logger 输出目标由调用方所有。需要由本次装配拥有的 Provider 时，工厂可返回 `{client, dispose?}`；即使返回的 client 非法，已移交的 dispose 也会在启动失败回滚时执行一次。
 
@@ -102,6 +102,6 @@ bootstrap(config, {
 
 执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.5](../../docs/phase-2.5.md) §17 与 [验收报告](../../docs/phase-2.5-acceptance.md)，历史决策见 [changes.md](changes.md)。
 
-配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记默认 Workspace / 恢复 Session Projection、恢复/首次导入 MCP Registry、启动 MCP Client Manager，并以持久化配置把 MCP Tool 发布到默认通用执行链；详见 [Persistence README](../runtime/persistence/README.md)。Bootstrap 将同一 Registry/Manager 注入 Application，目录发布时动态读取已提交配置，并把 MCP 管理异步操作纳入生命周期排空。HTTP Server、Provider 热更新、完整多模态 Provider 与复杂上下文压缩未实现。
+配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记 Workspace、恢复 Session、MCP/Skill 以及 Inbox Projection。Session 恢复完成后才启动 Follow-up Consumer，避免把旧 Context 冻结到 Inbox Item。HTTP Server、Steer、Execution Recovery、Provider 热更新与复杂上下文压缩未实现。
 
 Phase 2.6 在同一持久化启动边界初始化 Skill Generation Store/Registry、校验所有已发布 Generation、建立默认 Global 发现根，并把 Skill Execution Runtime 同时注入默认 Loop、Agent 准备 Hook 和三个受控 Tool。Workspace Skill 根不在 Bootstrap 冻结；Application 按当前 WorkspaceManager 在每次发现/注册时生成。Bootstrap 为 Default Loop 与 Skill 激活预检注入同一 Context Manager 和 Model Capabilities Resolver，避免预算算法或受保护消息包装漂移。无 `persistence.dataDir` 时普通 Agent 路径不变，Skill 管理调用 fail-closed；不启动远程安装、更新器、依赖管理或额外 Sandbox。`agent.maxInputTokens` 与 `agent.inputSafetyMarginTokens` 默认分别为 32768/1024，用于请求派生视图与 Skill 激活预检。

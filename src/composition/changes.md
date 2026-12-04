@@ -26,6 +26,16 @@
 
 ## 变更时间线
 
+### 2026-12-03 — Phase 3.1 Inbox Consumer 冷启动与所有权
+
+- 主题 ID：`composition.inbox.phase-3.1`
+- 变更前：Bootstrap 恢复 Session 后没有持久化输入 Consumer；Lifecycle 只包装直接 submit 和管理操作。
+- 变更后：有效 Persistence + FollowUpScheduler 时装配 InboxService/FollowUpConsumer，恢复 Session 后启动各 Session drain；默认 Service/Lifecycle 暴露并跟踪 `submitFollowUp`。Consumer 在 Persistence 前逆序释放，关闭时取消并等待其创建的 Execution。
+- 修改原因：PENDING/过期 Lease 必须在重启后继续推进，同时保持组件所有权和 dataDir 释放顺序明确。
+- 影响范围：默认 Bootstrap、返回 Service 扩展类型与生命周期；自定义 Manager 不实现 FollowUpScheduler 时不强制适配。
+- 验证：Phase 3.1 重启恢复、跨 Session 并发及 Bootstrap/生命周期全仓回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-01 — Phase 2.5.8 装配 Context 与文本能力
 
 - 主题 ID：`composition.context.phase-2.5.8`

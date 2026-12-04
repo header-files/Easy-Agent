@@ -1,0 +1,52 @@
+# Agent Inbox — 持久化 Follow-up 生命周期
+
+> Phase 3.1 实现。阶段依据为 [`docs/phase-3.1.md`](../../../docs/phase-3.1.md)，物理可靠性复用 [Runtime Persistence](../../runtime/persistence/README.md)。
+
+## 职责与边界
+
+Inbox 可靠接收同一 Session 的后续输入，使用 append-only 事实重建输入生命周期，并将已 Claim 的 Follow-up 原子转换为新的 Execution。Inbox 不执行 Agent Loop，也不实现第二套队列：事务 COMMITTED 后，Execution 仍进入 `DefaultSessionAgent` 的既有单 Session FIFO；不同 Session 的 Consumer drain 可以并发。
+
+本阶段只处理 `FOLLOW_UP`。业务状态固定为 `PENDING / CLAIMED / CONSUMED`，持久化事实固定为 `CREATED / CLAIMED / LEASE_RENEWED / RELEASED / CONSUMED`。Lease 过期在读取时表现为 `PENDING`，不会追加或暴露 `EXPIRED` 状态。
+
+## 持久化与原子消费
+
+每个 Session 的事实保存于：
+
+```text
+sessions/<sessionId>/inbox.jsonl
+```
+
+所有写入通过既有 Session Write Coordinator 的同一 Session scope 串行提交，不直接 append。除此之外，同一 Persistence Runtime 的 Session Lifecycle Coordinator 覆盖每次 Inbox 操作的“读取 Projection → 校验 Lease/Session → 提交 → 必要时入队”完整异步区间，并与 Session 删除共用同一排他锁；Coordinator 的写入串行不被误当作业务状态 CAS。`CREATED` 还会取得 Runtime 内部的全局 Inbox ID scope，在写 PREPARED 前检查并保留 `inboxItemId`；该索引从所有已提交 `CREATED` 冷启动重建，因此不同 Session 的并发提交也不能持久化同一个 ID。只有 `CREATED` 使用这个全局身份临界区，普通 Claim/Lease/Consume 仍保持跨 Session 并发。`CREATED` 固化原始输入和提交时解析完成的 Execution 配置，但不保存旧 Session Context。真正运行时仍由 `DefaultSessionAgent` 读取最新成功提交的 Context。
+
+消费事务在一个固定 PREPARED 中包含：
+
+- `user/message`；
+- 带 `sourceInboxItemId` 的 `execution/created` Metadata/Event；
+- Inbox `CONSUMED`。
+
+ExecutionId 在构造该 PREPARED 前即时生成并进入全部 Operations；PREPARED 一旦持久化，Roll Forward 只使用同一个 ID 和记录内容。Session Write Coordinator 在写 PREPARED 前按 `sourceInboxItemId` 拒绝并发重复消费，Projection 再维护 `sourceInboxItemId → executionId` 唯一映射并作冷启动校验；重复消费返回既有 Execution，不产生第二个 ID。
+
+## Claim / Lease 与恢复
+
+`InboxService` 提供提交、FIFO Claim、续租、释放和原子消费。Claim 只选择最早未消费 Item；最早 Item 的 Lease 未过期时不会越过它处理后续 Item。Lease 到期重领与在途 Consume 在同一 Session 临界区重新读取并校验，日志不会出现 `CONSUMED → CLAIMED`。`FollowUpConsumer` 为每个 Session 建立一个 drain，不同 Session 可独立推进。
+
+冷启动先由 Persistence Roll Forward 并恢复 committed Inbox records，再由 `InboxService` 重建 Projection：
+
+- `PENDING` 重新消费；
+- 未过期 `CLAIMED` 保持占用并在到期时重新尝试；
+- 过期 `CLAIMED` 可重新 Claim；
+- `CONSUMED` 不再消费；已存在的 `sourceInboxItemId` 不再创建 Execution。
+
+若进程在原子创建 COMMITTED 后、交给内存 Scheduler 前退出，重启只看到一个 `CONSUMED` Item 和一个 `INTERRUPTED` Execution；本阶段不自动继续它，避免提前实现 Phase 3.4 Execution Recovery。
+
+## 入口与验证
+
+- [`inbox-types.ts`](inbox-types.ts)：Item、Lease、三态 Projection 与稳定错误。
+- [`inbox-projection.ts`](inbox-projection.ts)：append-only 事实纯重放。
+- [`inbox-service.ts`](inbox-service.ts)：Session 串行生命周期和原子消费。
+- [`follow-up-consumer.ts`](follow-up-consumer.ts)：跨 Session 并发 drain、到期唤醒和关闭清理。
+- [`index.ts`](index.ts)：公共导出。
+
+定向测试：`node --test tests/phase-3.1-inbox.test.ts`。覆盖完整记录状态机、顺序/并发重复消费、跨 Session 重复 `inboxItemId` 的 PREPARED 前拒绝与冷启动索引、Lease 续租/释放/过期、提交/Session 删除竞态、到期重领/在途 Consume 竞态、Session FIFO/跨 Session 并发、最新 Context、PREPARED 前与 PREPARED/COMMITTED 崩溃窗口、Roll Forward 和重启恢复。
+
+Phase 3.2 队列查询/取消增强、Phase 3.3 Steer、Phase 3.4 Execution Recovery 均未实现。

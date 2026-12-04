@@ -71,6 +71,7 @@ function validatePrepared(prepared: PreparedTransaction): void {
     if (
       typeof operation.operationId !== 'string' ||
       (operation.target !== 'session_events' &&
+        operation.target !== 'session_inbox' &&
         operation.target !== 'workspace_registry' &&
         operation.target !== 'mcp_registry' &&
         operation.target !== 'skill_registry')
@@ -81,7 +82,8 @@ function validatePrepared(prepared: PreparedTransaction): void {
       );
     }
     if (
-      operation.target === 'session_events' &&
+      (operation.target === 'session_events' ||
+        operation.target === 'session_inbox') &&
       typeof operation.sessionId !== 'string'
     ) {
       throw new PersistenceError(
@@ -107,7 +109,8 @@ function validatePrepared(prepared: PreparedTransaction): void {
       );
     }
     if (
-      operation.target === 'session_events' &&
+      (operation.target === 'session_events' ||
+        operation.target === 'session_inbox') &&
       'sessionId' in record &&
       record.sessionId !== operation.sessionId
     ) {

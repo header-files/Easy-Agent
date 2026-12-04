@@ -16,6 +16,7 @@ import { PersistenceError } from './errors.ts';
 import { readJsonlFile } from './jsonl-store.ts';
 import {
   parseMcpRecord,
+  parseInboxRecord,
   parseSessionEvent,
   parseSkillRecord,
   parseWorkspaceRecord,
@@ -23,6 +24,7 @@ import {
 import type { PersistenceLayout } from './paths.ts';
 import type {
   McpRegistryRecord,
+  InboxRecordEnvelope,
   SessionEventEnvelope,
   SkillRegistryRecord,
   WorkspaceRegistryRecord,
@@ -64,6 +66,8 @@ export interface ExecutionProjection {
   input?: string;
   model?: string;
   allowedNames?: string[];
+  /** Durable idempotency key for a Follow-up-created Execution. */
+  sourceInboxItemId?: string;
   status: ExecutionTerminalStatus | 'CREATED' | 'STARTED';
   result?: unknown;
   error?: unknown;
@@ -162,6 +166,10 @@ export interface ApprovalProjection {
 export interface ProjectionState {
   sessions: Map<string, SessionProjection>;
   executions: Map<string, ExecutionProjection>;
+  /** One committed Execution per source Inbox Item. */
+  executionByInboxItem: Map<string, string>;
+  /** Committed raw facts; Agent owns the Inbox business-state reducer. */
+  inboxRecordsBySession: Map<string, readonly InboxRecordEnvelope[]>;
   /** Messages eligible for model context: only COMPLETED executions. */
   messagesBySession: Map<string, MessageProjectionItem[]>;
   workspaces: Map<string, WorkspaceProjection>;
@@ -202,6 +210,8 @@ export async function replayProjections(
   const state: ProjectionState = {
     sessions: new Map(),
     executions: new Map(),
+    executionByInboxItem: new Map(),
+    inboxRecordsBySession: new Map(),
     messagesBySession: new Map(),
     workspaces: new Map(),
     workspaceSessionRefs: new Map(),
@@ -252,6 +262,14 @@ export function assertProjectionReferences(state: ProjectionState): void {
       throw new PersistenceError(
         'corrupt_store',
         `Session ${session.sessionId} references workspace ${session.workspaceId} without a recoverable root path.`,
+      );
+    }
+  }
+  for (const sessionId of state.inboxRecordsBySession.keys()) {
+    if (!state.sessions.has(sessionId)) {
+      throw new PersistenceError(
+        'corrupt_store',
+        `Inbox references missing session ${sessionId}.`,
       );
     }
   }
@@ -516,6 +534,28 @@ async function replayAllSessions(
       applySessionEvent(state, event);
       expected = event.sequence + 1;
     }
+
+    const inboxPath = path.join(layout.sessionsDir, sessionId, 'inbox.jsonl');
+    const inbox = await readJsonlFile(inboxPath, parseInboxRecord);
+    const inboxOrdered = inbox.records
+      .filter((item) => committed.has(item.transactionId))
+      .sort((a, b) => a.sequence - b.sequence);
+    let lastInboxSequence = 0;
+    for (const record of inboxOrdered) {
+      if (
+        record.sessionId !== sessionId ||
+        record.sequence <= lastInboxSequence
+      ) {
+        throw new PersistenceError('conflict');
+      }
+      lastInboxSequence = record.sequence;
+    }
+    if (inboxOrdered.length > 0) {
+      state.inboxRecordsBySession.set(
+        sessionId,
+        Object.freeze(inboxOrdered.map((item) => structuredClone(item))),
+      );
+    }
   }
 }
 
@@ -663,6 +703,23 @@ function applySessionEvent(
     const input = optionalString(payload.input);
     const model = optionalString(payload.model);
     const allowedNames = optionalStringArray(payload.allowedNames);
+    const sourceInboxItemId = optionalString(payload.sourceInboxItemId);
+    if (
+      payload.sourceInboxItemId !== undefined &&
+      sourceInboxItemId === undefined
+    ) {
+      throw new PersistenceError('invalid_record');
+    }
+    if (state.executions.has(executionId)) {
+      throw new PersistenceError('conflict');
+    }
+    if (sourceInboxItemId !== undefined) {
+      const existing = state.executionByInboxItem.get(sourceInboxItemId);
+      if (existing !== undefined && existing !== executionId) {
+        throw new PersistenceError('conflict');
+      }
+      state.executionByInboxItem.set(sourceInboxItemId, executionId);
+    }
     state.executions.set(executionId, {
       executionId,
       sessionId: event.sessionId,
@@ -670,6 +727,7 @@ function applySessionEvent(
       ...(input === undefined ? {} : { input }),
       ...(model === undefined ? {} : { model }),
       ...(allowedNames === undefined ? {} : { allowedNames }),
+      ...(sourceInboxItemId === undefined ? {} : { sourceInboxItemId }),
     });
     return;
   }

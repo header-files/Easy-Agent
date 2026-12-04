@@ -5,12 +5,13 @@
 ## 职责
 
 - 全局 **Transaction Journal**（唯一提交依据）：`PREPARED` → Operations → `COMMITTED`。
-- **Session Write Coordinator**：每 Session FIFO、Sequence 分配、跨 Session 可并发；Runtime 对外仅暴露冻结/提交状态查询，写入必须经过 Commit / Replay Gate。
-- **Session Event Log** / **Workspace Registry** / **MCP Registry** / **Skill Registry**：JSONL 追加，fsync 持久化。
+- **Session Write Coordinator**：每 Session FIFO、Sequence 分配、跨 Session 可并发；Inbox `CREATED` 额外通过全局身份 scope 在 PREPARED 前保证 `inboxItemId` 唯一，并从 committed facts 冷启动重建该索引；Runtime 对外仅暴露冻结/提交状态查询，写入必须经过 Commit / Replay Gate。
+- **Session Event Log** / **Session Inbox Log** / **Workspace Registry** / **MCP Registry** / **Skill Registry**：JSONL 追加，fsync 持久化。
 - **Roll Forward**：仅补写已固化的本地 Operations；不执行 LLM/Tool。
-- **Projection 重放**：Session / Execution / Message / Tool Call / Approval / Tool Result / Artifact Reference / Workspace / MCP Server / Skill Registration / Selection / Activation；未 COMMITTED 不可见。Tool Call/Approval 诊断投影刻意不保存参数与结果正文。
+- **Projection 重放**：Session / Execution / Message / Inbox committed facts / Tool Call / Approval / Tool Result / Artifact Reference / Workspace / MCP Server / Skill Registration / Selection / Activation；未 COMMITTED 不可见。Inbox 业务三态由 Agent reducer 构建。
 - **Commit / Replay Gate**：不同 Session 提交可重叠；Projection 读取取得独占静默窗口，禁止把在途 JSONL 尾部误判为崩溃残片并截断。
 - **Workspace Lifecycle Coordinator**：Session 创建、MCP Server 配置/Generation 绑定与 Workspace 删除引用协调；支持 DRAINING Generation 的长生命周期共享 Lease（≠ AccessCoordinator）。
+- **Session Lifecycle Coordinator**：按 Session 串行 Inbox 的读取/业务校验/提交/入队与 Session 删除，补足单纯 Write Coordinator 无法覆盖的异步校验窗口；不同 Session 仍可并行。
 - **PersistenceBridge**：业务侧 fail-closed 提交门槛。
 
 ## 不负责
@@ -26,6 +27,7 @@
 <dataDir>/
   journal/transactions.jsonl
   sessions/<session-id>/events.jsonl
+  sessions/<session-id>/inbox.jsonl
   workspaces/registry.jsonl
   mcp/registry.jsonl
   skills/registry.jsonl
@@ -53,6 +55,7 @@
 | 阶段                  | 必须先 COMMITTED                                                                                            |
 | --------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Execution 入队        | `user/message` + `execution/created`                                                                        |
+| Follow-up 原子消费    | `user/message` + 带 `sourceInboxItemId` 的 `execution/created` + Inbox `CONSUMED`                           |
 | LLM 调用              | `llm/request`                                                                                               |
 | Tool 执行 / 审批生效  | `tool/call`、`approval/resolved`                                                                            |
 | 下一步 Agent Step     | `tool/result`                                                                                               |
@@ -68,6 +71,7 @@
 
 - `tests/persistence-journal.test.ts`：JSONL / Journal / Roll Forward / 锁 / Registry。
 - `tests/phase-2.4-persistence.test.ts`：续聊、中断、Message Projection、UNSAFE、引用删除。
+- `tests/phase-3.1-inbox.test.ts`：Inbox append-only facts、跨 Session 身份冲突、跨目标原子消费、Roll Forward、Lease 与重启恢复。
 - `tests/mcp-call-safety.test.ts`：MCP 写 intent/settled、提交失败、冷启动 UNSAFE 与人工恢复。
 - `tests/artifact-store.test.ts`：Artifact 完整性、跨目标事务、Roll Forward 与孤儿审计。
 - `tests/mcp-application.test.ts`：Tool Call / Approval 安全投影与进程内 refresh 可见性。
@@ -83,7 +87,7 @@
 ## 已知限制
 
 - 单写进程；不扫描历史 PID 接管 Shell。
-- Application `createSession` / `setSessionModel` / `deleteSession` 为 async；创建与模型切换仅在对应事件 COMMITTED 后对外确认；删除提交 `session/deleted` 后冷启动不再恢复。
+- Application `createSession` / `setSessionModel` / `deleteSession` 为 async；创建与模型切换仅在对应事件 COMMITTED 后对外确认；删除与 Inbox 操作共享 Session 生命周期锁，存在未消费 Item 时拒绝删除，提交 `session/deleted` 后冷启动不再恢复。
 - `session/created` 保存模型参数、extensions 与初始 context；`execution/completed` 写入权威 `context` 快照（完整替换 Message Projection）。
 - COMMITTED 后 Projection 刷新失败抛出 `durableCommitted`；`commit_uncertain` 不得当作「未发生」回滚。Bridge 提供受协调的显式 Projection 重放；Skill Registry 在该重放成功前冻结同步视图和新 Binding。
 - Session ID 仅允许安全单段路径字符，事件文件不得逃出 `dataDir/sessions`。
@@ -94,10 +98,13 @@
 - 冷启动同样校验未移除 MCP Server→Workspace 引用；DISABLED Server 仍计入引用，MCP 动态配置不写入 Session Event Log。
 - 冷启动同样校验未移除 Workspace Skill→Workspace 引用；Disabled Registration 仍阻止删除。Skill Registry 使用独立 sequence/scope，Session Selection/Activation 留在对应 Event Log。
 - `commitSessionAndWorkspace` 在一个固定 PREPARED 中固化 Session 与 Workspace Operations，并同时冻结涉及 scope；用于确保确认的 MCP 写结果和 settled 不产生分裂可见性。
+- `commitInboxRecords` 的 `CREATED` 同时取得 Session scope 与全局 Inbox ID scope，在 PREPARED 前拒绝重复 `inboxItemId`；只有身份创建使用该全局 scope，其他 Session 的 Inbox 生命周期写入仍可并发。冷启动从全部 committed `CREATED` 重建身份集合，历史重复值 fail-closed。
+- `commitSessionEventsAndInbox` 在同一 Session scope 和固定 PREPARED 中固化 Event Log 与 Inbox Log Operations；Coordinator 在 PREPARED 前保留已消费 `sourceInboxItemId`，Projection 再拒绝其映射到两个 Execution。
 - Artifact 先于引用事务发布，失败或未提交可能留下孤儿；`listArtifactOrphans` 只做非破坏性识别。Roll Forward 先于 Projection/孤儿判断，系统不自动删除恢复事务仍可能引用的 Blob。
 - 已提交 Artifact 缺失、长度或 SHA-256 不符时以 `corrupt_store` 拒绝启动/刷新；原始 ToolResultData 由 tool result Projection 跨重启恢复。
 - Journal `indexJournal`：同事务 `COMMITTED` 不得出现在其 `PREPARED` 之前；拒绝内容冲突或重复的 `COMMITTED` 标记（`corrupt_store` / `conflict`）。
 - Session Projection 保留 `initialContext.messages` 与 `initialContext.data`；权威 `execution/completed.context` 另存 `committedContextData`。Tool 消息中的通用 `ToolResultData` 同步进入 Message Projection，重启后仍可由 Context Manager 派生新请求；临时裁剪不写回 Event Log。
 - 持久化载荷仅接受 JSON 安全值（`null` / boolean / 有限 number / string / 数组 / 纯对象）；`Date`/`Map`/`Set`/class / `undefined` / 非有限数字在 `stableStringify` 处以 `invalid_record` 拒绝，禁止静默写成 `{}`。
 - Windows / Linux 持久化路径未在本阶段做完整原生验收（darwin 本地验证）。
-- §13 完整崩溃注入矩阵与真实工具往返/Terminal 清理故障的专项覆盖仍可继续加强。
+- Phase 3.1 不自动恢复已创建/启动的 Execution；COMMITTED 后、内存入队前崩溃会保留 CONSUMED + INTERRUPTED，等待 Phase 3.4 的独立恢复设计。
+- §13 真实工具往返/Terminal 清理故障的专项覆盖仍可继续加强。

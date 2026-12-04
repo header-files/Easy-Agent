@@ -182,16 +182,19 @@ export function prepare(request: ExecutionRequest): {
     const metadataId = metadata?.executionId;
     const sessionId = metadata?.sessionId;
     const workspaceId = metadata?.workspaceId;
+    const sourceInboxItemId = metadata?.sourceInboxItemId;
     if (
       (metadataId !== undefined && metadataId !== executionId) ||
       (sessionId !== undefined && typeof sessionId !== 'string') ||
-      (workspaceId !== undefined && typeof workspaceId !== 'string')
+      (workspaceId !== undefined && typeof workspaceId !== 'string') ||
+      (sourceInboxItemId !== undefined && typeof sourceInboxItemId !== 'string')
     )
       return startupError();
     const copiedMetadata = normalized(metadata ?? {}, {
       executionId,
       sessionId,
       workspaceId,
+      sourceInboxItemId,
     });
     if (metadata) replacements.set(metadata, copiedMetadata);
     replacements.set(input, normalized(input, { content }));

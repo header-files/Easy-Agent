@@ -29,6 +29,16 @@
 
 ## 历史时间线
 
+### 2026-12-04 — Phase 3.1 Inbox / Follow-up 完成基线与 Session 生命周期边界
+
+- 主题 ID：`delivery.phase-3.1`
+- 变更前：项目级现行文档仍把持久化 Inbox / Follow-up 标为未实现；初版 Inbox 的 Projection 校验与写入、Session 删除没有共享完整异步临界区，存在提交/删除和 Lease 到期/Consume 两个可靠性竞态。
+- 变更后：Phase 3.1 明确成为当前工作基线；Runtime 提供 per-Session Lifecycle Coordinator，Agent Inbox 的读取/校验/提交/入队和 Manager 删除共享同一排他边界。Follow-up 仍进入原 Session FIFO，Journal 仍是唯一事务提交依据。
+- 修改原因：修复已接受 Follow-up 永久搁置与 `CONSUMED → CLAIMED` 不可重放日志，并使项目级状态与实际实现一致。
+- 影响范围：Agent/Application/Composition/Execution/Harness/Persistence 的 Phase 3.1 公共行为、项目现行文档和故障注入测试；不实现 Phase 3.2 队列增强、Phase 3.3 Steer 或 Phase 3.4 Execution Recovery。
+- 验证或依据：`tests/phase-3.1-inbox.test.ts` 覆盖两个确定性竞态及原有崩溃窗口；全仓验证结果记录于本次交付。
+- 现行规范：[Phase 3.1](phase-3.1.md)、[Agent Inbox](../src/agent/inbox/README.md)、[Persistence](../src/runtime/persistence/README.md)。
+
 ### 2026-12-01 — Phase 2.5.8 Context / Capabilities 派生投影
 
 - 主题 ID：`architecture.context-projection.phase-2.5.8`
@@ -637,3 +647,12 @@
 - 已知限制：darwin 完成原生端到端与故障矩阵；Linux/Windows 未完成原生矩阵。没有 OS Sandbox、自动 Loop/队列恢复、Inbox/Steer、Memory、多 Agent、MCP 高级能力或远程 Skill 管理。
 - 验证：里程碑收尾执行 typecheck、lint、format、build、全仓测试、Skill 专项、生产依赖审计、源码/构建 CLI `--help` 与 `--version`；最终结果记录于 [Phase 2 总验收](phase-2.md)。
 - Git 状态：收尾时 `main` 的 HEAD 为 `7164e54`（与 `origin/main` 一致），Phase 2.6 及里程碑文档仍为未提交工作区变更；必须先形成经确认的提交，才具备在该提交上创建 `v0.2.0` Tag 的条件。
+
+### 2026-12-04 — Phase 3.1 跨 Session Inbox 身份可靠性修复
+
+- 主题 ID：`phase-3.1.inbox.reliability`
+- 变更前：Follow-up 创建只受 per-Session 锁保护；不同 Session 的自定义 ID 工厂碰撞可各自通过旧 Projection 检查并提交相同 `inboxItemId`，使全局 Inbox Projection 在当前进程或重启时损坏。
+- 变更后：复用 Session Write Coordinator 增加仅供 Inbox `CREATED` 使用的全局身份 scope，在 PREPARED 前判重并保留 ID；Persistence 冷启动从所有 committed `CREATED` 重建索引。普通 Claim/Lease/Consume 仍按 Session 并发。
+- 修改原因：`inboxItemId` 同时是 Execution Metadata 的 `sourceInboxItemId` 幂等键，唯一性必须在事务准备边界保证，不能依赖异步 Projection 扫描。
+- 影响范围：Agent Inbox 与 Runtime Persistence；不修改 Journal 格式、事务语义或 Phase 3.2/3.3/3.4 边界。
+- 验证：双 Session 故障屏障确定性复现，断言一个提交成功、一个在 PREPARED 前冲突；重启后重复 ID 仍拒绝。详细记录：[Inbox](../src/agent/inbox/changes.md)、[Persistence](../src/runtime/persistence/changes.md)。

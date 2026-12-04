@@ -23,6 +23,7 @@ import type {
   SkillScope,
   SkillSourceState,
 } from '../runtime/skill/index.ts';
+import type { FollowUpReceipt } from '../agent/index.ts';
 
 export interface SessionInfo {
   readonly sessionId: string;
@@ -35,6 +36,7 @@ export interface ExecutionInfo {
   readonly status: string;
   readonly input?: string;
   readonly model?: string;
+  readonly sourceInboxItemId?: string;
   readonly interrupted?: boolean;
   /** Present for completed executions when a durable result was recorded. */
   readonly result?: unknown;
@@ -242,6 +244,15 @@ export interface SkillManagementApplicationService extends AgentApplicationServi
   ): SessionExecution;
 }
 
+/** Optional durable Inbox / Follow-up extension. */
+export interface FollowUpApplicationService extends AgentApplicationService {
+  submitFollowUp(
+    sessionId: string,
+    input: string,
+    options?: SessionSubmitOptions,
+  ): Promise<FollowUpReceipt>;
+}
+
 export function hasMcpManagement(
   service: AgentApplicationService,
 ): service is McpManagementApplicationService {
@@ -277,6 +288,12 @@ export function hasSkillManagement(
     'getSessionSkills',
     'submitWithSkill',
   ].every((name) => typeof Reflect.get(service, name) === 'function');
+}
+
+export function hasFollowUp(
+  service: AgentApplicationService,
+): service is FollowUpApplicationService {
+  return typeof Reflect.get(service, 'submitFollowUp') === 'function';
 }
 
 export type AgentApplicationErrorCode =
