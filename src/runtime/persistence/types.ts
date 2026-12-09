@@ -82,7 +82,12 @@ export interface CommittedMarker {
 export type JournalRecord = PreparedTransaction | CommittedMarker;
 
 export type InboxRecordType =
-  'CREATED' | 'CLAIMED' | 'LEASE_RENEWED' | 'RELEASED' | 'CONSUMED';
+  | 'CREATED'
+  | 'CLAIMED'
+  | 'LEASE_RENEWED'
+  | 'RELEASED'
+  | 'CONSUMED'
+  | 'CANCELLED';
 
 export type SessionEventType =
   | 'session/created'

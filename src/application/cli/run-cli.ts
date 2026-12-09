@@ -13,6 +13,7 @@ import {
 import {
   AgentApplicationError,
   hasMcpManagement,
+  hasQueueControl,
   hasSkillManagement,
   type AgentApplicationService,
   type DiscoveredSkillInfo,
@@ -947,7 +948,7 @@ export async function runCli(
         `Easy Agent — OS=${process.platform} shell=${application.service.getTerminalShell()}\n`,
       );
       output.write(
-        '命令：/sessions、/session、/executions、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
+        '命令：/sessions、/session、/executions、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
       );
       if (!state.workspaceId) {
         output.write(
@@ -1126,6 +1127,112 @@ export async function runCli(
           }
           continue;
         }
+        if (command === '/queue') {
+          if (!hasQueueControl(application.service)) {
+            error.write('当前应用不支持队列查询。\n');
+            continue;
+          }
+          try {
+            const queue = application.service.getSessionQueue(state.sessionId);
+            output.write(`queue consistency=${queue.consistency}\n`);
+            output.write(
+              queue.runningExecution
+                ? `RUNNING ${queue.runningExecution.executionId}${queue.runningExecution.sourceInboxItemId ? ` source=${queue.runningExecution.sourceInboxItemId}` : ''}\n`
+                : 'RUNNING (无)\n',
+            );
+            output.write(
+              queue.queuedExecutions.length === 0
+                ? 'QUEUED (无)\n'
+                : `${queue.queuedExecutions
+                    .map(
+                      (item) =>
+                        `QUEUED ${item.executionId}${item.sourceInboxItemId ? ` source=${item.sourceInboxItemId}` : ''}`,
+                    )
+                    .join('\n')}\n`,
+            );
+            output.write(
+              queue.pendingFollowUps.length === 0
+                ? 'PENDING FOLLOW_UP (无)\n'
+                : `${queue.pendingFollowUps
+                    .map((item) => `PENDING FOLLOW_UP ${item.inboxItemId}`)
+                    .join('\n')}\n`,
+            );
+            output.write(
+              queue.claimedFollowUps.length === 0
+                ? 'CLAIMED FOLLOW_UP (无)\n'
+                : `${queue.claimedFollowUps
+                    .map(
+                      (item) =>
+                        `CLAIMED FOLLOW_UP ${item.inboxItemId}${item.leaseExpiresAt ? ` leaseExpiresAt=${item.leaseExpiresAt}` : ''}`,
+                    )
+                    .join('\n')}\n`,
+            );
+            if (queue.transitioningItems.length > 0) {
+              output.write(
+                `${queue.transitioningItems
+                  .map(
+                    (item) =>
+                      `TRANSITIONING ${item.inboxItemId} execution=${item.executionId} status=${item.executionStatus}`,
+                  )
+                  .join('\n')}\n`,
+              );
+            }
+          } catch {
+            error.write('无法查询当前 Session 队列。\n');
+          }
+          continue;
+        }
+        if (command === '/cancel' || command.startsWith('/cancel ')) {
+          if (!hasQueueControl(application.service)) {
+            error.write('当前应用不支持队列取消。\n');
+            continue;
+          }
+          const parts = command.split(/\s+/u);
+          const target = parts[1];
+          const targetId = parts[2];
+          if (
+            parts.length !== 3 ||
+            (target !== 'inbox' && target !== 'execution') ||
+            !targetId
+          ) {
+            error.write(
+              '用法：/cancel inbox <inboxItemId> 或 /cancel execution <executionId>。\n',
+            );
+            continue;
+          }
+          try {
+            const result =
+              target === 'inbox'
+                ? await application.service.cancelInboxItem(
+                    state.sessionId,
+                    targetId,
+                  )
+                : await application.service.cancelExecution(
+                    state.sessionId,
+                    targetId,
+                  );
+            const explanation =
+              result.status === 'CANCELLED'
+                ? '取消终态已持久化。'
+                : result.status === 'CANCELLED_IN_MEMORY'
+                  ? '任务已在内存调度中取消；没有持久化取消终态。'
+                  : result.status === 'CANCEL_REQUESTED'
+                    ? '运行中取消请求已接受；最终取消尚未确认。'
+                    : result.status === 'ALREADY_CANCELLED'
+                      ? '目标此前已取消。'
+                      : result.status === 'ALREADY_TERMINAL'
+                        ? '目标已经结束，历史未改写。'
+                        : result.status === 'TRANSITIONING_RETRY'
+                          ? '目标处于事务过渡期；本次取消未确认，请重试。'
+                          : '目标不存在或不属于当前 Session。';
+            output.write(
+              `${result.target} ${targetId}: ${result.status} — ${explanation}\n`,
+            );
+          } catch {
+            error.write('取消操作失败。\n');
+          }
+          continue;
+        }
         if (command === '/model') {
           const current = application.service.getSessionModel(state.sessionId);
           output.write(
@@ -1213,7 +1320,7 @@ export async function runCli(
         }
         if (command.startsWith('/')) {
           error.write(
-            '未知交互命令。可使用 /sessions、/session、/executions、/model、/workspace、/mcp、/skills、/skill、/tools、/new 或 /exit。\n',
+            '未知交互命令。可使用 /sessions、/session、/executions、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new 或 /exit。\n',
           );
           continue;
         }

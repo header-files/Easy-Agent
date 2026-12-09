@@ -4,6 +4,24 @@
 
 ## 设计基线
 
+### 2026-12-09 — Queue Control 区分持久性并明确并发取消幂等
+
+- 主题 ID：`harness.agent-queue-control.phase-3.2`
+- 变更前：`CANCELLED` 是唯一同步取消成功结果，无法表达 Execution 在创建事实形成前已从调度中移除、但不存在持久化取消终态；并发取消的唯一终态写入语义未明确。
+- 变更后：可选结果增加 `CANCELLED_IN_MEMORY`；Queue Snapshot 的逻辑 FIFO 明确包含 submit 已登记的 `PENDING_PERSIST` 尾部项；默认实现用仅含 ID 的 Session 内墓碑保持该结果可重复查询，并将同一排队 Execution 的并发取消收敛为唯一终态提交和共享结果。
+- 修改原因：避免上层把标准 `ExecutionResult.CANCELLED` 等同于 durable `execution/cancelled`，关闭同步 submit 后的查询空窗，并防止 append-only 终态重复写入。
+- 影响范围：可选 SessionQueueController 及默认实现；基础 SessionAgent、ExecutionResult 和 Engine 状态不变。
+- 验证：Phase 3.2 PENDING_PERSIST、CLI 与并发取消持久化门控回归。
+
+### 2026-12-08 — Phase 3.2 可选 Session Queue Control 契约
+
+- 主题 ID：`harness.agent-queue-control.phase-3.2`
+- 变更前：基础 SessionAgent 只有布尔 `cancel()` 与汇总计数，既有实现无法以兼容方式暴露真实 FIFO 顺序和确认式取消结果。
+- 变更后：新增独立可选 `SessionQueueController`、Scheduler Snapshot 和取消结果类型；基础 `AgentManager` / `SessionAgent` 必选方法保持不变。
+- 修改原因：Application 需要读取 Agent 权威调度状态并区分 `CANCEL_REQUESTED` 与最终 `CANCELLED`，同时不把产品 Queue View 或 Persistence 类型写入 Harness。
+- 影响范围：Agent Contracts 与 DefaultSessionAgent；不修改 Engine 状态、FollowUpScheduler 或第三方基础实现。
+- 验证：Phase 3.2 Agent/Application/CLI 类型检查与专项回归。
+
 ### 2026-12-03 — Follow-up 到既有 FIFO 的最小协作契约
 
 - 主题 ID：`harness.agent-follow-up-scheduler.phase-3.1`

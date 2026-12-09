@@ -283,9 +283,14 @@ function assertInboxRecord(record: InboxRecordEnvelope): void {
     !Number.isSafeInteger(record.sequence) ||
     record.sequence < 1 ||
     typeof record.transactionId !== 'string' ||
-    !['CREATED', 'CLAIMED', 'LEASE_RENEWED', 'RELEASED', 'CONSUMED'].includes(
-      record.type,
-    ) ||
+    ![
+      'CREATED',
+      'CLAIMED',
+      'LEASE_RENEWED',
+      'RELEASED',
+      'CONSUMED',
+      'CANCELLED',
+    ].includes(record.type) ||
     typeof record.timestamp !== 'string' ||
     record.schemaVersion !== PERSISTENCE_SCHEMA_VERSION
   ) {

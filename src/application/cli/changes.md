@@ -2,6 +2,24 @@
 
 > 当前行为见 [README.md](README.md)。按实际日期记录实质性变化，保留时间线。
 
+### 2026-12-09 — `/cancel` 显示仅内存取消
+
+- 主题 ID：`application.cli.queue-control.phase-3.2`
+- 变更前：所有最终排队取消都显示“取消终态已持久化”。
+- 变更后：`CANCELLED_IN_MEMORY` 明确显示任务已从内存调度取消、但没有持久化取消终态。
+- 修改原因：不能把 PENDING_PERSIST 创建前取消或无 Persistence 的取消误导为可重放事实。
+- 影响范围：CLI 取消文案与离线测试。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-08 — Phase 3.2 `/queue` 与显式类型 `/cancel`
+
+- 主题 ID：`application.cli.queue-control.phase-3.2`
+- 变更前：CLI 只有 `/executions` 历史查询和活动任务 Ctrl+C 布尔取消，无法查看 Pending/Claimed Follow-up 或区分请求受理与最终取消。
+- 变更后：新增 `/queue`、`/cancel inbox <id>`、`/cancel execution <id>`；显示 Application Queue View 的弱一致性、来源关联和全部取消结果语义。
+- 修改原因：目标类型必须无歧义，运行中 `CANCEL_REQUESTED` 不得展示为已经 `CANCELLED`。
+- 影响范围：交互命令、帮助/未知命令提示与 CLI 离线测试；Ctrl+C 既有行为不变。
+- 现行说明：[README.md](README.md)
+
 ## 2026-11-24 — 建立本地 CLI 和独立结果展示
 
 - 主题 ID：`application.local-cli`

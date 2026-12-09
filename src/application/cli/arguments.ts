@@ -28,6 +28,8 @@ export const help = `用法：easy-agent chat [选项]
 交互命令：/model 查看或切换模型；
           /sessions 列出 Session，/session <id|前缀> 切换（前缀须唯一）；
           /executions [id] 查询当前 Session 的历史 Execution；
+          /queue 查询当前 Session 的运行、排队与 Follow-up；
+          /cancel inbox|execution <id> 按明确目标类型取消；
           /workspace status|list|register|create|use|recover；
           /mcp 管理 MCP Server、工具与调用 Trace；
           /skills 管理当前 Session 可见 Skill，/skill 显式执行已选 Skill；

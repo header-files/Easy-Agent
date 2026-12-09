@@ -311,7 +311,7 @@ export class DefaultAgentManager implements AgentManager, FollowUpScheduler {
     const records =
       this.persistence.projections.inboxRecordsBySession.get(sessionId) ?? [];
     return [...projectInbox(records).values()].some(
-      (item) => item.status !== 'CONSUMED',
+      (item) => item.status !== 'CONSUMED' && item.status !== 'CANCELLED',
     );
   }
 }

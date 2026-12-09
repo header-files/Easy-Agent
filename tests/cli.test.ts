@@ -678,6 +678,97 @@ test('CLI /model列出注册模型并只切换当前Session，无效选择保持
   assert.match(streams.text.error, /模型未注册或标识无效/);
 });
 
+test('CLI /queue 与显式类型 /cancel 清晰区分持久化取消和运行中请求', async () => {
+  const streams = io(
+    Readable.from([
+      '/queue\n/cancel inbox inbox-1\n/cancel execution execution-2\n/cancel execution execution-3\n/exit\n',
+    ]),
+  );
+  const instance = application();
+  const calls: string[] = [];
+  const service = Object.assign(instance.app.service, {
+    getSessionQueue(sessionId: string) {
+      return {
+        sessionId,
+        consistency: 'WEAK' as const,
+        runningExecution: {
+          executionId: 'execution-1',
+          sessionId,
+          state: 'RUNNING' as const,
+          createdAt: '2026-12-08T00:00:00.000Z',
+          sourceInboxItemId: 'inbox-running',
+        },
+        queuedExecutions: [
+          {
+            executionId: 'execution-2',
+            sessionId,
+            state: 'QUEUED' as const,
+            createdAt: '2026-12-08T00:00:01.000Z',
+          },
+        ],
+        pendingFollowUps: [
+          {
+            inboxItemId: 'inbox-1',
+            sessionId,
+            status: 'PENDING' as const,
+            createdAt: '2026-12-08T00:00:02.000Z',
+          },
+        ],
+        claimedFollowUps: [],
+        transitioningItems: [],
+      };
+    },
+    async cancelInboxItem(_sessionId: string, inboxItemId: string) {
+      calls.push(`inbox:${inboxItemId}`);
+      return {
+        target: 'INBOX' as const,
+        status: 'CANCELLED' as const,
+        inboxItemId,
+      };
+    },
+    async cancelExecution(_sessionId: string, executionId: string) {
+      calls.push(`execution:${executionId}`);
+      return {
+        target: 'EXECUTION' as const,
+        status:
+          executionId === 'execution-3'
+            ? ('CANCELLED_IN_MEMORY' as const)
+            : ('CANCEL_REQUESTED' as const),
+        executionId,
+      };
+    },
+  });
+  const result = await runCli(['chat'], {
+    ...streams,
+    async loadConfig() {
+      return config();
+    },
+    async bootstrap() {
+      return { ...instance.app, service };
+    },
+  });
+  assert.equal(result, 0);
+  assert.deepEqual(calls, [
+    'inbox:inbox-1',
+    'execution:execution-2',
+    'execution:execution-3',
+  ]);
+  assert.match(streams.text.output, /queue consistency=WEAK/);
+  assert.match(streams.text.output, /RUNNING execution-1 source=inbox-running/);
+  assert.match(streams.text.output, /QUEUED execution-2/);
+  assert.match(streams.text.output, /PENDING FOLLOW_UP inbox-1/);
+  assert.match(streams.text.output, /INBOX inbox-1: CANCELLED/);
+  assert.match(
+    streams.text.output,
+    /EXECUTION execution-2: CANCEL_REQUESTED.*最终取消尚未确认/,
+  );
+  assert.match(
+    streams.text.output,
+    /EXECUTION execution-3: CANCELLED_IN_MEMORY.*没有持久化取消终态/,
+  );
+  assert.equal(streams.text.error, '');
+});
+
 test('assembleUserInput：heredoc、续行与 TTY 粘贴合并', async () => {
   const { assembleUserInput, createLineSource } =
     await import('../src/application/cli/run-cli.ts');

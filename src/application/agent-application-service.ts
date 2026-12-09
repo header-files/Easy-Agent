@@ -44,6 +44,60 @@ export interface ExecutionInfo {
   readonly error?: unknown;
 }
 
+export interface QueueExecutionInfo {
+  readonly executionId: string;
+  readonly sessionId: string;
+  readonly state: 'QUEUED' | 'RUNNING';
+  readonly createdAt: string;
+  readonly startedAt?: string;
+  readonly sourceInboxItemId?: string;
+}
+
+export interface QueueFollowUpInfo {
+  readonly inboxItemId: string;
+  readonly sessionId: string;
+  readonly status: 'PENDING' | 'CLAIMED';
+  readonly createdAt: string;
+  readonly leaseId?: string;
+  readonly leaseOwnerId?: string;
+  readonly leaseExpiresAt?: string;
+}
+
+export interface QueueTransitioningInfo {
+  readonly inboxItemId: string;
+  readonly executionId: string;
+  readonly sessionId: string;
+  readonly executionStatus: 'CREATED' | 'STARTED';
+  readonly createdAt: string;
+}
+
+/** Composite read model; lists retain their authoritative local order. */
+export interface SessionQueueView {
+  readonly sessionId: string;
+  readonly consistency: 'WEAK';
+  readonly runningExecution?: QueueExecutionInfo;
+  readonly queuedExecutions: readonly QueueExecutionInfo[];
+  readonly pendingFollowUps: readonly QueueFollowUpInfo[];
+  readonly claimedFollowUps: readonly QueueFollowUpInfo[];
+  readonly transitioningItems: readonly QueueTransitioningInfo[];
+}
+
+export type QueueCancelStatus =
+  | 'CANCELLED'
+  | 'CANCELLED_IN_MEMORY'
+  | 'CANCEL_REQUESTED'
+  | 'ALREADY_CANCELLED'
+  | 'ALREADY_TERMINAL'
+  | 'NOT_FOUND'
+  | 'TRANSITIONING_RETRY';
+
+export interface QueueCancelResult {
+  readonly target: 'INBOX' | 'EXECUTION';
+  readonly status: QueueCancelStatus;
+  readonly inboxItemId?: string;
+  readonly executionId?: string;
+}
+
 /** Credential-free MCP server view for management surfaces. */
 export interface McpServerInfo {
   readonly serverId: string;
@@ -253,6 +307,20 @@ export interface FollowUpApplicationService extends AgentApplicationService {
   ): Promise<FollowUpReceipt>;
 }
 
+/** Optional Phase 3.2 queue query and explicit-target cancellation extension. */
+export interface QueueControlApplicationService extends AgentApplicationService {
+  getSessionQueue(sessionId: string): SessionQueueView;
+  cancelInboxItem(
+    sessionId: string,
+    inboxItemId: string,
+    reason?: string,
+  ): Promise<QueueCancelResult>;
+  cancelExecution(
+    sessionId: string,
+    executionId: string,
+  ): Promise<QueueCancelResult>;
+}
+
 export function hasMcpManagement(
   service: AgentApplicationService,
 ): service is McpManagementApplicationService {
@@ -294,6 +362,14 @@ export function hasFollowUp(
   service: AgentApplicationService,
 ): service is FollowUpApplicationService {
   return typeof Reflect.get(service, 'submitFollowUp') === 'function';
+}
+
+export function hasQueueControl(
+  service: AgentApplicationService,
+): service is QueueControlApplicationService {
+  return ['getSessionQueue', 'cancelInboxItem', 'cancelExecution'].every(
+    (name) => typeof Reflect.get(service, name) === 'function',
+  );
 }
 
 export type AgentApplicationErrorCode =

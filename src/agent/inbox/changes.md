@@ -4,6 +4,15 @@
 
 ## 变更时间线
 
+### 2026-12-08 — Phase 3.2 Inbox CANCELLED 与 Cancel/Consume 线性化
+
+- 主题 ID：`agent.inbox.phase-3.2`
+- 变更前：Inbox 只有 `PENDING / CLAIMED / CONSUMED`；无法在生成 Execution 前持久化取消，Application 也不能按 Inbox 身份统一取消。
+- 变更后：增加 append-only `CANCELLED` 事实与终态，Pending/Claimed 取消以 COMMITTED 为成功边界；`cancelItem` 与 `consumeClaim` 共用 Session Lifecycle 临界区，Consume 先赢时返回固定 `executionId` 供上层转发，未决事务返回 `TRANSITIONING_RETRY`。
+- 修改原因：避免“取消成功后仍创建 Execution”、终态复活和 PREPARED 窗口内虚假成功，同时兼容 Phase 3.1 旧日志。
+- 影响与验证：Inbox 类型/Projection/Service/Consumer、Persistence record 校验；`tests/phase-3.2-queue-cancel.test.ts` 覆盖 TOCTOU、重复取消、崩溃/Roll Forward 与重启。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-04 — 跨 Session Inbox Item 身份竞态修复
 
 - 主题 ID：`agent.inbox.phase-3.1`

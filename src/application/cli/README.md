@@ -6,7 +6,7 @@ MCP Trace 显示明确 outcome 与 uncertain，旧日志为 unclassified。工�
 
 MCP 命令先用 `hasMcpManagement` 检测扩展接口；旧自定义 Service 不支持时明确提示，其他命令继续可用。`/mcp tools|tool` 展示当前 Binding 实际审批策略；`/mcp trace` 对新调用展示执行时的 Server、Generation 和 toolRevision，旧日志缺失版本时不猜测。
 
-本地 `easy-agent chat` 聊天、帮助和版本入口。CLI 只通过 Composition 的 `loadConfig` / `bootstrap` 获取统一 `AgentApplicationService`，不创建 ModelClient、ToolExecutor、AgentLoop、ExecutionEngine 或 Session 调度器；没有 HTTP、SSE 或远程 CLI。配置 `persistence.dataDir` 时，启动可恢复已有 Session，并通过 `/session` / `/executions` 继续会话与查询历史。
+本地 `easy-agent chat` 聊天、帮助和版本入口。CLI 只通过 Composition 的 `loadConfig` / `bootstrap` 获取统一 Application Service，不创建 ModelClient、ToolExecutor、AgentLoop、ExecutionEngine 或 Session 调度器；没有 HTTP、SSE 或远程 CLI。配置 `persistence.dataDir` 时，启动可恢复已有 Session，并通过 `/session` / `/executions` 继续会话、通过 `/queue` / `/cancel` 查询和控制队列。
 
 `run-cli.ts` 负责参数、终端输入和信号；`render-execution.ts` 只负责事件及最终结果展示。`bin.ts` 在 `import.meta.main` 时运行，导入无执行副作用。运行日志仍由统一 Logger 输出 stderr；终端正文是 Application 的交互输出。
 
@@ -35,6 +35,8 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 - `/sessions`：列出已加载 Session；当前 Session 前加 `*`。
 - `/session <id|前缀>`：切换到已有（含冷启动恢复）Session；支持唯一 ID 前缀（如 `72a`），多匹配时拒绝并提示加长。
 - `/executions [id]`：列出当前 Session 历史 Execution，或查看单条结果/错误摘要。
+- `/queue`：按各权威来源顺序显示 Running、Queued、Pending/Claimed Follow-up 与可证明的过渡项；输出 `consistency=WEAK`，不伪造跨来源 position。
+- `/cancel inbox <id>` / `/cancel execution <id>`：按明确类型取消；分别输出持久化取消、仅内存取消、运行中请求已接受、已终态、未找到或过渡期重试，不猜测 ID 类型。
 - `/mcp servers` / `/mcp server <id>`：列出/查看脱敏 Server 状态、协议、版本、Generation 与安全错误。
 - `/mcp register|update <id> <json>`：提交完整 Server JSON；也可用 `{ "config": ..., "approval": ... }` 包装。
 - `/mcp enable|disable|reconnect|refresh <id>`：持久化启停或显式重连/刷新目录。
@@ -70,4 +72,4 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 
 `index.ts` 导出 `runCli(args, options)`，返回退出码而不调用 `process.exit()`。`options` 可注入 `Readable` 输入、`Writable` 输出/错误流、`SIGINT` 信号源、配置加载函数和 Bootstrap 函数，便于 CLI 单元及完整离线集成测试；不会向 Harness 添加测试字段。
 
-`node --test tests/cli.test.ts tests/mcp-cli.test.ts` 还覆盖 Skill 根级诊断、信任确认、MCP 管理命令及真实 stdio Server 的纯 CLI 跨重启闭环。完整工程检查见 [规范](../../../docs/conventions.md)，阶段依据见 [Phase 2.5](../../../docs/phase-2.5.md)。
+`node --test tests/cli.test.ts tests/mcp-cli.test.ts tests/phase-3.2-queue-cancel.test.ts` 还覆盖 Queue/Cancel 结果文案、Skill 根级诊断、信任确认、MCP 管理命令及真实 stdio Server 的纯 CLI 跨重启闭环。完整工程检查见 [规范](../../../docs/conventions.md)，队列阶段依据见 [Phase 3.2](../../../docs/phase-3.2.md)。

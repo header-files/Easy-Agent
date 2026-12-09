@@ -19,7 +19,7 @@
 
 ## 当前实现状态
 
-Phase 1.6 已实现统一的 `AgentApplicationService`；Phase 2 接入模型、Workspace、Persistence、MCP 与 Skill。Phase 3.1 新增可选 `FollowUpApplicationService` / `hasFollowUp()`，`submitFollowUp()` 可靠提交 Inbox Item 并返回其身份。默认实现支持该扩展；旧自定义 Service/Fake 无需增加 Follow-up 方法。HTTP、独立 SDK 和 Web UI 仍未实现。
+Phase 1.6 已实现统一的 `AgentApplicationService`；Phase 2 接入模型、Workspace、Persistence、MCP 与 Skill。Phase 3.1 新增可选 Follow-up 扩展；Phase 3.2 新增可选 `QueueControlApplicationService` / `hasQueueControl()`，提供 `getSessionQueue()`、`cancelInboxItem()` 与 `cancelExecution()`。默认实现支持这些扩展，旧自定义 Service/Fake 无需增加方法。HTTP、独立 SDK 和 Web UI 仍未实现。
 
 公共入口为 [`index.ts`](index.ts)：
 
@@ -52,6 +52,10 @@ const result = await execution.result;
 
 `submitFollowUp(sessionId, input, options?)` 仅在正式 Inbox/Persistence 装配后可用，异步返回 `{ sessionId, inboxItemId }`，不承诺此时已经分配 ExecutionId。它复用与 `submit` 相同的输入和模型校验；输入生命周期、Claim/Lease、FIFO 和原子消费由 Agent Inbox 负责。Execution 历史查询会返回可选 `sourceInboxItemId`。
 
+`getSessionQueue()` 组合 Agent Scheduler Snapshot、Inbox Projection 与 Execution Projection：Running/Queued 保持既有逻辑 FIFO 权威顺序，submit 已返回但仍为 `PENDING_PERSIST` 的项也立即可见；Pending/Claimed 保持 Inbox 追加顺序，以 `sourceInboxItemId` 去重。跨内存/存储无法形成全局原子快照，因此显式返回 `consistency: 'WEAK'`，不提供伪精确全局 position。已消费并已创建、但尚未出现在 Scheduler 的项只显示为 `transitioningItems`。
+
+`cancelInboxItem()` 与 `cancelExecution()` 使用明确目标类型。结果区分 durable `CANCELLED`、`CANCELLED_IN_MEMORY`、`CANCEL_REQUESTED`、`ALREADY_CANCELLED`、`ALREADY_TERMINAL`、`NOT_FOUND` 与 `TRANSITIONING_RETRY`。Pending/Claimed Inbox 以 `CANCELLED` 事实 COMMITTED 为成功；CONSUMED Inbox 保持原状态并转发关联 Execution；已创建的 Queued Execution 等 durable terminal 后确认，创建前取消不写创建事实并返回可幂等重复的 `CANCELLED_IN_MEMORY`；Running 只确认协作式请求已接受。所有可选 `reason` 都先做运行时字符串/非空校验，非法值统一为 `invalid_input`。
+
 构造必须提供 `modelCatalog`。`defaultSessionOptions` 由 Bootstrap 持有，服务生命周期内不应变更。创建 Session 时，显式 loop/context 覆盖默认值；模型名覆盖、模型参数按键合并、工具 `allowedNames` 整组替换（包括 `[]`）、extensions 按命名空间整体替换，不做递归深合并。默认模型、创建覆盖与 Execution 覆盖均需已注册；无效切换在改写 Session 前拒绝。最终合法性和 Session 快照仍由 Manager 负责；每轮覆盖直接交给既有 Session.submit 处理，由 Session 在提交时固化。
 
 `AgentApplicationError.code` 是应用层稳定分类：`invalid_input`、`session_not_found`、`mcp_server_not_found`、`operation_failed`、`application_disposed`。消息固定，不拼接输入、配置或底层异常，也不附带原始 cause。
@@ -71,7 +75,7 @@ npm run build
 node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 ```
 
-CLI 支持多轮输入、模型/Workspace/Session 管理及 `/mcp` 管理族。`/mcp servers|server|register|update|enable|disable|remove|reconnect|refresh|tools|tool|trace` 展示实际持久化/运行状态；remove 要求 `confirm`。`/tools <mcp-name>` 与 `/new` 继续复用通用 `allowedNames`，没有 MCP 专用 Session 权限体系。
+CLI 支持多轮输入、模型/Workspace/Session 管理、`/queue`、`/cancel inbox|execution <id>` 及 `/mcp` 管理族。Queue/Cancel 只调用 Application 扩展，不直接访问 Store/Scheduler/Engine；运行中取消输出明确说明最终终态尚未确认。
 
 Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManagement()`：发现、查询、精确摘要确认注册/Refresh、启停、删除、Session Selection 和显式 `submitWithSkill`。基础 `AgentApplicationService` 保持兼容；正式 Skill 管理缺少 Persistence 时 fail-closed。`discoverSkills()` 原子返回 `{ skills, diagnostics }`：候选诊断留在各 Skill，根路径不安全、读取失败或扫描超时等无法归属候选的诊断保留在顶层，CLI 即使候选为空也展示原因。Global 根由 Composition 配置；Workspace 根在每次发现与注册时从当前 WorkspaceManager 动态生成，因此 Bootstrap 后登记/删除的 Workspace 立即生效。注册按 Runtime 的 `maxRoots` 将当前根分为有界批次重新定位精确 `discoveryId`，合法 Workspace 数量超过单次发现上限时不会把已展示候选误报为不存在。返回视图包含 Source 路径、来源状态、Generation/digest 以及完整文件路径/大小/哈希/媒体类型，不返回物理 Generation 存储路径；来源无法完成不可变快照时返回明确 `source_snapshot_failed` 诊断，不静默省略 digest。
 
@@ -91,7 +95,7 @@ Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManageme
 
 ## 后续实现范围
 
-HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Phase 3.2 队列查询/取消增强、Phase 3.3 Steer 与 Phase 3.4 Execution Recovery 尚未实现。
+HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Phase 3.2 已完成；Phase 3.3 Steer 与 Phase 3.4 Execution Recovery 尚未实现。
 
 ## 协作与边界
 

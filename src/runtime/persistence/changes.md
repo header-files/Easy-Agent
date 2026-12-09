@@ -4,6 +4,16 @@
 
 ## 变更时间线
 
+### 2026-12-08 — Phase 3.2 Inbox CANCELLED 与 Execution 时间投影
+
+- 主题 ID：`runtime.persistence.queue-control.phase-3.2`
+- 变更前：Inbox record 校验不接受取消事实，Execution Projection 不保留创建/开始/结束时间供 Queue View 使用。
+- 变更后：现有 `session_inbox` envelope 接受 `CANCELLED`，保持 schemaVersion 与 Journal 协议不变；Execution Projection 从既有事件时间戳派生 `createdAt/startedAt/endedAt`。
+- 修改原因：取消必须成为可重放终态，Queue View 的时间信息必须来自已有权威事实而非用查询时间猜测。
+- 影响范围：Persistence 类型/record parser/Projection；不改变 PREPARED/COMMITTED、Roll Forward、冷启动中断或副作用重放边界。
+- 验证：Phase 3.2 重启、旧日志兼容、PREPARED 故障注入及完整 Persistence 回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-04 — Inbox Item 全局身份提交门槛
 
 - 主题 ID：`runtime.persistence.inbox.phase-3.1`

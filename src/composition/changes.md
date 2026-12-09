@@ -26,6 +26,16 @@
 
 ## 变更时间线
 
+### 2026-12-08 — Phase 3.2 Queue Control 能力装配与生命周期包装
+
+- 主题 ID：`composition.queue-control.phase-3.2`
+- 变更前：Lifecycle 只包装 Follow-up 提交；默认 Service 没有队列查询/异步取消扩展类型。
+- 变更后：默认 Bootstrap 返回 QueueControlApplicationService；Lifecycle 按能力转发只读查询，并跟踪 Inbox/Execution 异步取消直到结算。Inbox/Manager 仍由既有 Composition 根装配。
+- 修改原因：关闭不能越过已受理的 durable cancel，同时不得在 Composition 复制调度或取消状态。
+- 影响范围：Bootstrap 返回类型与 Lifecycle 能力包装；旧 AgentApplicationService 仍兼容。
+- 验证：CLI/Application 专项及 Bootstrap 全仓回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-03 — Phase 3.1 Inbox Consumer 冷启动与所有权
 
 - 主题 ID：`composition.inbox.phase-3.1`

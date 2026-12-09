@@ -4,6 +4,9 @@ import type {
   SessionSubmitOptions,
   SessionSummary,
   FollowUpExecutionSnapshot,
+  SessionQueueController,
+  SessionSchedulerSnapshot,
+  SessionExecutionCancelStatus,
 } from '../harness/contracts/agent/index.ts';
 import type {
   AgentLoop,
@@ -48,19 +51,28 @@ interface SessionOptions {
 interface Submission {
   id: string;
   input: string;
+  submittedAt: string;
+  startedAt?: string;
   config: AgentLoopContext['config'];
   controller: AbortController;
   buffer: SessionEventBuffer;
   settle: (result: ExecutionResult) => void;
+  result: Promise<ExecutionResult>;
   state: 'PENDING_PERSIST' | 'QUEUED' | 'RUNNING' | 'SETTLED';
   /** Set when cancel arrives before durable create finishes. */
   cancelRequested: boolean;
+  /** Synchronous latch preventing duplicate queued-cancel terminal commits. */
+  cancelSettlementStarted: boolean;
+  /** True only after execution/cancelled is known COMMITTED. */
+  cancelPersisted: boolean;
   explicitActivationId?: string;
   sourceInboxItemId?: string;
 }
 
 /** Session-owned scheduling, independent from whether any observer consumes events. */
-export class DefaultSessionAgent implements SessionAgent {
+export class DefaultSessionAgent
+  implements SessionAgent, SessionQueueController
+{
   private readonly id: string;
   private readonly engine: ExecutionEngine;
   private readonly loop: AgentLoop;
@@ -70,6 +82,8 @@ export class DefaultSessionAgent implements SessionAgent {
   private defaults: NonNullable<SessionSubmitOptions['config']>;
   private queue: Submission[] = [];
   private readonly submissions = new Map<string, Submission>();
+  /** Process-local tombstones for final cancellations without durable facts. */
+  private readonly inMemoryCancelled = new Set<string>();
   private active: Submission | undefined;
   /** >0 while terminal facts are being persisted (active may already be cleared). */
   private durableSettling = 0;
@@ -264,12 +278,16 @@ export class DefaultSessionAgent implements SessionAgent {
     const submission: Submission = {
       id,
       input,
+      submittedAt: new Date().toISOString(),
       config,
       controller: new AbortController(),
       buffer,
       settle,
+      result,
       state: this.persistence ? 'PENDING_PERSIST' : 'QUEUED',
       cancelRequested: false,
+      cancelSettlementStarted: false,
+      cancelPersisted: false,
       ...(explicitActivationId === undefined ? {} : { explicitActivationId }),
     };
     this.submissions.set(id, submission);
@@ -351,12 +369,16 @@ export class DefaultSessionAgent implements SessionAgent {
     const submission: Submission = {
       id: input.executionId,
       input: input.snapshot.input,
+      submittedAt: new Date().toISOString(),
       config,
       controller: new AbortController(),
       buffer,
       settle,
+      result,
       state: 'QUEUED',
       cancelRequested: false,
+      cancelSettlementStarted: false,
+      cancelPersisted: false,
       sourceInboxItemId: input.sourceInboxItemId,
       ...(explicitActivationId === undefined ? {} : { explicitActivationId }),
     };
@@ -473,6 +495,10 @@ export class DefaultSessionAgent implements SessionAgent {
       return true;
     }
     if (submission.state === 'QUEUED') {
+      // State remains QUEUED while the async terminal commit is in flight.
+      // Claim that single writer synchronously so concurrent cancels share result.
+      if (submission.cancelSettlementStarted) return true;
+      submission.cancelSettlementStarted = true;
       this.queue = this.queue.filter((item) => item !== submission);
       if (!this.persistence) {
         this.finishSettlement(
@@ -488,6 +514,59 @@ export class DefaultSessionAgent implements SessionAgent {
       this.cancelEngine(submission.id);
     }
     return true;
+  }
+
+  getQueueSnapshot(): SessionSchedulerSnapshot {
+    const queuedExecutions = this.queue
+      .filter((submission) => submission.state === 'QUEUED')
+      .map((submission) => this.scheduledExecution(submission, 'QUEUED'));
+    for (const submission of this.submissions.values()) {
+      if (submission.state === 'PENDING_PERSIST') {
+        queuedExecutions.push(this.scheduledExecution(submission, 'QUEUED'));
+      }
+    }
+    return Object.freeze({
+      ...(this.active?.state === 'RUNNING'
+        ? {
+            runningExecution: this.scheduledExecution(this.active, 'RUNNING'),
+          }
+        : {}),
+      queuedExecutions: Object.freeze(queuedExecutions),
+    });
+  }
+
+  async cancelExecution(
+    executionId: string,
+  ): Promise<SessionExecutionCancelStatus> {
+    const submission = this.submissions.get(executionId);
+    if (!submission || submission.state === 'SETTLED') {
+      return this.inMemoryCancelled.has(executionId)
+        ? 'CANCELLED_IN_MEMORY'
+        : 'NOT_FOUND';
+    }
+    const running = submission.state === 'RUNNING';
+    if (!this.cancel(executionId)) return 'NOT_FOUND';
+    if (running) return 'CANCEL_REQUESTED';
+    const result = await submission.result;
+    if (result.status !== 'CANCELLED') return 'TRANSITIONING_RETRY';
+    return submission.cancelPersisted ? 'CANCELLED' : 'CANCELLED_IN_MEMORY';
+  }
+
+  private scheduledExecution(
+    submission: Submission,
+    state: 'QUEUED' | 'RUNNING',
+  ) {
+    return Object.freeze({
+      executionId: submission.id,
+      state,
+      submittedAt: submission.submittedAt,
+      ...(submission.startedAt === undefined
+        ? {}
+        : { startedAt: submission.startedAt }),
+      ...(submission.sourceInboxItemId === undefined
+        ? {}
+        : { sourceInboxItemId: submission.sourceInboxItemId }),
+    });
   }
 
   private diagnostic(): void {
@@ -544,9 +623,15 @@ export class DefaultSessionAgent implements SessionAgent {
       if (this.persistence) {
         try {
           await this.persistSettled(submission.id, prepared);
+          if (prepared.status === 'CANCELLED') {
+            submission.cancelPersisted = true;
+          }
         } catch (error) {
           if (isDurableCommittedFailure(error)) {
             // Terminal event COMMITTED; resolve intended result despite stale projection.
+            if (prepared.status === 'CANCELLED') {
+              submission.cancelPersisted = true;
+            }
             this.active = undefined;
             this.finishSettlement(submission, prepared, prepared);
             return;
@@ -586,6 +671,9 @@ export class DefaultSessionAgent implements SessionAgent {
     } catch {
       publicResult = internalFailure();
       this.diagnostic();
+    }
+    if (publicResult.status === 'CANCELLED' && !submission.cancelPersisted) {
+      this.inMemoryCancelled.add(submission.id);
     }
     submission.state = 'SETTLED';
     this.submissions.delete(submission.id);
@@ -666,6 +754,7 @@ export class DefaultSessionAgent implements SessionAgent {
       if (submission.state !== 'QUEUED') continue;
       this.active = submission;
       submission.state = 'RUNNING';
+      submission.startedAt = new Date().toISOString();
       if (this.persistence) {
         try {
           await this.persistence.requireSessionEvents(this.id, [

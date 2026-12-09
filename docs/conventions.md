@@ -1,6 +1,6 @@
 # Easy Agent 技术栈、工程与文档规范
 
-> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up 已完成工作基线**，详见 [Phase 2 总验收](phase-2.md) 与 [Phase 3.1](phase-3.1.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；Phase 3.2/3.3/3.4 仍需明确授权。
+> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up 与 Phase 3.2 队列查询/取消已完成工作基线**，详见 [Phase 2 总验收](phase-2.md)、[Phase 3.1](phase-3.1.md) 与 [Phase 3.2](phase-3.2.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；Phase 3.3/3.4 仍需明确授权。
 
 ## 1. 技术基线
 
@@ -119,7 +119,7 @@
 - CLI 本地模式从 Bootstrap 取得 Service，终端适配器不直接创建或调用 ModelClient、ToolExecutor、DefaultAgentLoop 或 Engine，也不复制 FIFO。
 - 用户正文依据 output_delta 展示，不重复渲染 model_event.text_delta；最终 ExecutionResult 是权威结果。观察流关闭/溢出不自动取消 Execution，仍须独立处理 result。
 - Ctrl+C 通过 Service 显式发起取消，不能把退出观察等同于取消。/new 创建新 Session，原 Session 保留内存；/exit 等待必要收尾，不能伪装强制终止或回滚副作用。
-- 本阶段不实现 HTTP Server、Phase 3.2 队列增强、Phase 3.3 Steer 或 Phase 3.4 Execution Recovery；Session Event Log 与冷启动恢复见 [Phase 2.4](phase-2.4.md)，Inbox / Follow-up 见 [Phase 3.1](phase-3.1.md)。具体 API/配置及行为由 [Application](../src/application/README.md)、[Composition](../src/composition/README.md) 与阶段文档维护。
+- 当前不实现 HTTP Server、Phase 3.3 Steer 或 Phase 3.4 Execution Recovery；Session Event Log 与冷启动恢复见 [Phase 2.4](phase-2.4.md)，Inbox / Follow-up 与队列控制见 [Phase 3.1](phase-3.1.md) / [Phase 3.2](phase-3.2.md)。具体 API/配置及行为由 [Application](../src/application/README.md)、[Composition](../src/composition/README.md) 与阶段文档维护。
 
 ## 4. 测试与验收规范
 

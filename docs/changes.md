@@ -29,6 +29,26 @@
 
 ## 历史时间线
 
+### 2026-12-09 — Phase 3.2 提交窗口、取消持久性与并发幂等修复
+
+- 主题 ID：`delivery.phase-3.2`
+- 变更前：submit 已返回但仍为 PENDING_PERSIST 的 Execution 不在 Queue View；该窗口取消会把内存 `ExecutionResult.CANCELLED` 误报为已持久化取消；非字符串 Inbox cancel reason 可泄漏 TypeError；同一排队 Execution 的并发取消可能重复提交终态。
+- 变更后：逻辑 Queue Snapshot 立即包含 PENDING_PERSIST 尾部项；控制结果新增 `CANCELLED_IN_MEMORY` 并以 COMMITTED cancel fact 独立判定 durable `CANCELLED`，默认 Session 通过轻量 ID 墓碑保持内存取消的重复请求幂等；Application 在调用字符串方法前完成 reason 类型校验；同步一次性门闩将并发取消收敛到唯一终态提交和共享 result。
+- 修改原因：关闭同步提交后的查询空窗，保证取消结果不夸大持久性，维持稳定应用错误边界，并避免 append-only Event Log 出现重复终态。
+- 影响范围：Harness Agent Queue Contract、Agent、Application/CLI 和 Phase 3.2 文档；不改变 Transaction Journal、Execution Engine、FIFO 或 Phase 2.4 创建前取消策略。
+- 验证或依据：Phase 3.2 PENDING_PERSIST 查询/取消、CLI、非法输入及并发取消唯一终态专项回归；typecheck、Lint、格式、Build 全部通过，全仓 487/487 测试通过。
+- 现行规范：[Phase 3.2](phase-3.2.md)、[Agent](../src/agent/README.md)、[Application](../src/application/README.md)。
+
+### 2026-12-08 — Phase 3.2 队列查询与取消完成基线
+
+- 主题 ID：`delivery.phase-3.2`
+- 变更前：Phase 3.1 已提供可靠 Inbox/Follow-up，但没有组合 Scheduler、Inbox、Execution 的队列视图；Inbox 不能在消费前持久化取消，布尔 Execution cancel 也不能区分请求受理与最终终态。
+- 变更后：在既有 Session FIFO、ExecutionEngine 与 Transaction Journal 上增加只读弱一致 Queue View、append-only Inbox `CANCELLED`、显式 Inbox/Execution 取消入口及 CLI。Cancel 与 Consume 在同一个 per-Session Lifecycle 临界区裁决；消费先赢时保持 Inbox `CONSUMED` 并转交关联 Execution，未决持久化结果不虚报成功。
+- 修改原因：补齐队列可观测与安全取消，同时避免第二套 Scheduler、事务协议变化或“取消成功后仍创建 Execution”的 TOCTOU 竞态。
+- 影响范围：Agent/Inbox、Harness Agent Contract、Application/CLI、Composition 与 Runtime Persistence；Execution Engine、Journal PREPARED/COMMITTED 和 Roll Forward 语义保持不变。
+- 验证或依据：`tests/phase-3.2-queue-cancel.test.ts` 覆盖权威顺序、重复/运行/排队取消、Cancel/Consume 双向竞争、PREPARED 崩溃、Roll Forward、重启和跨 Session 隔离；typecheck、Lint、格式、Build 全部通过，全仓 484/484 测试通过。
+- 现行规范：[Phase 3.2](phase-3.2.md)、[Agent Inbox](../src/agent/inbox/README.md)、[Application](../src/application/README.md)、[Persistence](../src/runtime/persistence/README.md)。
+
 ### 2026-12-04 — Phase 3.1 Inbox / Follow-up 完成基线与 Session 生命周期边界
 
 - 主题 ID：`delivery.phase-3.1`

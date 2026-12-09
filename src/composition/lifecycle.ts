@@ -3,10 +3,12 @@ import {
   hasMcpManagement,
   hasSkillManagement,
   hasFollowUp,
+  hasQueueControl,
   type AgentApplicationService,
   type McpManagementApplicationService,
   type SkillManagementApplicationService,
   type FollowUpApplicationService,
+  type QueueControlApplicationService,
 } from '../application/index.ts';
 import type { SessionExecution } from '../harness/contracts/agent/index.ts';
 
@@ -20,11 +22,13 @@ interface ManagedLifecycle<T> {
 export function manageLifecycle(
   delegate: McpManagementApplicationService &
     SkillManagementApplicationService &
-    FollowUpApplicationService,
+    FollowUpApplicationService &
+    QueueControlApplicationService,
 ): ManagedLifecycle<
   McpManagementApplicationService &
     SkillManagementApplicationService &
-    FollowUpApplicationService
+    FollowUpApplicationService &
+    QueueControlApplicationService
 >;
 export function manageLifecycle(
   delegate: McpManagementApplicationService,
@@ -278,6 +282,32 @@ export function manageLifecycle(
       },
     };
     Object.assign(service, followUp);
+  }
+  if (hasQueueControl(delegate)) {
+    const queueControl: Omit<
+      QueueControlApplicationService,
+      keyof AgentApplicationService
+    > = {
+      getSessionQueue(sessionId) {
+        check();
+        return delegate.getSessionQueue(sessionId);
+      },
+      cancelInboxItem(sessionId, inboxItemId, reason) {
+        check();
+        return track(
+          Promise.resolve(
+            delegate.cancelInboxItem(sessionId, inboxItemId, reason),
+          ),
+        );
+      },
+      cancelExecution(sessionId, executionId) {
+        check();
+        return track(
+          Promise.resolve(delegate.cancelExecution(sessionId, executionId)),
+        );
+      },
+    };
+    Object.assign(service, queueControl);
   }
   return {
     service,

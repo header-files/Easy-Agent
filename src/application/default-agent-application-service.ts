@@ -1,12 +1,14 @@
 import path from 'node:path';
 import { ownValue } from '../runtime/mcp/dictionary.ts';
-import type {
-  AgentManager,
-  CreateSessionOptions,
-  SessionAgent,
-  SessionExecution,
-  SessionSubmitOptions,
-  SessionSummary,
+import {
+  hasSessionQueueController,
+  type AgentManager,
+  type CreateSessionOptions,
+  type SessionAgent,
+  type SessionExecution,
+  type SessionSubmitOptions,
+  type SessionSummary,
+  type SessionScheduledExecution,
 } from '../harness/contracts/agent/index.ts';
 import type { FollowUpConsumer } from '../agent/index.ts';
 import type { AgentLoopContext } from '../harness/contracts/agent-loop/index.ts';
@@ -55,12 +57,18 @@ import {
   AgentApplicationError,
   type McpManagementApplicationService,
   type FollowUpApplicationService,
+  type QueueControlApplicationService,
   type SkillManagementApplicationService,
   type SkillDiscoveryInfo,
   type SkillInfo,
   type RegisterSkillInput,
   type RefreshSkillInput,
   type ExecutionInfo,
+  type QueueCancelResult,
+  type QueueExecutionInfo,
+  type QueueFollowUpInfo,
+  type QueueTransitioningInfo,
+  type SessionQueueView,
   type McpServerInfo,
   type McpServerRegistrationInput,
   type McpToolCallTrace,
@@ -198,7 +206,8 @@ export class DefaultAgentApplicationService
   implements
     McpManagementApplicationService,
     SkillManagementApplicationService,
-    FollowUpApplicationService
+    FollowUpApplicationService,
+    QueueControlApplicationService
 {
   private readonly manager: AgentManager;
   private readonly models: ModelCatalog;
@@ -396,6 +405,192 @@ export class DefaultAgentApplicationService
         this.persistence.projections.executions.get(executionId);
       if (!execution || execution.sessionId !== sessionId) return undefined;
       return toExecutionInfo(execution);
+    } catch {
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  getSessionQueue(sessionId: string): SessionQueueView {
+    const session = this.session(sessionId);
+    if (!hasSessionQueueController(session)) {
+      throw new AgentApplicationError('operation_failed');
+    }
+    try {
+      const scheduler = session.getQueueSnapshot();
+      const scheduledIds = new Set<string>();
+      const scheduledSources = new Set<string>();
+      const toQueueExecution = (
+        item: SessionScheduledExecution,
+      ): QueueExecutionInfo => {
+        scheduledIds.add(item.executionId);
+        if (item.sourceInboxItemId)
+          scheduledSources.add(item.sourceInboxItemId);
+        const durable = this.persistence?.projections.executions.get(
+          item.executionId,
+        );
+        return Object.freeze({
+          executionId: item.executionId,
+          sessionId,
+          state: item.state,
+          createdAt: durable?.createdAt ?? item.submittedAt,
+          ...(durable?.startedAt === undefined && item.startedAt === undefined
+            ? {}
+            : { startedAt: durable?.startedAt ?? item.startedAt }),
+          ...(item.sourceInboxItemId === undefined
+            ? {}
+            : { sourceInboxItemId: item.sourceInboxItemId }),
+        });
+      };
+      const runningExecution =
+        scheduler.runningExecution === undefined
+          ? undefined
+          : toQueueExecution(scheduler.runningExecution);
+      const queuedExecutions = scheduler.queuedExecutions.map(toQueueExecution);
+
+      const pendingFollowUps: QueueFollowUpInfo[] = [];
+      const claimedFollowUps: QueueFollowUpInfo[] = [];
+      for (const item of this.followUp?.listInbox(sessionId) ?? []) {
+        if (item.status !== 'PENDING' && item.status !== 'CLAIMED') continue;
+        if (
+          scheduledSources.has(item.inboxItemId) ||
+          this.persistence?.projections.executionByInboxItem.has(
+            item.inboxItemId,
+          )
+        ) {
+          continue;
+        }
+        const view: QueueFollowUpInfo = Object.freeze({
+          inboxItemId: item.inboxItemId,
+          sessionId,
+          status: item.status,
+          createdAt: item.createdAt,
+          ...(item.lease === undefined
+            ? {}
+            : {
+                leaseId: item.lease.leaseId,
+                leaseOwnerId: item.lease.ownerId,
+                leaseExpiresAt: item.lease.expiresAt,
+              }),
+        });
+        (item.status === 'PENDING' ? pendingFollowUps : claimedFollowUps).push(
+          view,
+        );
+      }
+
+      const transitioningItems: QueueTransitioningInfo[] = [];
+      for (const execution of this.persistence?.projections.executions.values() ??
+        []) {
+        if (
+          execution.sessionId !== sessionId ||
+          execution.sourceInboxItemId === undefined ||
+          scheduledIds.has(execution.executionId) ||
+          (execution.status !== 'CREATED' && execution.status !== 'STARTED')
+        ) {
+          continue;
+        }
+        transitioningItems.push(
+          Object.freeze({
+            inboxItemId: execution.sourceInboxItemId,
+            executionId: execution.executionId,
+            sessionId,
+            executionStatus: execution.status,
+            createdAt: execution.createdAt,
+          }),
+        );
+      }
+      return Object.freeze({
+        sessionId,
+        consistency: 'WEAK',
+        ...(runningExecution === undefined ? {} : { runningExecution }),
+        queuedExecutions: Object.freeze(queuedExecutions),
+        pendingFollowUps: Object.freeze(pendingFollowUps),
+        claimedFollowUps: Object.freeze(claimedFollowUps),
+        transitioningItems: Object.freeze(transitioningItems),
+      });
+    } catch (error) {
+      if (error instanceof AgentApplicationError) throw error;
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  async cancelInboxItem(
+    sessionId: string,
+    inboxItemId: string,
+    reason?: string,
+  ): Promise<QueueCancelResult> {
+    validId(inboxItemId);
+    if (reason !== undefined && (typeof reason !== 'string' || !reason.trim()))
+      invalid();
+    this.session(sessionId);
+    if (!this.followUp) {
+      return Object.freeze({
+        target: 'INBOX',
+        status: 'NOT_FOUND',
+        inboxItemId,
+      });
+    }
+    try {
+      const decision = await this.followUp.cancelInboxItem(
+        sessionId,
+        inboxItemId,
+        reason,
+      );
+      if (decision.status === 'CONSUMED') {
+        const forwarded = await this.cancelExecution(
+          sessionId,
+          decision.executionId,
+        );
+        return Object.freeze({
+          target: 'INBOX',
+          status: forwarded.status,
+          inboxItemId,
+          executionId: decision.executionId,
+        });
+      }
+      return Object.freeze({
+        target: 'INBOX',
+        status: decision.status,
+        inboxItemId,
+      });
+    } catch {
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  async cancelExecution(
+    sessionId: string,
+    executionId: string,
+  ): Promise<QueueCancelResult> {
+    validId(executionId);
+    const session = this.session(sessionId);
+    if (!hasSessionQueueController(session)) {
+      throw new AgentApplicationError('operation_failed');
+    }
+    try {
+      const status = await session.cancelExecution(executionId);
+      if (status !== 'NOT_FOUND') {
+        return Object.freeze({
+          target: 'EXECUTION',
+          status,
+          executionId,
+        });
+      }
+      const durable = this.persistence?.projections.executions.get(executionId);
+      const terminalStatus =
+        !durable || durable.sessionId !== sessionId
+          ? 'NOT_FOUND'
+          : durable.status === 'CANCELLED'
+            ? 'ALREADY_CANCELLED'
+            : durable.status === 'COMPLETED' ||
+                durable.status === 'FAILED' ||
+                durable.status === 'INTERRUPTED'
+              ? 'ALREADY_TERMINAL'
+              : 'TRANSITIONING_RETRY';
+      return Object.freeze({
+        target: 'EXECUTION',
+        status: terminalStatus,
+        executionId,
+      });
     } catch {
       throw new AgentApplicationError('operation_failed');
     }

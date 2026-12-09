@@ -14,6 +14,7 @@ import {
   type ClaimedInboxItem,
   type ConsumedFollowUp,
   type FollowUpReceipt,
+  type InboxCancelDecision,
   type InboxItemProjection,
 } from './inbox-types.ts';
 
@@ -121,7 +122,9 @@ export class InboxService {
   }
 
   hasOutstanding(sessionId: string): boolean {
-    return this.list(sessionId).some((item) => item.status !== 'CONSUMED');
+    return this.list(sessionId).some(
+      (item) => item.status !== 'CONSUMED' && item.status !== 'CANCELLED',
+    );
   }
 
   outstandingSessionIds(): readonly string[] {
@@ -134,7 +137,7 @@ export class InboxService {
 
   nextClaimableAt(sessionId: string, now = this.now()): number | undefined {
     const first = this.list(sessionId, now).find(
-      (item) => item.status !== 'CONSUMED',
+      (item) => item.status !== 'CONSUMED' && item.status !== 'CANCELLED',
     );
     if (!first || first.status === 'PENDING') return first ? now : undefined;
     return first.lease === undefined ? now : Date.parse(first.lease.expiresAt);
@@ -154,7 +157,9 @@ export class InboxService {
       const now = this.now();
       const first = [...this.project(sessionId).values()]
         .sort((a, b) => a.createdSequence - b.createdSequence)
-        .find((item) => item.status !== 'CONSUMED');
+        .find(
+          (item) => item.status !== 'CONSUMED' && item.status !== 'CANCELLED',
+        );
       if (!first) return undefined;
       if (effectiveInboxStatus(first, now) === 'CLAIMED') return undefined;
       const nextLease = Object.freeze({
@@ -405,6 +410,57 @@ export class InboxService {
         executionId,
         execution,
       });
+    });
+  }
+
+  async cancelItem(
+    sessionId: string,
+    inboxItemId: string,
+    reason?: string,
+  ): Promise<InboxCancelDecision> {
+    this.open();
+    if (
+      !validId(sessionId) ||
+      !validId(inboxItemId) ||
+      (reason !== undefined && (typeof reason !== 'string' || !reason.trim()))
+    ) {
+      throw new InboxError('invalid_input');
+    }
+    return this.withSession(sessionId, async () => {
+      const item = this.project(sessionId).get(inboxItemId);
+      if (!item || item.sessionId !== sessionId) {
+        return Object.freeze({ status: 'NOT_FOUND' as const });
+      }
+      if (item.status === 'CANCELLED') {
+        return Object.freeze({ status: 'ALREADY_CANCELLED' as const });
+      }
+      if (item.status === 'CONSUMED') {
+        if (!item.executionId) throw new InboxError('corrupt_projection');
+        return Object.freeze({
+          status: 'CONSUMED' as const,
+          executionId: item.executionId,
+        });
+      }
+      try {
+        await this.persist(() =>
+          this.persistence.requireInboxRecords(sessionId, [
+            {
+              inboxItemId,
+              type: 'CANCELLED',
+              payload: reason === undefined ? {} : { reason },
+            },
+          ]),
+        );
+      } catch (error) {
+        if (
+          error instanceof InboxError &&
+          error.code === 'persistence_failed'
+        ) {
+          return Object.freeze({ status: 'TRANSITIONING_RETRY' as const });
+        }
+        throw error;
+      }
+      return Object.freeze({ status: 'CANCELLED' as const });
     });
   }
 

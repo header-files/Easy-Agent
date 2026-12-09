@@ -63,6 +63,9 @@ export interface SessionProjection {
 export interface ExecutionProjection {
   executionId: string;
   sessionId: string;
+  createdAt: string;
+  startedAt?: string;
+  endedAt?: string;
   input?: string;
   model?: string;
   allowedNames?: string[];
@@ -723,6 +726,7 @@ function applySessionEvent(
     state.executions.set(executionId, {
       executionId,
       sessionId: event.sessionId,
+      createdAt: event.timestamp,
       status: 'CREATED',
       ...(input === undefined ? {} : { input }),
       ...(model === undefined ? {} : { model }),
@@ -862,26 +866,31 @@ function applySessionEvent(
   if (!execution) return;
   if (event.type === 'execution/started') {
     execution.status = 'STARTED';
+    execution.startedAt = event.timestamp;
     return;
   }
   if (event.type === 'execution/completed') {
     execution.status = 'COMPLETED';
+    execution.endedAt = event.timestamp;
     execution.result = payload.result;
     applyCompletedMessages(state, event, payload);
     return;
   }
   if (event.type === 'execution/failed') {
     execution.status = 'FAILED';
+    execution.endedAt = event.timestamp;
     execution.error = payload.error;
     return;
   }
   if (event.type === 'execution/cancelled') {
     execution.status = 'CANCELLED';
+    execution.endedAt = event.timestamp;
     return;
   }
   if (event.type === 'execution/interrupted_detected') {
     execution.status = 'INTERRUPTED';
     execution.interrupted = true;
+    execution.endedAt = event.timestamp;
     return;
   }
   if (event.type === 'user/message') {

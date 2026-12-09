@@ -28,6 +28,26 @@
 
 Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加演进记录。
 
+### 2026-12-09 — Phase 3.2 提交窗口、取消持久性与并发幂等修复
+
+- 主题 ID：`agent.queue-control.phase-3.2`
+- 变更前：Queue Snapshot 只遍历已进入内存 `queue` 的 `QUEUED` 项，遗漏 submit 已返回但仍为 `PENDING_PERSIST` 的 Execution；该窗口取消后又仅依据公共 result 的 `CANCELLED` 误报 durable `CANCELLED`；排队取消的异步持久化期间 Submission 仍为 `QUEUED`，并发请求可重复启动终态提交。
+- 变更后：Snapshot 在实际 FIFO 后追加按提交顺序保存的 `PENDING_PERSIST` 项；Submission 单独跟踪 `execution/cancelled` 是否已知 COMMITTED，未持久化的最终取消返回 `CANCELLED_IN_MEMORY`；Session 只保留这类取消的 ID 墓碑，使结算后的重复请求仍返回相同结果；排队分支在任何异步操作前同步取得一次性取消结算门闩，所有并发请求共享唯一提交和 result。
+- 修改原因：同步 submit 已交付 Execution 身份，查询不能短暂遗漏；控制结果必须区分内存移除与持久化终态；重复请求不能向 append-only Event Log 写入多个终态。
+- 影响范围：DefaultSessionAgent、可选 Queue Control 契约、Application/CLI 展示；不改变 Phase 2.4 “创建前取消不写创建事实”、FIFO、Journal 或 Engine。
+- 验证：`tests/phase-3.2-queue-cancel.test.ts` 的 PENDING_PERSIST 同步查询、取消、重复取消，以及持久化门控下并发取消只写一次终态回归。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-08 — Phase 3.2 复用 Session FIFO 的只读队列与确认式取消
+
+- 主题 ID：`agent.queue-control.phase-3.2`
+- 变更前：Session 只公开 `queuedCount/runningExecutionId` 和布尔 `cancel()`，无法按真实 FIFO 顺序查询，也无法区分排队终态取消与运行中请求受理。
+- 变更后：DefaultSessionAgent 实现可选 `SessionQueueController`，直接快照既有 `queue/active`；排队取消等待独立结果及 durable terminal 后确认，运行中取消立即返回 `CANCEL_REQUESTED`。Inbox `CANCELLED` 与 Consume 竞争细节见 [Inbox 记录](inbox/changes.md)。
+- 修改原因：Phase 3.2 需要可观测和统一控制，但不得增加新 Scheduler、修改 Engine 状态机或破坏 Session FIFO/跨 Session 并发。
+- 影响范围：DefaultSessionAgent、Agent Contracts、Application Queue View；现有 `SessionAgent.cancel()` 兼容语义不变。
+- 依据/验证：`tests/phase-3.2-queue-cancel.test.ts` 的真实顺序、排队/运行取消、跨 Session 隔离及后续调度。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-04 — Inbox 与 Session 删除共享生命周期临界区
 
 - 主题 ID：`agent.inbox.phase-3.1`

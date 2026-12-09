@@ -26,6 +26,26 @@
 
 ## 变更时间线
 
+### 2026-12-09 — Queue Control 取消结果与输入错误归一修复
+
+- 主题 ID：`application.queue-control.phase-3.2`
+- 变更前：Application 会把 PENDING_PERSIST 的内存取消透传成 durable `CANCELLED`；`cancelInboxItem` 对非字符串 reason 直接调用 `.trim()`，可泄漏原生 TypeError。
+- 变更后：透传可重复查询的 `CANCELLED_IN_MEMORY`，Queue View 同步显示刚提交的 Execution；reason 在任何字符串方法前验证类型，非法值稳定返回 `AgentApplicationError('invalid_input')`。
+- 修改原因：持久性语义和应用错误分类必须可由非 TypeScript 调用方可靠判断。
+- 影响范围：Queue Control 公共结果、默认 Application 和 CLI；不改变 Inbox/Journal 协议。
+- 验证：Phase 3.2 PENDING_PERSIST、非法 reason 与 CLI 文案回归。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-08 — Phase 3.2 Queue View 与显式目标统一取消
+
+- 主题 ID：`application.queue-control.phase-3.2`
+- 变更前：Application 只有布尔 Execution cancel 和历史查询，没有 Inbox 取消、真实 FIFO 视图或可区分的取消结果。
+- 变更后：新增向后兼容的 QueueControlApplicationService；默认实现按 sourceInboxItemId 组合/去重 Scheduler、Inbox、Execution，显式标注弱一致；取消结果区分 durable 终态、运行中请求受理、终态/重复、未找到和需重试过渡态。
+- 修改原因：为 CLI 及未来适配器提供统一业务入口，同时防止把 `cancel() === true` 误报为 Execution 已终止。
+- 影响范围：Application 契约/默认实现、Lifecycle 包装和 CLI；不增加 HTTP API 或第二份队列。
+- 验证：`tests/phase-3.2-queue-cancel.test.ts`、`tests/cli.test.ts` 及 Application/Persistence 回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-04 — Follow-up 提交与删除一致性修复
 
 - 主题 ID：`application.follow-up.phase-3.1`

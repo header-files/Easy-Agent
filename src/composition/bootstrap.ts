@@ -4,6 +4,7 @@ import {
   type McpManagementApplicationService,
   type SkillManagementApplicationService,
   type FollowUpApplicationService,
+  type QueueControlApplicationService,
 } from '../application/index.ts';
 import {
   DefaultAgentManager,
@@ -149,7 +150,8 @@ export async function bootstrap(
   EasyAgentApplication & {
     readonly service: McpManagementApplicationService &
       SkillManagementApplicationService &
-      FollowUpApplicationService;
+      FollowUpApplicationService &
+      QueueControlApplicationService;
   }
 > {
   const config = resolveConfig({ fileConfig: input });

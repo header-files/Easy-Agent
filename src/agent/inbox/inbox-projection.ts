@@ -99,7 +99,7 @@ export function projectInbox(
       throw new InboxError('corrupt_projection');
     }
     if (fact.type === 'CLAIMED') {
-      if (current.status === 'CONSUMED') {
+      if (current.status === 'CONSUMED' || current.status === 'CANCELLED') {
         throw new InboxError('corrupt_projection');
       }
       const nextLease = lease(payload);
@@ -157,6 +157,26 @@ export function projectInbox(
       };
       delete consumed.lease;
       items.set(fact.inboxItemId, Object.freeze(consumed));
+      continue;
+    }
+    if (fact.type === 'CANCELLED') {
+      if (
+        current.status === 'CONSUMED' ||
+        current.status === 'CANCELLED' ||
+        (payload.reason !== undefined && typeof payload.reason !== 'string')
+      ) {
+        throw new InboxError('corrupt_projection');
+      }
+      const cancelled = {
+        ...current,
+        status: 'CANCELLED' as const,
+        cancelledAt: fact.timestamp,
+        ...(payload.reason === undefined
+          ? {}
+          : { cancellationReason: payload.reason }),
+      };
+      delete cancelled.lease;
+      items.set(fact.inboxItemId, Object.freeze(cancelled));
     }
   }
   return items;
@@ -165,7 +185,7 @@ export function projectInbox(
 export function effectiveInboxStatus(
   item: InboxItemProjection,
   now: number,
-): 'PENDING' | 'CLAIMED' | 'CONSUMED' {
+): 'PENDING' | 'CLAIMED' | 'CONSUMED' | 'CANCELLED' {
   if (item.status !== 'CLAIMED' || item.lease === undefined) return item.status;
   return Date.parse(item.lease.expiresAt) <= now ? 'PENDING' : 'CLAIMED';
 }

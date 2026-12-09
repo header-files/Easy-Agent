@@ -6,7 +6,12 @@ import type {
 } from '../../harness/contracts/agent/index.ts';
 import { createLogger, type Logger } from '../../runtime/logging/index.ts';
 import type { InboxService } from './inbox-service.ts';
-import type { ClaimedInboxItem, FollowUpReceipt } from './inbox-types.ts';
+import type {
+  ClaimedInboxItem,
+  FollowUpReceipt,
+  InboxCancelDecision,
+  InboxItemProjection,
+} from './inbox-types.ts';
 
 export interface FollowUpConsumerOptions {
   ownerId?: string;
@@ -89,6 +94,18 @@ export class FollowUpConsumer {
 
   hasOutstanding(sessionId: string): boolean {
     return this.inbox.hasOutstanding(sessionId);
+  }
+
+  listInbox(sessionId: string): readonly InboxItemProjection[] {
+    return this.inbox.list(sessionId);
+  }
+
+  cancelInboxItem(
+    sessionId: string,
+    inboxItemId: string,
+    reason?: string,
+  ): Promise<InboxCancelDecision> {
+    return this.inbox.cancelItem(sessionId, inboxItemId, reason);
   }
 
   async dispose(): Promise<void> {

@@ -28,6 +28,15 @@
 
 Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追加如下。
 
+### 2026-12-08 — Phase 3.2 可重放取消事实
+
+- 主题 ID：`runtime.persistence.queue-control.phase-3.2`
+- 变更前：Runtime Persistence 只保存 Phase 3.1 Inbox 三态事实。
+- 变更后：同一 Inbox Log/envelope 接受 `CANCELLED`，Execution Projection 派生既有事件时间；Journal 与 Roll Forward 协议不变。
+- 修改原因：取消成功必须有跨重启可验证事实，Queue View 不应自行维护时间或状态。
+- 影响范围：[Persistence 记录](persistence/changes.md)及 Agent/Application 读取方。
+- 现行说明：[README.md](README.md)、[Persistence README](persistence/README.md)
+
 ### 2026-12-04 — Phase 3.1 Inbox Item 全局身份边界
 
 - 主题 ID：`runtime.persistence.inbox.phase-3.1`

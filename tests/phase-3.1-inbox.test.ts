@@ -193,7 +193,7 @@ function inboxFact(
   };
 }
 
-test('Inbox Projection 重放 CREATED/CLAIM/RENEW/RELEASE/CONSUMED 且业务状态仅三种', () => {
+test('Phase 3.1 旧 Inbox 日志继续重放 CREATED/CLAIM/RENEW/RELEASE/CONSUMED', () => {
   const records = [
     inboxFact(1, 'CREATED', {
       type: 'FOLLOW_UP',
@@ -226,10 +226,6 @@ test('Inbox Projection 重放 CREATED/CLAIM/RENEW/RELEASE/CONSUMED 且业务状�
   assert.equal(item?.status, 'CONSUMED');
   assert.equal(item?.executionId, 'e-1');
   assert.equal(item?.lease, undefined);
-  assert.deepEqual(
-    new Set(['PENDING', 'CLAIMED', 'CONSUMED']),
-    new Set(['PENDING', 'CLAIMED', item?.status]),
-  );
 });
 
 test('Claim Lease 支持续租、释放与过期后重新 Claim，且不增加 EXPIRED 状态', async () => {

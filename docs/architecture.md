@@ -56,7 +56,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 ### 2.2 Agent
 
-负责 Session 管理、输入接收及 Execution 协调。Phase 1.5 在 AgentManager/SessionAgent 中提供内存 Session 生命周期、上下文及每 Session FIFO；Phase 3.1 在 Agent 中增加持久化 Inbox Projection、Claim/Lease 与 Follow-up Consumer，但不引入独立全局 Scheduler，消费后的 Execution 仍进入原 Session FIFO。Steer、队列查询/取消增强与 Execution Recovery 按后续授权落地。
+负责 Session 管理、输入接收及 Execution 协调。Phase 1.5 在 AgentManager/SessionAgent 中提供内存 Session 生命周期、上下文及每 Session FIFO；Phase 3.1 增加持久化 Inbox Projection、Claim/Lease 与 Follow-up Consumer；Phase 3.2 在同一 FIFO/Inbox 上增加只读 Queue Snapshot、`CANCELLED` 终态及确认式取消，不引入独立全局 Scheduler。Steer 与 Execution Recovery 按后续授权落地。
 
 SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同步入队后独立推进；外部观察流单次消费、缓存有界，其关闭或溢出不取消/阻塞执行。任务开始时读取最新已提交上下文，仅成功且存在 updatedContext 时整体提交，再结算独立 result、放行下一项。
 
@@ -108,6 +108,8 @@ SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同
 - **Recovery**：基于已有事实核实和恢复，不改写已经发生的历史记录。
 
 除既有 Execution 状态与本阶段 Session 协调外，完整状态机、审批协议、Session 事件事务边界等以后按对应模块授权讨论，**不在 Phase 1.6 实现持久化或恢复**。
+
+Phase 3.2 Queue View 是 Application 的只读组合模型：Inbox 状态来自 Inbox Projection，Execution 排队顺序来自现有 Session Scheduler，submit 已登记但仍在持久化门槛内的尾部项也立即可见，运行/终态来自 Execution Projection，并按 `sourceInboxItemId` 去重。跨来源查询显式弱一致，不承诺全局原子快照或统一 position。Inbox Cancel 与 Consume PREPARED 通过同一 Session Lifecycle 临界区线性化；已形成创建事实的 Queued Cancel 以 durable terminal 确认为 `CANCELLED`，创建前的最终移除明确为 `CANCELLED_IN_MEMORY`，Running Cancel 只确认请求已接受。
 
 ## 5. Phase 1.6：当前工程目录与能力边界
 

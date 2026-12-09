@@ -26,6 +26,15 @@
 
 ## 变更时间线
 
+### 2026-12-08 — Phase 3.2 Queue Control 最小公共边界
+
+- 主题 ID：`harness.queue-control.phase-3.2`
+- 变更前：Harness 只能表达 Follow-up 原子创建后的入队，不能兼容地读取既有 FIFO 或区分取消请求/终态。
+- 变更后：Agent 子契约增加可选 SessionQueueController；产品级跨来源 Queue View 仍留在 Application，Inbox/Journal 仍留在 Agent/Runtime。
+- 修改原因：让默认实现暴露权威调度顺序而不扩张基础 SessionAgent 或 Engine 状态机。
+- 影响范围：[Agent Contracts](contracts/agent/changes.md) 与默认 Agent/Application 使用方。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-03 — Phase 3.1 Follow-up 协作边界
 
 - 主题 ID：`harness.follow-up.phase-3.1`

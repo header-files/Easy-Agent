@@ -4,14 +4,15 @@
 
 **Phase 1.5 已定义公共契约。** 本模块定义 AgentManager、SessionAgent 及单次提交句柄，不实现队列、模型调用或事件缓存。唯一阶段设计见 [`docs/phase-1.5.md`](../../../../docs/phase-1.5.md)。公共入口为 [`index.ts`](index.ts)。
 
-| 文件                                               | 公共接口                                                                |
-| -------------------------------------------------- | ----------------------------------------------------------------------- |
-| [`agent-manager.ts`](agent-manager.ts)             | AgentManager：createSession、getSession、listSessions、deleteSession    |
-| [`session-agent.ts`](session-agent.ts)             | SessionAgent：sessionId、submit、getContext、getModel、setModel、cancel |
-| [`session-execution.ts`](session-execution.ts)     | SessionExecution：只读 executionId、events、result                      |
-| [`session-options.ts`](session-options.ts)         | CreateSessionOptions、SessionSubmitOptions                              |
-| [`session-summary.ts`](session-summary.ts)         | SessionSummary：ID、创建时间、可选运行 ID、有效排队数量                 |
-| [`follow-up-scheduler.ts`](follow-up-scheduler.ts) | FollowUpScheduler：把已原子创建的 Execution 交给既有 Session FIFO       |
+| 文件                                                   | 公共接口                                                                |
+| ------------------------------------------------------ | ----------------------------------------------------------------------- |
+| [`agent-manager.ts`](agent-manager.ts)                 | AgentManager：createSession、getSession、listSessions、deleteSession    |
+| [`session-agent.ts`](session-agent.ts)                 | SessionAgent：sessionId、submit、getContext、getModel、setModel、cancel |
+| [`session-execution.ts`](session-execution.ts)         | SessionExecution：只读 executionId、events、result                      |
+| [`session-options.ts`](session-options.ts)             | CreateSessionOptions、SessionSubmitOptions                              |
+| [`session-summary.ts`](session-summary.ts)             | SessionSummary：ID、创建时间、可选运行 ID、有效排队数量                 |
+| [`follow-up-scheduler.ts`](follow-up-scheduler.ts)     | FollowUpScheduler：把已原子创建的 Execution 交给既有 Session FIFO       |
+| [`session-queue-control.ts`](session-queue-control.ts) | 可选 SessionQueueController：只读既有 FIFO 并区分确认式取消结果         |
 
 类型直接引用已有 AgentLoop、AgentLoopContext、ExecutionEvent、ExecutionResult 和 ModelParameters，不复制旧定义，不依赖默认 Loop、具体 Engine 实现或 Provider SDK。Phase 1.1–1.4 公共契约保持不变。
 
@@ -55,6 +56,8 @@ Phase 2.6 的可选 `activateSkillId` 是产品意图标识；普通实现可以
 
 Phase 3.1 的 `FollowUpScheduler` 是 Agent 内部能力边界：提交时固化 Execution 配置，原子消费后用既定 ExecutionId 入队。它不定义 Inbox 存储、Lease 算法或第二套调度器；这些由 Agent Inbox 实现并复用 Runtime Persistence。
 
+Phase 3.2 的 `SessionQueueController` 是可选实现能力：`getQueueSnapshot()` 返回当前 Session 的 Running 与 submit 已登记的真实逻辑 FIFO（包括尚在持久化门槛内的尾部项）；`cancelExecution()` 区分 durable `CANCELLED`、无持久化终态的 `CANCELLED_IN_MEMORY`、运行中 `CANCEL_REQUESTED`、未找到和未确认过渡态。默认实现对进程内取消保存 Session 生命周期内的轻量 ID 墓碑，重复请求返回相同结果；同一排队 Execution 的并发请求共享唯一终态提交和 result。它不向 `ExecutionStatus` 增加 QUEUED/CANCELLING，也不要求第三方 `SessionAgent` 修改基础接口。
+
 仅参数的模型覆盖需要可继承的默认名称，或同时提供 name；最终 Context 如包含 model，仍必须满足既有类型。Loop 专属策略由对应 Loop 校验，Agent 不添加模型、工具或循环次数上限。
 
 ## 无模型自定义 Loop 示例
@@ -93,6 +96,6 @@ npm run typecheck
 node --test tests/agent-management-contracts.test.ts
 ```
 
-Harness 不实现 Session Event/Inbox Log、Transaction Journal、Session Write Coordinator、Memory、压缩、Recovery、Steer、审批或 Session Tree。Phase 3.1 仅增加 Scheduler 协作契约，物理存储和 Consumer 位于 Runtime/Agent；不增加 HTTP/SSE/Web UI。
+Harness 不实现 Session Event/Inbox Log、Transaction Journal、Session Write Coordinator、Memory、压缩、Recovery、Steer、审批或 Session Tree。Phase 3.1/3.2 仅增加可选 Scheduler 协作/查询控制契约，物理存储和业务裁决位于 Runtime/Agent；不增加 HTTP/SSE/Web UI。
 
 相关资料：[Harness](../../README.md)、[AgentLoop](../agent-loop/README.md)、[Execution](../execution/README.md)、[唯一阶段设计](../../../../docs/phase-1.5.md)、[本模块时间线](changes.md)。

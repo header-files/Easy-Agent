@@ -11,3 +11,11 @@ export {
   type FollowUpExecutionSnapshot,
   type FollowUpScheduler,
 } from './follow-up-scheduler.ts';
+export {
+  hasSessionQueueController,
+  type SessionExecutionCancelStatus,
+  type SessionQueueController,
+  type SessionScheduledExecution,
+  type SessionScheduledExecutionState,
+  type SessionSchedulerSnapshot,
+} from './session-queue-control.ts';
