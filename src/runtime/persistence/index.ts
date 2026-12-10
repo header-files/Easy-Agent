@@ -68,6 +68,7 @@ export {
   type ProjectionState,
   type SessionProjection,
   type ExecutionProjection,
+  type SteerResultProjection,
   type MessageProjectionItem,
   type WorkspaceProjection,
   type McpServerProjection,

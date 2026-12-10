@@ -19,16 +19,18 @@
 
 ## 当前实现状态
 
-**Phase 1.3 DefaultAgentLoop 与 Phase 1.4 DefaultExecutionEngine 已完成**；Phase 2.5.8 起默认 Loop 在模型请求前使用通用 Context Manager，Phase 2.6 增加可选 Execution Context contribution/tool scope，继续由 Composition 统一装配。
+**Phase 1.3 DefaultAgentLoop、Phase 1.4 DefaultExecutionEngine 与 Phase 3.3 Steer Step Boundary 已完成**；Phase 2.5.8 起默认 Loop 在模型请求前使用通用 Context Manager，Phase 2.6 增加可选 Execution Context contribution/tool scope，继续由 Composition 统一装配。
 
 - [`engine/index.ts`](engine/index.ts) 提供统一 Engine，负责惰性执行、状态/结果、取消、Loop 协议校验和有界内存快照，详见 [Engine README](engine/README.md)。
 - DefaultAgentLoop 入口为 [`loops/index.ts`](loops/index.ts)。它实现 Harness AgentLoop，注入既有 ModelClient、ToolRegistry、ToolExecutor 与可替换 Context/Capabilities，在实际启动、首次模型请求前固定 Execution Tool Binding，再通过流式事件完成模型—串行工具—模型闭环。具体配置、投影、重试、取消与资源行为见 [Loop README](loops/README.md)。
 
 Engine 可驱动任意满足 Harness 契约的第三方 Loop，不要求复用默认算法。Session FIFO 与 Phase 3.1 Inbox/Follow-up、Phase 3.2 Queue Control 均由 Agent 层协调；Engine 只接受可选 `sourceInboxItemId` 关联 metadata，当前 ExecutionEvent 仍是内存实时通知。Phase 3.2 直接复用既有协作式取消：请求受理与最终 `CANCELLED` 是两个事实，不向 Engine 增加 `QUEUED/CANCELLING` 状态，也不改变终态协议。
 
+Phase 3.3 为通用 Loop Context 增加可选 `control.acceptSteers()`，并要求 Loop 以 `supportsSteer: true` 显式参与。DefaultAgentLoop 在首次/后续模型请求前，以及模型 `stop` 即将结束但仍可继续决策时调用该 Hook；模型流或工具调用进行中不调用。返回内容仅作为普通 user message 进入后续 ContextManager 投影。Engine 只验证、复制并转发 Hook，不 Claim Inbox、不决定接受或转交，也不增加生命周期状态。
+
 ## 后续实现范围
 
-当前不提供 BasicLoop 旧别名、工具并行、完整 Turn/Step/Attempt 实体或自动恢复。Skill 的 Registry/信任/激活属于 Runtime/Application；默认 Loop 只消费通用的受保护消息和工具范围接口。
+当前不提供 BasicLoop 旧别名、工具并行、完整 Turn/Step/Attempt 实体或自动恢复。Skill 的 Registry/信任/激活属于 Runtime/Application；默认 Loop 只消费通用的受保护消息、工具范围和已提交 Steer Hook。
 
 ## 协作与边界
 

@@ -51,6 +51,7 @@ export {
   type DefaultAgentManagerOptions,
   type FollowUpConsumerOptions,
   type FollowUpReceipt,
+  type SteerReceipt,
   type InboxItemProjection,
   type InboxServiceOptions,
   SessionEventBufferOverflowError,

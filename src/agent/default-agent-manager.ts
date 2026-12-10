@@ -25,6 +25,11 @@ import {
 import { DefaultSessionAgent } from './default-session-agent.ts';
 import { projectInbox } from './inbox/inbox-projection.ts';
 import { validId } from './session-config.ts';
+import type {
+  SteerStepController,
+  SteerTargetCoordinator,
+  SteerTargetState,
+} from './inbox/inbox-types.ts';
 
 export interface DefaultAgentManagerOptions {
   eventBufferCapacity?: number;
@@ -52,7 +57,9 @@ export interface RestoreSessionInput {
   messages: readonly MessageProjectionItem[];
 }
 
-export class DefaultAgentManager implements AgentManager, FollowUpScheduler {
+export class DefaultAgentManager
+  implements AgentManager, FollowUpScheduler, SteerTargetCoordinator
+{
   private readonly engine: ExecutionEngine;
   private readonly defaultLoop: AgentLoop;
   private readonly sessions = new Map<string, DefaultSessionAgent>();
@@ -65,6 +72,7 @@ export class DefaultAgentManager implements AgentManager, FollowUpScheduler {
   private readonly persistence: PersistenceBridge | undefined;
   private readonly executionPreparation:
     ExecutionPreparationProvider | undefined;
+  private steerController: SteerStepController | undefined;
 
   constructor(
     engine: ExecutionEngine,
@@ -154,7 +162,45 @@ export class DefaultAgentManager implements AgentManager, FollowUpScheduler {
       ...(restored ? { restored: true } : {}),
     });
     this.sessions.set(id, session);
+    if (this.steerController !== undefined) {
+      session.setSteerController(this.steerController);
+    }
     return session;
+  }
+
+  attachSteerController(controller: SteerStepController): void {
+    this.steerController = controller;
+    for (const session of this.sessions.values()) {
+      session.setSteerController(controller);
+    }
+  }
+
+  getSteerTargetState(
+    sessionId: string,
+    executionId: string,
+  ): SteerTargetState {
+    const projection =
+      this.persistence?.projections.executions.get(executionId);
+    if (!projection || projection.sessionId !== sessionId) return 'NOT_FOUND';
+    if (
+      projection.status === 'COMPLETED' ||
+      projection.status === 'FAILED' ||
+      projection.status === 'CANCELLED' ||
+      projection.status === 'INTERRUPTED'
+    ) {
+      return 'TERMINAL';
+    }
+    return (
+      this.sessions.get(sessionId)?.getSteerTargetState(executionId) ??
+      'NOT_FOUND'
+    );
+  }
+
+  canAcceptSteer(sessionId: string, executionId: string): boolean {
+    if (this.getSteerTargetState(sessionId, executionId) === 'TERMINAL') {
+      return false;
+    }
+    return this.sessions.get(sessionId)?.canAcceptSteer(executionId) === true;
   }
 
   createSession(options: CreateSessionOptions = {}): SessionAgent {
@@ -273,6 +319,15 @@ export class DefaultAgentManager implements AgentManager, FollowUpScheduler {
     return [...this.sessions.values()].map((session) => session.summary());
   }
   async deleteSession(sessionId: string): Promise<boolean> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return false;
+    const summary = session.summary();
+    // Preserve the established non-blocking "busy means false" behavior even
+    // while terminal persistence holds the lifecycle arbiter used by Steer.
+    // The locked path below still performs the authoritative idle recheck.
+    if (summary.runningExecutionId !== undefined || summary.queuedCount > 0) {
+      return false;
+    }
     if (this.persistence) {
       return this.persistence.withSessionLifecycle(sessionId, () =>
         this.deleteSessionLocked(sessionId),

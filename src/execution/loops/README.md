@@ -6,7 +6,7 @@ Phase 1.3 的唯一设计依据是 [Agent Loop 技术方案](../../../docs/phase
 
 对外实现 [Harness AgentLoop](../../harness/contracts/agent-loop/README.md)，依赖 Phase 1.1 的 ModelClient 和 Phase 1.2 的 ToolRegistry / ToolExecutor 契约。第三方 Loop 只需满足公共协议，无须继承或复用本实现。当前没有 BasicLoop 别名、generate/stream 模式开关或独立 loop_result 事件。
 
-本模块不创建 Provider、Tool Runtime、Session、Execution/Turn/Step/Attempt，不实现 Execution Engine、持久化存储协议、SSE/Event Bus、Steer、审批、Recovery、工具并行或全局限流。Phase 2.4 装配可选 `PersistenceBridge`，仅在模型调用前后提交 `llm/request` / `llm/response` 门槛；Journal、Event Schema、Recovery 与 Projection 仍归 Runtime Persistence。
+本模块不创建 Provider、Tool Runtime、Session、Execution/Turn/Step/Attempt，不实现 Execution Engine、持久化存储协议、SSE/Event Bus、审批、Recovery、工具并行或全局限流。Phase 2.4 装配可选 `PersistenceBridge`，仅在模型调用前后提交 `llm/request` / `llm/response` 门槛；Journal、Event Schema、Recovery 与 Projection 仍归 Runtime Persistence。Phase 3.3 只消费 Agent 提供的可选 Step Boundary Hook，不直接访问 Inbox。
 
 ## 入口与依赖注入
 
@@ -114,6 +114,10 @@ details 是默认实现的可选统计：modelCalls 计物理 stream 尝试（�
 使用内部有效信号是为了满足提前关闭异步迭代的资源要求：普通 async generator 的 return 会排在 pending next 后面；本实现的惰性包装器会立即取消内部信号，再关闭内层 generator。Model.next 和 Tool.execute 同时观察取消竞态；即使替代能力忽略 signal，Loop 也及时结束等待并接管迟到 Promise 拒绝。
 
 在启动模型、每个工具、进入下一轮等边界检查取消。预先取消不会查询注册表或输出 loop_start。取消沿模型/工具控制异常传播，不声称停止结果。所有正常/异常退出移除外部监听；正常 loop_end 前清理自身控制资源。
+
+## Steer Step Boundary
+
+DefaultAgentLoop 声明 `supportsSteer: true`。它只在可以形成后续模型决策时调用 `control.acceptSteers()`：首次/下一次模型请求前，或模型以 `stop` 返回且尚可继续一轮时。返回项按已提交顺序作为普通 user message 追加，随后仍经 Context Manager 的统一预算与裁剪。模型流和单个/整批工具执行期间不调用 Hook；`length/content_filter/other` 等不可继续路径不接受，交由终态转 Follow-up。自定义 Loop 未显式参与时不会被静默投递。
 
 活动模型迭代器会收到 return 请求。异常、取消或消费者提前停止时，不无限等待底层 return/finally：无论 next 是否仍 pending，不合作的 finalizer 都不能阻止 Loop 结束或遮盖原错误，其迟到拒绝会被接管。正常成功仍必须等待模型迭代 EOF；提前停止只是请求能力清理，不保证任意自定义 iterator 的 finally 已完成。实际 Runtime 的 signal/资源语义保持原状。Handler 仍为协作式取消，不能承诺回滚副作用。
 

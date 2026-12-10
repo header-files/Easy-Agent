@@ -2,13 +2,13 @@
 
 > 一个开箱即用、灵活可扩展的通用 Agent。
 
-**项目状态：Phase 1（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消工作基线均已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现。**
+**项目状态：Phase 1（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消、Phase 3.3 Steer 工作基线均已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现。**
 
-Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理、[Phase 2.6](docs/phase-2.6.md) 本地 Agent Skills、[Phase 3.1](docs/phase-3.1.md) Inbox / Follow-up 和 [Phase 3.2](docs/phase-3.2.md) 队列查询/取消。Phase 2 总验收见 [Phase 2 里程碑](docs/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
+Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理、[Phase 2.6](docs/phase-2.6.md) 本地 Agent Skills、[Phase 3.1](docs/phase-3.1.md) Inbox / Follow-up、[Phase 3.2](docs/phase-3.2.md) 队列查询/取消和 [Phase 3.3](docs/phase-3.3.md) Steer。Phase 2 总验收见 [Phase 2 里程碑](docs/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
 
-`v0.2.0` 里程碑历史验收为 459 项测试；加入 Phase 3.1/3.2 后，当前工作基线在 darwin / Node.js 26 环境完成类型、Lint、格式、构建和端到端回归，**487 项测试通过、0 失败、0 跳过**。MCP/Skill 的故障矩阵、平台限制与剩余风险见各自验收报告。
+`v0.2.0` 里程碑历史验收为 459 项测试；加入 Phase 3.1/3.2/3.3 后，当前工作基线在 darwin / Node.js 26 环境完成类型、Lint、格式、构建和端到端回归，**499 项测试通过、0 失败、0 跳过**。MCP/Skill 的故障矩阵、平台限制与剩余风险见各自验收报告。
 
-**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、Phase 3.3 Steer、Phase 3.4 自动 Execution Recovery、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
+**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、Phase 3.4 自动 Execution Recovery、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
 
 ## 产品定位
 
@@ -331,7 +331,7 @@ submit 同步入队，内部主动消费 Engine；同 Session FIFO、不同 Sess
 
 这一层观察流与直接消费 Engine 不同：直接退出 Engine 流会请求取消。Session 运行取消必须等协作收尾才放行下一项；不合作的依赖可能使任务持续活动，不设隐藏清理超时。Manager 只删除空闲 Session，删除后的旧 Session 引用拒绝 submit。
 
-自定义 Loop 可以不配置模型；仅覆盖 model.parameters 时须有可继承或显式提供的模型名。配置合并、上下文隔离与 opaque 能力引用限制、ID 工厂及统一日志边界见 [Agent 模块](src/agent/README.md)，公共接口见 [Agent Contracts](src/harness/contracts/agent/README.md)。持久化仍由 Runtime/Composition 接入，不改变 Agent 的通用 FIFO 与 Loop 契约；Phase 3.1 Inbox / Follow-up 复用同一 FIFO，尚不实现 Steer、自动 Execution Recovery 或 Runtime 广播。
+自定义 Loop 可以不配置模型；仅覆盖 model.parameters 时须有可继承或显式提供的模型名。配置合并、上下文隔离与 opaque 能力引用限制、ID 工厂及统一日志边界见 [Agent 模块](src/agent/README.md)，公共接口见 [Agent Contracts](src/harness/contracts/agent/README.md)。持久化仍由 Runtime/Composition 接入，不改变 Agent 的通用 FIFO 与 Loop 契约；Phase 3.1 Inbox / Follow-up 复用同一 FIFO，Phase 3.3 Steer 只通过显式 opt-in 的 Step Boundary Hook 接受控制。自动 Execution Recovery 与 Runtime 广播仍未实现。
 
 ## 当前目录
 

@@ -76,18 +76,42 @@ export function projectInbox(
         })();
     const current = items.get(fact.inboxItemId);
     if (fact.type === 'CREATED') {
-      if (current || payload.type !== 'FOLLOW_UP') {
+      if (
+        current ||
+        (payload.type !== 'FOLLOW_UP' && payload.type !== 'STEER')
+      ) {
         throw new InboxError('corrupt_projection');
       }
       const execution = executionSnapshot(payload);
+      const rawTargetExecutionId = payload.targetExecutionId;
+      const rawSourceSteerInboxItemId = payload.sourceSteerInboxItemId;
+      if (
+        (payload.type === 'STEER' && !nonempty(rawTargetExecutionId)) ||
+        (payload.type === 'FOLLOW_UP' && rawTargetExecutionId !== undefined) ||
+        (rawSourceSteerInboxItemId !== undefined &&
+          (!nonempty(rawSourceSteerInboxItemId) ||
+            payload.type !== 'FOLLOW_UP'))
+      ) {
+        throw new InboxError('corrupt_projection');
+      }
+      const targetExecutionId = nonempty(rawTargetExecutionId)
+        ? rawTargetExecutionId
+        : undefined;
+      const sourceSteerInboxItemId = nonempty(rawSourceSteerInboxItemId)
+        ? rawSourceSteerInboxItemId
+        : undefined;
       items.set(
         fact.inboxItemId,
         Object.freeze({
           inboxItemId: fact.inboxItemId,
           sessionId: fact.sessionId,
-          type: 'FOLLOW_UP',
+          type: payload.type,
           content: execution.input,
           execution,
+          ...(targetExecutionId === undefined ? {} : { targetExecutionId }),
+          ...(sourceSteerInboxItemId === undefined
+            ? {}
+            : { sourceSteerInboxItemId }),
           createdAt: fact.timestamp,
           createdSequence: fact.sequence,
           status: 'PENDING',
@@ -141,22 +165,58 @@ export function projectInbox(
       continue;
     }
     if (fact.type === 'CONSUMED') {
-      if (
+      const baseInvalid =
         current.status !== 'CLAIMED' ||
         current.lease === undefined ||
         payload.leaseId !== current.lease.leaseId ||
-        payload.ownerId !== current.lease.ownerId ||
-        !nonempty(payload.executionId)
-      ) {
+        payload.ownerId !== current.lease.ownerId;
+      if (baseInvalid) {
         throw new InboxError('corrupt_projection');
       }
-      const consumed = {
-        ...current,
-        status: 'CONSUMED' as const,
-        executionId: payload.executionId,
-      };
-      delete consumed.lease;
-      items.set(fact.inboxItemId, Object.freeze(consumed));
+      let consumed: InboxItemProjection;
+      if (current.type === 'FOLLOW_UP') {
+        if (!nonempty(payload.executionId) || payload.outcome !== undefined) {
+          throw new InboxError('corrupt_projection');
+        }
+        consumed = {
+          ...current,
+          status: 'CONSUMED' as const,
+          executionId: payload.executionId,
+        };
+      } else if (
+        payload.outcome === 'ACCEPTED' &&
+        nonempty(payload.targetExecutionId) &&
+        payload.targetExecutionId === current.targetExecutionId
+      ) {
+        consumed = {
+          ...current,
+          status: 'CONSUMED' as const,
+          steerResult: {
+            status: 'ACCEPTED',
+            targetExecutionId: payload.targetExecutionId,
+          },
+        };
+      } else if (
+        payload.outcome === 'REROUTED' &&
+        nonempty(payload.targetExecutionId) &&
+        payload.targetExecutionId === current.targetExecutionId &&
+        nonempty(payload.derivedFollowUpInboxItemId)
+      ) {
+        consumed = {
+          ...current,
+          status: 'CONSUMED' as const,
+          steerResult: {
+            status: 'REROUTED',
+            targetExecutionId: payload.targetExecutionId,
+            derivedFollowUpInboxItemId: payload.derivedFollowUpInboxItemId,
+          },
+        };
+      } else {
+        throw new InboxError('corrupt_projection');
+      }
+      const { lease: _lease, ...withoutLease } = consumed;
+      void _lease;
+      items.set(fact.inboxItemId, Object.freeze(withoutLease));
       continue;
     }
     if (fact.type === 'CANCELLED') {

@@ -4,6 +4,26 @@
 
 ## 变更时间线
 
+### 2026-12-10 — Steer 接受事务可选 precondition
+
+- 主题 ID：`runtime.persistence.steer.phase-3.3`
+- 变更前：`commitSessionEventsAndInbox` 在进入写入队列后只做形状与幂等校验，无法在 PREPARED 前观察内存侧“目标已取消、不可再接受”。
+- 变更后：可选 `precondition` 在入队临界区开头以及 `ensureDir` 之后再次执行；失败返回 `not_prepared/conflict`，不写 PREPARED。
+- 修改原因：接受与运行中取消必须在同一可核验决定点裁决，关闭异步目录准备窗口的 TOCTOU。
+- 影响范围：Session Write Coordinator / Bridge / Runtime 可选参数；既有调用方不传 precondition 时行为不变。
+- 验证：Phase 3.3 接受中取消用例。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-09 — Phase 3.3 Steer 原子事务与可重放结果投影
+
+- 主题 ID：`runtime.persistence.steer.phase-3.3`
+- 变更前：跨 Event/Inbox 原子事务只允许 Follow-up 的 `execution/created + CONSUMED` 形状，Projection 不认识控制事件。
+- 变更后：同一 Coordinator 验证并提交 `user/control + STEER CREATED`、`steer/accepted + CONSUMED`、`steer/rerouted + 原 CONSUMED + 派生 FOLLOW_UP CREATED`；固定关联和全局 Inbox ID 在 PREPARED 前裁决，`steerResultsByInboxItem` 从 Event Log 重建 ACCEPTED/REROUTED 唯一结果。
+- 修改原因：事务 COMMITTED 是 Loop 可见和终态转交的唯一门槛，重试/Roll Forward 不能重复接受或派生。
+- 影响范围：Persistence 类型、Session Write Coordinator、Projection 与冷启动 seed；Journal 格式、Operations 固化、Roll Forward 和“不自动恢复 Execution”语义不变。
+- 验证：Phase 3.3 COMMITTED 后故障、重启重放、终态对账与派生幂等测试，以及全仓 Persistence 回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-08 — Phase 3.2 Inbox CANCELLED 与 Execution 时间投影
 
 - 主题 ID：`runtime.persistence.queue-control.phase-3.2`

@@ -23,7 +23,7 @@ import type {
   SkillScope,
   SkillSourceState,
 } from '../runtime/skill/index.ts';
-import type { FollowUpReceipt } from '../agent/index.ts';
+import type { FollowUpReceipt, SteerReceipt } from '../agent/index.ts';
 
 export interface SessionInfo {
   readonly sessionId: string;
@@ -71,6 +71,16 @@ export interface QueueTransitioningInfo {
   readonly createdAt: string;
 }
 
+export interface SteerInfo {
+  readonly inboxItemId: string;
+  readonly sessionId: string;
+  readonly targetExecutionId: string;
+  readonly status: 'PENDING' | 'CLAIMED' | 'CONSUMED' | 'CANCELLED';
+  readonly createdAt: string;
+  readonly outcome?: 'ACCEPTED' | 'REROUTED';
+  readonly derivedFollowUpInboxItemId?: string;
+}
+
 /** Composite read model; lists retain their authoritative local order. */
 export interface SessionQueueView {
   readonly sessionId: string;
@@ -80,6 +90,7 @@ export interface SessionQueueView {
   readonly pendingFollowUps: readonly QueueFollowUpInfo[];
   readonly claimedFollowUps: readonly QueueFollowUpInfo[];
   readonly transitioningItems: readonly QueueTransitioningInfo[];
+  readonly steers?: readonly SteerInfo[];
 }
 
 export type QueueCancelStatus =
@@ -88,6 +99,7 @@ export type QueueCancelStatus =
   | 'CANCEL_REQUESTED'
   | 'ALREADY_CANCELLED'
   | 'ALREADY_TERMINAL'
+  | 'ALREADY_PROCESSED'
   | 'NOT_FOUND'
   | 'TRANSITIONING_RETRY';
 
@@ -307,6 +319,16 @@ export interface FollowUpApplicationService extends AgentApplicationService {
   ): Promise<FollowUpReceipt>;
 }
 
+/** Optional Phase 3.3 Steer submission and durable status query. */
+export interface SteerApplicationService extends AgentApplicationService {
+  submitSteer(
+    sessionId: string,
+    targetExecutionId: string,
+    content: string,
+  ): Promise<SteerReceipt>;
+  getSteer(sessionId: string, inboxItemId: string): SteerInfo | undefined;
+}
+
 /** Optional Phase 3.2 queue query and explicit-target cancellation extension. */
 export interface QueueControlApplicationService extends AgentApplicationService {
   getSessionQueue(sessionId: string): SessionQueueView;
@@ -362,6 +384,14 @@ export function hasFollowUp(
   service: AgentApplicationService,
 ): service is FollowUpApplicationService {
   return typeof Reflect.get(service, 'submitFollowUp') === 'function';
+}
+
+export function hasSteer(
+  service: AgentApplicationService,
+): service is SteerApplicationService {
+  return ['submitSteer', 'getSteer'].every(
+    (name) => typeof Reflect.get(service, name) === 'function',
+  );
 }
 
 export function hasQueueControl(

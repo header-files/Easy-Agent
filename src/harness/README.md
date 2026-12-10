@@ -19,13 +19,13 @@
 
 ## 当前实现状态
 
-**Phase 1.1–1.5 公共契约已完成；Phase 2 增加 Tool Binding、Artifact 与 Context 边界；Phase 3.1/3.2 增加 Follow-up 到既有 Session FIFO 的最小协作及可选只读 Queue Control 契约。**
+**Phase 1.1–1.5 公共契约已完成；Phase 2 增加 Tool Binding、Artifact 与 Context 边界；Phase 3.1/3.2 增加 Follow-up 到既有 Session FIFO 的最小协作及可选只读 Queue Control 契约；Phase 3.3 增加显式 opt-in 的最小 Step Boundary 控制 Hook。**
 
 - [`contracts/model/index.ts`](contracts/model/index.ts) 提供 ModelClient、消息、统一模型参数、Tool Calling、响应与 Usage、流式事件、调用控制和 ModelError；行为见 [Model Contracts](contracts/model/README.md)。
 - [`contracts/tool/index.ts`](contracts/tool/index.ts) 提供 ToolSpec、ToolHandler、ToolRegistry、ToolExecutor、ToolResult，以及执行上下文、选项和 ToolExecutionError；行为见 [Tool Contracts](contracts/tool/README.md)。
 - [`contracts/artifact/index.ts`](contracts/artifact/index.ts) 提供不可变内容的 ID、SHA-256、Size 与 Media Type 引用；不暴露物理路径或 MCP/Provider 类型。
 - [`contracts/context/index.ts`](contracts/context/index.ts) 提供请求级 Context 投影、模型输入能力解析与工具结果 Token Budget；详见 [Context Contracts](contracts/context/README.md)。
-- [`contracts/agent-loop/index.ts`](contracts/agent-loop/index.ts) 提供 AgentLoopContext、AgentLoopEvent、AgentLoopResult 和 AgentLoop；使用统一异步事件流，自定义实现无需模型或工具依赖；行为见 [AgentLoop Contracts](contracts/agent-loop/README.md)。
+- [`contracts/agent-loop/index.ts`](contracts/agent-loop/index.ts) 提供 AgentLoopContext、AgentLoopEvent、AgentLoopResult 和 AgentLoop；使用统一异步事件流，自定义实现无需模型或工具依赖；可选 `control.acceptSteers` 只交付已提交控制输入，自定义 Loop 需以 `supportsSteer` 显式声明安全边界；行为见 [AgentLoop Contracts](contracts/agent-loop/README.md)。
 - [`contracts/execution/index.ts`](contracts/execution/index.ts) 提供 ExecutionEngine、Request、Event、Result、Snapshot 与状态/错误类型；规范惰性单次消费、取消请求和内存快照；行为见 [Execution Contracts](contracts/execution/README.md)。
 - [`contracts/agent/index.ts`](contracts/agent/index.ts) 提供 AgentManager、SessionAgent、SessionExecution、创建/提交配置、SessionSummary，以及可选 FollowUpScheduler / SessionQueueController；行为见 [Agent Contracts](contracts/agent/README.md)。
 
@@ -42,7 +42,7 @@ Agent 实现 Inbox、Session 生命周期、FIFO、上下文与结果收敛，�
 ## Coding Agent 开发须知
 
 1. 开发前先阅读仓库根目录 `AGENTS.md`、[`docs/AGENT.md`](../../docs/AGENT.md)、本文件及本目录 [`changes.md`](changes.md)，并按需查阅相邻模块说明。
-2. 仅在用户授权的阶段实现功能。当前唯一阶段设计是 [`docs/phase-1.6.md`](../../docs/phase-1.6.md)；复用 Phase 1.1～1.5 公共契约，不擅自修改或提前引入持久化。
+2. 仅在用户授权的阶段实现功能。Phase 3.3 已完成，Phase 3.4 未获授权前不得实现；保持公共契约可选兼容，不把持久化、Inbox 或产品操作耦合进 Harness。
 3. 功能落地时，更新本文件的真实实现状态、入口/关键文件、使用及测试方式；不猜测未来接口签名。
 4. 本模块发生实质性设计或实现变化时，先更新本文件，再追加本目录 `changes.md`；跨模块/全局变化同时更新受影响模块及 [`docs/changes.md`](../../docs/changes.md)（如涉及全局决策）。
 
@@ -50,7 +50,7 @@ Agent 实现 Inbox、Session 生命周期、FIFO、上下文与结果收敛，�
 
 - [全局架构](../../docs/architecture.md)
 - [工程与文档规范](../../docs/conventions.md)
-- [当前阶段范围](../../docs/phase-1.6.md)
+- [Phase 3.3](../../docs/phase-3.3.md)
 - [Model Contracts](contracts/model/README.md)
 - [Tool Contracts](contracts/tool/README.md)
 - [AgentLoop Contracts](contracts/agent-loop/README.md)

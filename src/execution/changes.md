@@ -28,6 +28,15 @@
 
 Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 
+### 2026-12-09 — Phase 3.3 默认 Loop Step Boundary Hook
+
+- 主题 ID：`execution.steer.phase-3.3`
+- 变更前：Loop Context 在一次执行中固定，无法在不打断模型/工具的前提下接入已提交控制输入。
+- 变更后：DefaultAgentLoop 显式声明 Steer 能力，在首个/后续模型请求前以及 stop 终态决策前调用可选 Hook；返回的已接受输入按顺序追加为 user message。Engine 只验证、复制和透传 Hook，不解释 Inbox 或控制状态。
+- 修改原因：把策略可见的安全边界留在 Loop，把事务接受留在 Agent/Inbox，同时保持 Engine 机制边界和任意 Loop 可替换性。
+- 影响范围：DefaultAgentLoop、Engine 协议透传；模型/工具运行中不调用 Hook，其他终止原因不强行接收，Phase 3.4 未实现。
+- 验证：模型与工具门控、stop 边界继续运行、Context 唯一投影及 Engine/Loop 回归。
+
 ### 2026-12-03 — Phase 3.1 Follow-up 来源关联保持机制边界
 
 - 主题 ID：`execution.metadata.phase-3.1`

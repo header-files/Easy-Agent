@@ -26,6 +26,16 @@
 
 ## 变更时间线
 
+### 2026-12-09 — Phase 3.3 可选 Step Boundary 控制契约
+
+- 主题 ID：`harness.agent-loop.steer.phase-3.3`
+- 变更前：AgentLoop 公共 Context 只包含一次执行固定的模型、工具和配置能力。
+- 变更后：AgentLoop 增加可选 `control.acceptSteers` 与 `supportsSteer?: true`，只表达“在 Loop 选择的安全边界取得已提交输入”；Harness 不包含 Inbox、事务或终态裁决。
+- 修改原因：默认策略需要最小跨层交付点，同时旧自定义 Loop 必须保持兼容且不能被误判为支持运行中控制。
+- 影响范围：[AgentLoop Contracts](contracts/agent-loop/changes.md)、默认 Execution/Agent 使用方。
+- 验证：Phase 3.3 默认 Loop 集成、自定义 Loop 拒绝及全仓契约回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-08 — Phase 3.2 Queue Control 最小公共边界
 
 - 主题 ID：`harness.queue-control.phase-3.2`

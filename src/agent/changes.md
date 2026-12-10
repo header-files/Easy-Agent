@@ -28,6 +28,36 @@
 
 Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加演进记录。
 
+### 2026-12-10 — 运行中取消与 Steer 接受竞争修复
+
+- 主题 ID：`agent.steer.phase-3.3`
+- 变更前：RUNNING 取消不置 `cancelRequested`；接受钩子与 Loop 取消竞态可能留下“已 accepted 却未注入、也不转交”的 Steer。
+- 变更后：RUNNING 取消先置 `cancelRequested`；Manager/Session 暴露 `canAcceptSteer`；接受路径在 Claim/PREPARED 前反复核验，取消胜出后由终态对账转 Follow-up。
+- 修改原因：落实 Phase 3.3「取消已生效则不再接受 / 接受必须可用」。
+- 影响范围：DefaultSessionAgent、DefaultAgentManager、Inbox 接受路径；详见 [Inbox 记录](inbox/changes.md)。
+- 验证：`tests/phase-3.3-steer.test.ts` 接受中取消与转交失败重试。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-10 — Steer 终态裁决保持 busy 删除非阻塞
+
+- 主题 ID：`agent.steer.phase-3.3`
+- 变更前：终态提交为与 Steer Accept 线性化而持有 Session Lifecycle 锁；并发删除虽最终会返回 busy，却会等待故障注入门控中的终态提交，破坏既有立即返回语义。
+- 变更后：Manager 在取得生命周期锁前先用 Session 权威内存摘要快速拒绝 RUNNING/QUEUED/PENDING_PERSIST，锁内仍执行最终 idle 与 Inbox 二次复核。
+- 修改原因：Accept/Terminal 必须共用裁决边界，但活跃 Session 删除无需等待该边界；快速拒绝不影响空闲删除的原子性。
+- 影响范围：DefaultAgentManager 删除入口；终态事务、Steer 竞争和 Session 删除持久化协议不变。
+- 验证：`tests/phase-2.4-persistence.test.ts` 35/35 与全仓 499/499。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-09 — Phase 3.3 Steer Step 边界与终态裁决
+
+- 主题 ID：`agent.steer.phase-3.3`
+- 变更前：Session 只驱动固定 Context 的 AgentLoop；运行中的控制输入只能等待成为后续 Follow-up，终态提交与 Inbox 接受也没有共享裁决点。
+- 变更后：默认 Session 仅向声明 `supportsSteer` 的 Loop 提供可选 Step Boundary Hook；接受和 Execution 终态提交共用 Session Lifecycle 临界区。Manager 暴露目标 Session/Execution 状态，终态回调触发待处理 Steer 对账；已接受输入以普通 user message 进入完整 Context。
+- 修改原因：Steer 必须在模型/工具操作之外接收，并与终态线性化，不能修改 Engine 状态机或把 Inbox 责任放进通用 Loop。
+- 影响范围：DefaultAgentManager、DefaultSessionAgent、Inbox Controller；自定义 Loop 默认不支持 Steer，FIFO、取消与 Phase 3.4 恢复语义不变。
+- 验证：`tests/phase-3.3-steer.test.ts` 的模型/工具边界、Accept/Cancel/终态竞争、重启与自定义 Loop 拒绝测试。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-09 — Phase 3.2 提交窗口、取消持久性与并发幂等修复
 
 - 主题 ID：`agent.queue-control.phase-3.2`

@@ -28,6 +28,16 @@
 
 Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追加如下。
 
+### 2026-12-09 — Phase 3.3 Steer 可重放事务事实
+
+- 主题 ID：`runtime.persistence.steer.phase-3.3`
+- 变更前：Runtime Persistence 只支持 Follow-up 消费与 Inbox 取消，不能投影运行目标的控制输入结果。
+- 变更后：复用既有 Journal、Session Event Log 与 Inbox Log 原子保存 Steer 创建、接受和终态转交，并从已提交事实重建唯一 ACCEPTED/REROUTED 结果。
+- 修改原因：COMMITTED 必须继续作为跨文件事务和 Loop 可见性的唯一依据，不能为 Steer 建立第二套存储或恢复机制。
+- 影响范围：[Persistence 记录](persistence/changes.md)及 Agent/Application 读取方；不改变 Roll Forward 副作用边界，也不恢复未完成 Execution。
+- 依据/验证：Phase 3.3 接受/转交 COMMITTED 后故障、重启重放和幂等专项。
+- 现行说明：[README.md](README.md)、[Persistence README](persistence/README.md)
+
 ### 2026-12-08 — Phase 3.2 可重放取消事实
 
 - 主题 ID：`runtime.persistence.queue-control.phase-3.2`

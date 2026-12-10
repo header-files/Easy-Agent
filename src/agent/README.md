@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-本模块已实现 Phase 1.5 Agent Management、Phase 3.1 Inbox / Follow-up 与 Phase 3.2 队列查询/取消。`DefaultAgentManager` 管理 Session；Session 管理既有 FIFO、已提交上下文、配置、取消和结果。`InboxService` 管理持久化输入生命周期，`FollowUpConsumer` 将原子创建完成的 Execution 交回同一个 Session FIFO，不建立平行 Scheduler。
+本模块已实现 Phase 1.5 Agent Management、Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer。`DefaultAgentManager` 管理 Session；Session 管理既有 FIFO、已提交上下文、配置、取消和结果。`InboxService` 管理持久化输入生命周期，`FollowUpConsumer` 将原子创建完成的 Execution 交回同一个 Session FIFO，并承担 Step Boundary Steer 协调，不建立平行 Scheduler。
 
 公共入口为 [`index.ts`](index.ts)，同时导出 `InboxService`、`FollowUpConsumer`、Inbox 类型及 Projection；完整边界见 [Inbox README](inbox/README.md)。`AgentManager`、`SessionAgent`、`SessionExecution` 与 Follow-up Scheduler 契约由 [Harness Agent Contracts](../harness/contracts/agent/README.md) 定义。内部 `DefaultSessionAgent` 无需由调用方直接构造。
 
@@ -51,6 +51,7 @@ Agent 不重复拼接当前输入，不解析模型策略，不新增 Loop 次�
 - Follow-up 提交时固化有效 Execution 配置，但不固化 Session Context；实际出队仍读取此前 Execution 成功提交后的最新历史。
 - 冷启动恢复 PENDING/CLAIMED/CONSUMED Projection；CONSUMED 不重复创建 Execution。已创建但中断的 Execution 不自动恢复。
 - Phase 3.2 增加 `CANCELLED` 终态；Pending/Claimed Cancel 与 Consume PREPARED 在同一 Session Lifecycle 临界区裁决。Queue View 只读组合 Inbox、原 Session FIFO 和 Execution Projection，不维护第二份队列。
+- Phase 3.3 的 Steer 必须指定活动 `targetExecutionId`。Session 只给显式声明 `supportsSteer` 的 Loop 提供可选 `acceptSteers` Hook；DefaultAgentLoop 在安全边界调用。接受与 Execution 终态提交共享 Session Lifecycle 临界区，接受先赢则继续下一步，终态先赢则由 Inbox 原子转 Follow-up。
 
 ## 上下文与配置
 
@@ -100,4 +101,4 @@ Phase 2.6 为 `SessionSubmitOptions` 增加可选 `activateSkillId`，并为默�
 
 离线基础测试为 [`tests/default-agent-manager.test.ts`](../../tests/default-agent-manager.test.ts)，独立集成与控制回归见项目 tests 目录。可执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm test`、`npm run build`。实际验收记录见 [changes.md](changes.md)。
 
-本模块复用 Runtime Persistence 的 Session Event Log、Inbox Log、Transaction Journal 与恢复投影，不自行实现事务系统、Memory、Steer、Execution Recovery、Workspace、复杂调度或 CLI/HTTP/UI。统一 Application Service 和 Bootstrap 负责应用交互与装配。Phase 3.2 已完成；Phase 3.3 / 3.4 尚未实现。
+本模块复用 Runtime Persistence 的 Session Event Log、Inbox Log、Transaction Journal 与恢复投影，不自行实现第二套事务系统、Memory、Execution Recovery、Workspace、复杂调度或 CLI/HTTP/UI。统一 Application Service 和 Bootstrap 负责应用交互与装配。Phase 3.3 已完成；Phase 3.4 尚未实现。

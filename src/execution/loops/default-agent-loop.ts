@@ -58,6 +58,7 @@ export interface ExecutionContextProvider {
 
 /** Default policy only: reusable capabilities are supplied by the caller. */
 export class DefaultAgentLoop implements AgentLoop {
+  readonly supportsSteer = true as const;
   private readonly modelClient: ModelClient;
   private readonly toolRegistry: ToolRegistry;
   private readonly toolExecutor: ToolExecutor;
@@ -124,6 +125,7 @@ export class DefaultAgentLoop implements AgentLoop {
       yield { type: 'loop_start' };
       while (true) {
         control.check();
+        await this.acceptSteers(context, prepared, control);
         modelCallIndex++;
         const response = yield* this.modelRound(
           prepared,
@@ -135,6 +137,9 @@ export class DefaultAgentLoop implements AgentLoop {
         const calls = response.message.toolCalls ?? [];
         if (response.finishReason === 'stop' && calls.length === 0) {
           prepared.messages.push(copyMessage(response.message));
+          if ((await this.acceptSteers(context, prepared, control)) > 0) {
+            continue;
+          }
           control.finish();
           yield {
             type: 'loop_end',
@@ -204,6 +209,38 @@ export class DefaultAgentLoop implements AgentLoop {
       await bindings?.release();
       control.dispose();
     }
+  }
+
+  private async acceptSteers(
+    context: AgentLoopContext,
+    prepared: ReturnType<typeof prepare>,
+    control: LoopControl,
+  ): Promise<number> {
+    const hook = context.control.acceptSteers;
+    if (hook === undefined) return 0;
+    // Do not Promise.race the durable accept against cancel: a losing race would
+    // discard committed steers before they enter prepared.messages. Cancel is
+    // observed by canAcceptSteer before PREPARED and by check() after apply.
+    control.check();
+    const inputs = await hook();
+    if (!Array.isArray(inputs)) throw new Error('Invalid Steer delivery.');
+    const seen = new Set<string>();
+    for (const input of inputs) {
+      if (
+        typeof input !== 'object' ||
+        input === null ||
+        typeof input.inboxItemId !== 'string' ||
+        input.inboxItemId.length === 0 ||
+        seen.has(input.inboxItemId) ||
+        typeof input.content !== 'string'
+      ) {
+        throw new Error('Invalid Steer delivery.');
+      }
+      seen.add(input.inboxItemId);
+      prepared.messages.push({ role: 'user', content: input.content });
+    }
+    control.check();
+    return inputs.length;
   }
 
   private async persistGate(

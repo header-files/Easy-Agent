@@ -16,12 +16,18 @@ import {
   type FollowUpReceipt,
   type InboxCancelDecision,
   type InboxItemProjection,
+  type AcceptedSteer,
+  type SteerReceipt,
+  type SteerTargetCoordinator,
 } from './inbox-types.ts';
 
 export interface InboxServiceOptions {
   inboxItemIdFactory?: () => string;
   leaseIdFactory?: () => string;
   now?: () => number;
+  steerTargets?: SteerTargetCoordinator;
+  steerOwnerId?: string;
+  steerLeaseDurationMs?: number;
 }
 
 export interface InboxConsumeResult extends ConsumedFollowUp {
@@ -46,6 +52,9 @@ export class InboxService {
   private readonly inboxItemIdFactory: () => string;
   private readonly leaseIdFactory: () => string;
   private readonly now: () => number;
+  private readonly steerTargets: SteerTargetCoordinator | undefined;
+  private readonly steerOwnerId: string;
+  private readonly steerLeaseDurationMs: number;
   private readonly sessionTails = new Map<string, Promise<void>>();
   private closed = false;
 
@@ -59,6 +68,16 @@ export class InboxService {
     this.inboxItemIdFactory = options.inboxItemIdFactory ?? randomUUID;
     this.leaseIdFactory = options.leaseIdFactory ?? randomUUID;
     this.now = options.now ?? Date.now;
+    this.steerTargets = options.steerTargets;
+    this.steerOwnerId = options.steerOwnerId ?? `steer-${randomUUID()}`;
+    this.steerLeaseDurationMs = options.steerLeaseDurationMs ?? 30_000;
+    if (
+      !validId(this.steerOwnerId) ||
+      !Number.isSafeInteger(this.steerLeaseDurationMs) ||
+      this.steerLeaseDurationMs < 1
+    ) {
+      throw new InboxError('invalid_input');
+    }
     this.assertConsistentProjection();
   }
 
@@ -110,6 +129,114 @@ export class InboxService {
     });
   }
 
+  async submitSteer(
+    sessionId: string,
+    targetExecutionId: string,
+    content: string,
+  ): Promise<SteerReceipt> {
+    this.open();
+    if (
+      !validId(sessionId) ||
+      !validId(targetExecutionId) ||
+      typeof content !== 'string' ||
+      !content.trim() ||
+      this.steerTargets === undefined
+    ) {
+      throw new InboxError('invalid_input');
+    }
+    return this.withSession(sessionId, async () => {
+      const session = this.persistence.projections.sessions.get(sessionId);
+      const target =
+        this.persistence.projections.executions.get(targetExecutionId);
+      if (
+        !session ||
+        session.removed ||
+        !target ||
+        target.sessionId !== sessionId
+      ) {
+        throw new InboxError('not_found');
+      }
+      const targetState = this.steerTargets!.getSteerTargetState(
+        sessionId,
+        targetExecutionId,
+      );
+      if (
+        targetState === 'QUEUED' ||
+        targetState === 'UNSUPPORTED' ||
+        (target.status === 'STARTED' && targetState !== 'ACTIVE')
+      ) {
+        throw new InboxError('invalid_input');
+      }
+      if (targetState === 'NOT_FOUND' && !this.terminal(target.status)) {
+        throw new InboxError('not_found');
+      }
+
+      let execution;
+      try {
+        execution = this.scheduler.captureFollowUp(sessionId, content);
+      } catch {
+        throw new InboxError('invalid_input');
+      }
+      const inboxItemId = this.nextId(this.inboxItemIdFactory);
+      await this.persist(() =>
+        this.persistence.requireSessionEventsAndInbox(
+          sessionId,
+          [
+            {
+              type: 'user/control',
+              executionId: targetExecutionId,
+              payload: {
+                inboxItemId,
+                targetExecutionId,
+                content,
+              },
+            },
+          ],
+          [
+            {
+              inboxItemId,
+              type: 'CREATED',
+              payload: {
+                type: 'STEER',
+                targetExecutionId,
+                content,
+                config: execution.config,
+                ...(execution.explicitActivationId === undefined
+                  ? {}
+                  : { explicitActivationId: execution.explicitActivationId }),
+              },
+            },
+          ],
+        ),
+      );
+
+      let item = this.project(sessionId).get(inboxItemId);
+      if (!item || item.type !== 'STEER') {
+        throw new InboxError('corrupt_projection');
+      }
+      if (this.terminal(target.status)) {
+        item = await this.rerouteSteerLocked(item);
+      }
+      const reroutedResult =
+        item.steerResult?.status === 'REROUTED' ? item.steerResult : undefined;
+      return Object.freeze({
+        sessionId,
+        inboxItemId,
+        targetExecutionId,
+        status:
+          reroutedResult === undefined
+            ? ('PENDING' as const)
+            : ('REROUTED' as const),
+        ...(reroutedResult === undefined
+          ? {}
+          : {
+              derivedFollowUpInboxItemId:
+                reroutedResult.derivedFollowUpInboxItemId,
+            }),
+      });
+    });
+  }
+
   list(sessionId: string, now = this.now()): readonly InboxItemProjection[] {
     if (!validId(sessionId) || !Number.isFinite(now)) {
       throw new InboxError('invalid_input');
@@ -136,11 +263,54 @@ export class InboxService {
   }
 
   nextClaimableAt(sessionId: string, now = this.now()): number | undefined {
-    const first = this.list(sessionId, now).find(
-      (item) => item.status !== 'CONSUMED' && item.status !== 'CANCELLED',
+    const items = [...this.project(sessionId).values()].sort(
+      (a, b) => a.createdSequence - b.createdSequence,
     );
-    if (!first || first.status === 'PENDING') return first ? now : undefined;
-    return first.lease === undefined ? now : Date.parse(first.lease.expiresAt);
+    const first = items.find(
+      (item) =>
+        item.type === 'FOLLOW_UP' &&
+        item.status !== 'CONSUMED' &&
+        item.status !== 'CANCELLED',
+    );
+    const followUpAt =
+      first === undefined
+        ? undefined
+        : effectiveInboxStatus(first, now) === 'PENDING' ||
+            first.lease === undefined
+          ? now
+          : Date.parse(first.lease.expiresAt);
+    // Terminal Steers are drained by Consumer reconcile, including PENDING and
+    // same-owner CLAIMED items left after a failed reroute attempt.
+    const terminalSteerAt = items.reduce<number | undefined>(
+      (earliest, item) => {
+        if (
+          item.type !== 'STEER' ||
+          item.status === 'CONSUMED' ||
+          item.status === 'CANCELLED' ||
+          item.targetExecutionId === undefined ||
+          !this.terminal(
+            this.persistence.projections.executions.get(item.targetExecutionId)
+              ?.status ?? '',
+          )
+        ) {
+          return earliest;
+        }
+        const status = effectiveInboxStatus(item, now);
+        const claimableAt =
+          status === 'PENDING' || item.lease === undefined
+            ? now
+            : item.lease.ownerId === this.steerOwnerId
+              ? now
+              : Date.parse(item.lease.expiresAt);
+        return earliest === undefined
+          ? claimableAt
+          : Math.min(earliest, claimableAt);
+      },
+      undefined,
+    );
+    if (followUpAt === undefined) return terminalSteerAt;
+    if (terminalSteerAt === undefined) return followUpAt;
+    return Math.min(followUpAt, terminalSteerAt);
   }
 
   async claimNext(
@@ -158,7 +328,10 @@ export class InboxService {
       const first = [...this.project(sessionId).values()]
         .sort((a, b) => a.createdSequence - b.createdSequence)
         .find(
-          (item) => item.status !== 'CONSUMED' && item.status !== 'CANCELLED',
+          (item) =>
+            item.type === 'FOLLOW_UP' &&
+            item.status !== 'CONSUMED' &&
+            item.status !== 'CANCELLED',
         );
       if (!first) return undefined;
       if (effectiveInboxStatus(first, now) === 'CLAIMED') return undefined;
@@ -307,6 +480,7 @@ export class InboxService {
         leaseId,
         ownerId,
       );
+      if (item.type !== 'FOLLOW_UP') throw new InboxError('claim_conflict');
       if (this.persistence.projections.executionByInboxItem.has(inboxItemId)) {
         throw new InboxError('corrupt_projection');
       }
@@ -413,6 +587,150 @@ export class InboxService {
     });
   }
 
+  async acceptAtStepBoundary(
+    sessionId: string,
+    targetExecutionId: string,
+  ): Promise<readonly AcceptedSteer[]> {
+    this.open();
+    if (
+      !validId(sessionId) ||
+      !validId(targetExecutionId) ||
+      this.steerTargets === undefined
+    ) {
+      throw new InboxError('invalid_input');
+    }
+    return this.withSession(sessionId, async () => {
+      const accepted: AcceptedSteer[] = [];
+      while (this.canAcceptSteer(sessionId, targetExecutionId)) {
+        const pending = [...this.project(sessionId).values()]
+          .sort((a, b) => a.createdSequence - b.createdSequence)
+          .find(
+            (item) =>
+              item.type === 'STEER' &&
+              item.targetExecutionId === targetExecutionId &&
+              item.status !== 'CONSUMED' &&
+              item.status !== 'CANCELLED',
+          );
+        if (!pending) break;
+        const claimed = await this.claimSteerLocked(pending);
+        if (!claimed || !this.canAcceptSteer(sessionId, targetExecutionId)) {
+          break;
+        }
+        try {
+          await this.persist(() =>
+            this.persistence.requireSessionEventsAndInbox(
+              sessionId,
+              [
+                {
+                  type: 'steer/accepted',
+                  executionId: targetExecutionId,
+                  payload: {
+                    inboxItemId: claimed.inboxItemId,
+                    targetExecutionId,
+                    content: claimed.content,
+                  },
+                },
+              ],
+              [
+                {
+                  inboxItemId: claimed.inboxItemId,
+                  type: 'CONSUMED',
+                  payload: {
+                    leaseId: claimed.lease.leaseId,
+                    ownerId: claimed.lease.ownerId,
+                    outcome: 'ACCEPTED',
+                    targetExecutionId,
+                  },
+                },
+              ],
+              {
+                precondition: () =>
+                  this.canAcceptSteer(sessionId, targetExecutionId),
+              },
+            ),
+          );
+        } catch (error) {
+          // Cancel won before PREPARED: leave Claimed/Pending for terminal reroute.
+          if (!this.canAcceptSteer(sessionId, targetExecutionId)) break;
+          throw error;
+        }
+        const result = this.project(sessionId).get(claimed.inboxItemId);
+        if (
+          result?.status !== 'CONSUMED' ||
+          result.steerResult?.status !== 'ACCEPTED'
+        ) {
+          throw new InboxError('corrupt_projection');
+        }
+        accepted.push(
+          Object.freeze({
+            inboxItemId: claimed.inboxItemId,
+            content: claimed.content,
+          }),
+        );
+      }
+      return Object.freeze(accepted);
+    });
+  }
+
+  private canAcceptSteer(
+    sessionId: string,
+    targetExecutionId: string,
+  ): boolean {
+    return this.steerTargets!.canAcceptSteer(sessionId, targetExecutionId);
+  }
+
+  async reconcileTerminalTarget(
+    sessionId: string,
+    targetExecutionId: string,
+  ): Promise<void> {
+    this.open();
+    if (!validId(sessionId) || !validId(targetExecutionId)) {
+      throw new InboxError('invalid_input');
+    }
+    await this.withSession(sessionId, async () => {
+      const target =
+        this.persistence.projections.executions.get(targetExecutionId);
+      if (
+        !target ||
+        target.sessionId !== sessionId ||
+        !this.terminal(target.status)
+      ) {
+        return;
+      }
+      for (;;) {
+        const item = [...this.project(sessionId).values()]
+          .sort((a, b) => a.createdSequence - b.createdSequence)
+          .find(
+            (candidate) =>
+              candidate.type === 'STEER' &&
+              candidate.targetExecutionId === targetExecutionId &&
+              candidate.status !== 'CONSUMED' &&
+              candidate.status !== 'CANCELLED',
+          );
+        if (!item) return;
+        const rerouted = await this.rerouteSteerLocked(item);
+        if (rerouted.status !== 'CONSUMED') return;
+      }
+    });
+  }
+
+  async reconcileTerminalSteers(sessionId: string): Promise<void> {
+    const targets = new Set(
+      this.list(sessionId)
+        .filter(
+          (item) =>
+            item.type === 'STEER' &&
+            item.status !== 'CONSUMED' &&
+            item.status !== 'CANCELLED' &&
+            item.targetExecutionId !== undefined,
+        )
+        .map((item) => item.targetExecutionId!),
+    );
+    for (const targetExecutionId of targets) {
+      await this.reconcileTerminalTarget(sessionId, targetExecutionId);
+    }
+  }
+
   async cancelItem(
     sessionId: string,
     inboxItemId: string,
@@ -435,9 +753,14 @@ export class InboxService {
         return Object.freeze({ status: 'ALREADY_CANCELLED' as const });
       }
       if (item.status === 'CONSUMED') {
+        if (item.type === 'STEER') {
+          return Object.freeze({
+            status: 'ALREADY_PROCESSED_STEER' as const,
+          });
+        }
         if (!item.executionId) throw new InboxError('corrupt_projection');
         return Object.freeze({
-          status: 'CONSUMED' as const,
+          status: 'CONSUMED_FOLLOW_UP' as const,
           executionId: item.executionId,
         });
       }
@@ -489,15 +812,144 @@ export class InboxService {
     }
     for (const item of items.values()) {
       if (item.status !== 'CONSUMED') continue;
-      if (
-        !item.executionId ||
-        this.persistence.projections.executionByInboxItem.get(
+      if (item.type === 'FOLLOW_UP') {
+        if (
+          !item.executionId ||
+          this.persistence.projections.executionByInboxItem.get(
+            item.inboxItemId,
+          ) !== item.executionId
+        ) {
+          throw new InboxError('corrupt_projection');
+        }
+      } else {
+        const result = this.persistence.projections.steerResultsByInboxItem.get(
           item.inboxItemId,
-        ) !== item.executionId
-      ) {
-        throw new InboxError('corrupt_projection');
+        );
+        const itemResult = item.steerResult;
+        if (
+          !itemResult ||
+          !result ||
+          result.status !== itemResult.status ||
+          result.targetExecutionId !== item.targetExecutionId ||
+          (result.status === 'REROUTED' &&
+            result.derivedFollowUpInboxItemId !==
+              (itemResult.status === 'REROUTED'
+                ? itemResult.derivedFollowUpInboxItemId
+                : undefined))
+        ) {
+          throw new InboxError('corrupt_projection');
+        }
       }
     }
+  }
+
+  private async claimSteerLocked(
+    item: InboxItemProjection,
+  ): Promise<ClaimedInboxItem | undefined> {
+    if (item.type !== 'STEER') return undefined;
+    if (
+      item.status === 'CLAIMED' &&
+      item.lease !== undefined &&
+      effectiveInboxStatus(item, this.now()) === 'CLAIMED'
+    ) {
+      return item.lease.ownerId === this.steerOwnerId
+        ? (item as ClaimedInboxItem)
+        : undefined;
+    }
+    const lease = Object.freeze({
+      leaseId: this.nextId(this.leaseIdFactory),
+      ownerId: this.steerOwnerId,
+      expiresAt: new Date(this.now() + this.steerLeaseDurationMs).toISOString(),
+    });
+    await this.persist(() =>
+      this.persistence.requireInboxRecords(item.sessionId, [
+        {
+          inboxItemId: item.inboxItemId,
+          type: 'CLAIMED',
+          payload: lease,
+        },
+      ]),
+    );
+    const claimed = this.project(item.sessionId).get(item.inboxItemId);
+    if (!claimed || claimed.status !== 'CLAIMED' || !claimed.lease) {
+      throw new InboxError('corrupt_projection');
+    }
+    return claimed as ClaimedInboxItem;
+  }
+
+  private async rerouteSteerLocked(
+    item: InboxItemProjection,
+  ): Promise<InboxItemProjection> {
+    if (item.type !== 'STEER' || !item.targetExecutionId) {
+      throw new InboxError('corrupt_projection');
+    }
+    const targetExecutionId = item.targetExecutionId;
+    if (item.status === 'CONSUMED' || item.status === 'CANCELLED') return item;
+    const claimed = await this.claimSteerLocked(item);
+    if (!claimed) return item;
+    const derivedFollowUpInboxItemId = this.nextId(this.inboxItemIdFactory);
+    await this.persist(() =>
+      this.persistence.requireSessionEventsAndInbox(
+        item.sessionId,
+        [
+          {
+            type: 'steer/rerouted',
+            executionId: targetExecutionId,
+            payload: {
+              inboxItemId: item.inboxItemId,
+              targetExecutionId,
+              derivedFollowUpInboxItemId,
+            },
+          },
+        ],
+        [
+          {
+            inboxItemId: item.inboxItemId,
+            type: 'CONSUMED',
+            payload: {
+              leaseId: claimed.lease.leaseId,
+              ownerId: claimed.lease.ownerId,
+              outcome: 'REROUTED',
+              targetExecutionId,
+              derivedFollowUpInboxItemId,
+            },
+          },
+          {
+            inboxItemId: derivedFollowUpInboxItemId,
+            type: 'CREATED',
+            payload: {
+              type: 'FOLLOW_UP',
+              content: item.content,
+              config: item.execution.config,
+              sourceSteerInboxItemId: item.inboxItemId,
+              ...(item.execution.explicitActivationId === undefined
+                ? {}
+                : {
+                    explicitActivationId: item.execution.explicitActivationId,
+                  }),
+            },
+          },
+        ],
+      ),
+    );
+    const rerouted = this.project(item.sessionId).get(item.inboxItemId);
+    if (
+      !rerouted ||
+      rerouted.status !== 'CONSUMED' ||
+      rerouted.steerResult?.status !== 'REROUTED'
+    ) {
+      throw new InboxError('corrupt_projection');
+    }
+    return rerouted;
+  }
+
+  private terminal(status: string): boolean {
+    return (
+      status === 'COMPLETED' ||
+      status === 'FAILED' ||
+      status === 'CANCELLED' ||
+      status === 'INTERRUPTED'
+    );
   }
 
   private requireActiveClaim(

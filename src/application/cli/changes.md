@@ -2,6 +2,36 @@
 
 > 当前行为见 [README.md](README.md)。按实际日期记录实质性变化，保留时间线。
 
+### 2026-12-10 — 活动轮次 `/steer` 前缀与外层一致
+
+- 主题 ID：`application.cli.steer.phase-3.3`
+- 变更前：活动控制循环用 `startsWith('/steer')`，会把 `/steering` 等前缀命令误吞。
+- 变更后：与外层相同，仅匹配 `/steer` 或 `/steer ...`。
+- 修改原因：避免运行中误吸收非 Steer 斜杠命令。
+- 影响范围：CLI 活动控制循环；Steer 提交语义不变。
+- 验证：既有 CLI `/steer` 用例。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-10 — 活动 Steer 读取保持多轮与审批兼容
+
+- 主题 ID：`application.cli.steer.phase-3.3`
+- 变更前：活动控制读取器会丢弃提前到达的普通下一轮输入；若审批提示稍后出现，也可能先丢弃管道中的批准答案。
+- 变更后：活动轮次暂存一行非 Steer 输入；随后出现审批时将其作为答案，否则 Execution 结束后归还外层命令循环。读取器可继续处理后续审批/Steer，且不并发消费 readline iterator。
+- 修改原因：新增运行中 `/steer` 不能回归既有管道多轮、`/new`、失败后继续和 MCP 审批流程。
+- 影响范围：CLI LineSource/活动轮次协调，不改变 Application 或 Steer 持久化语义。
+- 验证：Phase 1.6、CLI、MCP CLI 35/35；全仓 499/499。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-09 — Phase 3.3 活动 Execution `/steer`
+
+- 主题 ID：`application.cli.steer.phase-3.3`
+- 变更前：CLI 在 Execution 结束前不读取下一行，无法在模型/工具运行期间提交控制。
+- 变更后：新增 `/steer <executionId> <instruction>`；活动流期间控制读取与事件观察并行，普通文本和其他斜杠命令不会误作 Steer，未消费行交回外层命令循环。输出只区分待边界、已接受或已转 Follow-up 等可验证状态。
+- 修改原因：本地入口必须能实际触达运行中控制，同时保留审批回答、Ctrl+C 和既有逐轮输入语义。
+- 影响范围：LineSource、活动轮询、帮助/文案；不增加后台 Scheduler 或 HTTP。
+- 验证：`tests/cli.test.ts` 活动 `/steer`、审批与旧命令回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-09 — `/cancel` 显示仅内存取消
 
 - 主题 ID：`application.cli.queue-control.phase-3.2`

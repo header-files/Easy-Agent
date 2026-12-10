@@ -29,6 +29,36 @@
 
 ## 历史时间线
 
+### 2026-12-10 — Phase 3.3 取消/接受竞争与转交失败重试
+
+- 主题 ID：`delivery.phase-3.3`
+- 变更前：运行中取消与接受事务重叠时，可能提交 `steer/accepted` 后既不注入 Loop 也不转 Follow-up；终态转交在 `CREATED` 落盘后失败时可能挂起直至重启。
+- 变更后：`canAcceptSteer` + PREPARED precondition 让取消先赢时不接受；接受钩子不再与取消 Promise.race 丢弃已提交结果；转交失败 kick Consumer，`nextClaimableAt` 覆盖终态 PENDING/本 Owner Claim。
+- 修改原因：审查发现两处重要正确性缺口，对齐 Phase 3.3 DoD 的竞争裁决与“不得永久 PENDING”。
+- 影响范围：[Agent](../src/agent/changes.md)、[Inbox](../src/agent/inbox/changes.md)、[DefaultAgentLoop](../src/execution/loops/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[CLI](../src/application/cli/changes.md)。
+- 验证或依据：`tests/phase-3.3-steer.test.ts` 新增两例后全绿；回归见同日验收记录。
+- 现行规范：[Phase 3.3](phase-3.3.md)。
+
+### 2026-12-10 — Phase 3.3 全量验收与兼容性收口
+
+- 主题 ID：`delivery.phase-3.3`
+- 变更前：初版活动 CLI 控制读取会吞掉提前到达的普通输入/审批答案；终态与 Accept 共用生命周期锁后，busy Session 删除会等待终态提交。
+- 变更后：CLI 暂存一行并按“后续审批消费，否则归还外层”分流；Manager 对权威内存 busy 状态先快速拒绝、锁内仍复核空闲删除。Steer 的事务、Step 边界和 Accept/Terminal 线性化不变。
+- 修改原因：保持 Phase 1.6 管道/审批与 Phase 2.4 busy 删除既有语义，同时完成 Phase 3.3 竞态保证。
+- 影响范围：[Agent 时间线](../src/agent/changes.md)、[CLI 时间线](../src/application/cli/changes.md)；无 Phase 3.4 功能。
+- 验证或依据：typecheck、Lint、格式、Build 通过；Phase 2.4 35/35，CLI/Phase 1.6/MCP CLI 35/35，全仓 499/499。
+- 现行规范：[Phase 3.3](phase-3.3.md)。
+
+### 2026-12-09 — Phase 3.3 Steer 运行中控制完成基线
+
+- 主题 ID：`delivery.phase-3.3`
+- 变更前：Phase 3.1/3.2 已有可靠 Inbox、Follow-up、Queue/Cancel 与事务竞争裁决，但运行中 Execution 没有安全的控制输入边界；目标终态后的输入也缺少可靠转交协议。
+- 变更后：Steer 必须指定目标 Execution；`user/control + STEER CREATED` 记录发送，默认 Loop 只在模型/工具之外的 Step 边界接受，`steer/accepted + CONSUMED` COMMITTED 后才进入后续 Context。接受、取消和终态提交共用 Session Lifecycle 裁决；终态目标以单事务幂等转为派生 Follow-up，并在终态回调和冷启动时对账。
+- 修改原因：在不重写 Scheduler、Engine、Inbox 或 Journal 的前提下，区分发送/接受事实并关闭 Accept/Cancel/Terminal、崩溃和重放窗口。
+- 影响范围：[Agent](../src/agent/changes.md)、[Inbox](../src/agent/inbox/changes.md)、[Execution](../src/execution/changes.md)、[Application](../src/application/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Composition](../src/composition/changes.md) 及 CLI/Harness 子模块。
+- 验证或依据：`tests/phase-3.3-steer.test.ts`、CLI 活动控制测试、Phase 3.1/3.2 专项和全仓质量门禁；不实现 Phase 3.4 Recovery 或 HTTP/SSE。
+- 现行规范：[Phase 3.3](phase-3.3.md)、[架构说明](architecture.md)。
+
 ### 2026-12-09 — Phase 3.2 提交窗口、取消持久性与并发幂等修复
 
 - 主题 ID：`delivery.phase-3.2`

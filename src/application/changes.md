@@ -26,6 +26,16 @@
 
 ## 变更时间线
 
+### 2026-12-09 — Phase 3.3 Steer 提交、查询与 Queue View
+
+- 主题 ID：`application.steer.phase-3.3`
+- 变更前：统一 Service 只能提交新 Execution/Follow-up 和查询/取消队列，无法指定运行目标发送控制输入。
+- 变更后：新增向后兼容的 `SteerApplicationService` / `hasSteer()`；默认实现提供提交和按 Inbox ID 查询，Queue View 展示 PENDING/CLAIMED/ACCEPTED/REROUTED/CANCELLED。取消已接受或已转交的 Steer 返回 `ALREADY_PROCESSED`，不取消旧目标。
+- 修改原因：Application 需要只报告持久化可验证状态，并把类型分流隐藏在统一入口后。
+- 影响范围：公共 Application 扩展、默认 Service、Lifecycle 和 CLI；旧 Fake/自定义 Service 仍兼容。
+- 验证：Phase 3.3 Application/Queue/Cancel 专项与 CLI 回归。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-09 — Queue Control 取消结果与输入错误归一修复
 
 - 主题 ID：`application.queue-control.phase-3.2`

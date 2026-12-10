@@ -79,6 +79,16 @@ export interface ExecutionProjection {
   needsInterruptPersist?: boolean;
 }
 
+export interface SteerResultProjection {
+  readonly inboxItemId: string;
+  readonly sessionId: string;
+  readonly targetExecutionId: string;
+  readonly status: 'ACCEPTED' | 'REROUTED';
+  readonly eventId: string;
+  readonly timestamp: string;
+  readonly derivedFollowUpInboxItemId?: string;
+}
+
 export interface MessageProjectionItem {
   role: 'user' | 'assistant' | 'tool';
   content?: string;
@@ -171,6 +181,8 @@ export interface ProjectionState {
   executions: Map<string, ExecutionProjection>;
   /** One committed Execution per source Inbox Item. */
   executionByInboxItem: Map<string, string>;
+  /** Committed steer/accepted or steer/rerouted result, keyed by source Steer. */
+  steerResultsByInboxItem: Map<string, SteerResultProjection>;
   /** Committed raw facts; Agent owns the Inbox business-state reducer. */
   inboxRecordsBySession: Map<string, readonly InboxRecordEnvelope[]>;
   /** Messages eligible for model context: only COMPLETED executions. */
@@ -214,6 +226,7 @@ export async function replayProjections(
     sessions: new Map(),
     executions: new Map(),
     executionByInboxItem: new Map(),
+    steerResultsByInboxItem: new Map(),
     inboxRecordsBySession: new Map(),
     messagesBySession: new Map(),
     workspaces: new Map(),
@@ -732,6 +745,41 @@ function applySessionEvent(
       ...(model === undefined ? {} : { model }),
       ...(allowedNames === undefined ? {} : { allowedNames }),
       ...(sourceInboxItemId === undefined ? {} : { sourceInboxItemId }),
+    });
+    return;
+  }
+  if (event.type === 'steer/accepted' || event.type === 'steer/rerouted') {
+    const inboxItemId = optionalString(payload.inboxItemId);
+    const targetExecutionId = optionalString(payload.targetExecutionId);
+    const derivedFollowUpInboxItemId = optionalString(
+      payload.derivedFollowUpInboxItemId,
+    );
+    if (
+      !inboxItemId ||
+      !targetExecutionId ||
+      (event.executionId !== undefined &&
+        event.executionId !== targetExecutionId) ||
+      (event.type === 'steer/accepted' &&
+        derivedFollowUpInboxItemId !== undefined) ||
+      (event.type === 'steer/rerouted' && !derivedFollowUpInboxItemId) ||
+      state.steerResultsByInboxItem.has(inboxItemId)
+    ) {
+      throw new PersistenceError('invalid_record');
+    }
+    const target = state.executions.get(targetExecutionId);
+    if (!target || target.sessionId !== event.sessionId) {
+      throw new PersistenceError('invalid_record');
+    }
+    state.steerResultsByInboxItem.set(inboxItemId, {
+      inboxItemId,
+      sessionId: event.sessionId,
+      targetExecutionId,
+      status: event.type === 'steer/accepted' ? 'ACCEPTED' : 'REROUTED',
+      eventId: event.id,
+      timestamp: event.timestamp,
+      ...(derivedFollowUpInboxItemId === undefined
+        ? {}
+        : { derivedFollowUpInboxItemId }),
     });
     return;
   }

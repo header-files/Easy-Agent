@@ -26,6 +26,16 @@
 
 ## 变更时间线
 
+### 2026-12-09 — Phase 3.3 Steer Controller 与冷启动对账装配
+
+- 主题 ID：`composition.steer.phase-3.3`
+- 变更前：Bootstrap 只把 Inbox Consumer 用作 Follow-up Scheduler 和 Queue Control 后端。
+- 变更后：同一 Consumer 作为默认 Session 的 Step Boundary Controller，连接 Manager 目标状态、Application Steer 扩展和启动后的终态目标对账；Lifecycle 跟踪已受理 Steer 提交到结算。
+- 修改原因：统一 Composition 根应连接现有能力，但不能复制 Inbox、Scheduler 或事务状态。
+- 影响范围：Bootstrap/Lifecycle；无持久化配置时普通 Agent 路径不变，旧注入 Service/Loop 仍按能力检测兼容。
+- 验证：Bootstrap/Application/CLI 与 Phase 3.3 重启专项。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-08 — Phase 3.2 Queue Control 能力装配与生命周期包装
 
 - 主题 ID：`composition.queue-control.phase-3.2`

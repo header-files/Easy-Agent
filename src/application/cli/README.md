@@ -37,6 +37,7 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 - `/executions [id]`：列出当前 Session 历史 Execution，或查看单条结果/错误摘要。
 - `/queue`：按各权威来源顺序显示 Running、Queued、Pending/Claimed Follow-up 与可证明的过渡项；输出 `consistency=WEAK`，不伪造跨来源 position。
 - `/cancel inbox <id>` / `/cancel execution <id>`：按明确类型取消；分别输出持久化取消、仅内存取消、运行中请求已接受、已终态、未找到或过渡期重试，不猜测 ID 类型。
+- `/steer <executionId> <instruction>`：向当前 Session 的指定运行中 Execution 可靠提交控制输入；显示“待 Step 边界”或派生 Follow-up，不声称模型已处理。流式 Execution 运行期间仍读取该控制命令；普通下一轮输入不被误作 Steer。
 - `/mcp servers` / `/mcp server <id>`：列出/查看脱敏 Server 状态、协议、版本、Generation 与安全错误。
 - `/mcp register|update <id> <json>`：提交完整 Server JSON；也可用 `{ "config": ..., "approval": ... }` 包装。
 - `/mcp enable|disable|reconnect|refresh <id>`：持久化启停或显式重连/刷新目录。
@@ -72,4 +73,4 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 
 `index.ts` 导出 `runCli(args, options)`，返回退出码而不调用 `process.exit()`。`options` 可注入 `Readable` 输入、`Writable` 输出/错误流、`SIGINT` 信号源、配置加载函数和 Bootstrap 函数，便于 CLI 单元及完整离线集成测试；不会向 Harness 添加测试字段。
 
-`node --test tests/cli.test.ts tests/mcp-cli.test.ts tests/phase-3.2-queue-cancel.test.ts` 还覆盖 Queue/Cancel 结果文案、Skill 根级诊断、信任确认、MCP 管理命令及真实 stdio Server 的纯 CLI 跨重启闭环。完整工程检查见 [规范](../../../docs/conventions.md)，队列阶段依据见 [Phase 3.2](../../../docs/phase-3.2.md)。
+`node --test tests/cli.test.ts tests/mcp-cli.test.ts tests/phase-3.2-queue-cancel.test.ts tests/phase-3.3-steer.test.ts` 还覆盖 Queue/Cancel/Steer 结果文案、运行中控制输入、Skill 根级诊断、信任确认、MCP 管理命令及真实 stdio Server 的纯 CLI 跨重启闭环。完整工程检查见 [规范](../../../docs/conventions.md)，Steer 阶段依据见 [Phase 3.3](../../../docs/phase-3.3.md)。

@@ -2,6 +2,15 @@
 
 > 现行接口和边界见 [README.md](README.md)。按真实日期追加，不把实时内存事件当成持久化事实。
 
+## 2026-12-09 — 透传可选 Steer 控制 Hook
+
+- 主题 ID：`execution.engine.steer.phase-3.3`
+- 变更前：Engine 启动快照只复制固定 AgentLoopContext 字段。
+- 变更后：协议防御性验证并保留可选 `control.acceptSteers`，Engine 替换取消 signal 时继续透传该引用；Engine 不调用 Hook、不查询 Inbox、不解释接受结果。
+- 修改原因：默认 Loop 需要在策略边界调用控制入口，同时必须维持 Engine 只负责执行机制的既有边界。
+- 影响范围：Engine Context 协议复制；状态机、取消、终态和快照语义不变。
+- 验证：Phase 3.3 集成及既有 Engine 全仓回归。
+
 ## 2026-11-23 — 建立 Phase 1.4 DefaultExecutionEngine 基线
 
 - 主题 ID：`execution.engine`

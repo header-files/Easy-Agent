@@ -57,6 +57,7 @@ export interface PersistenceRuntime {
     sessionDrafts: readonly SessionEventDraft[],
     inboxDrafts: readonly InboxRecordDraft[],
     hooks?: DurableFsHooks,
+    options?: { readonly precondition?: () => boolean },
   ): Promise<CommitOutcome>;
   commitWorkspaceRecords(
     drafts: readonly WorkspaceRecordDraft[],
@@ -251,6 +252,10 @@ export async function openPersistenceRuntime(
       for (const [k, v] of next.executionByInboxItem) {
         projections.executionByInboxItem.set(k, v);
       }
+      projections.steerResultsByInboxItem.clear();
+      for (const [k, v] of next.steerResultsByInboxItem) {
+        projections.steerResultsByInboxItem.set(k, v);
+      }
       projections.inboxRecordsBySession.clear();
       for (const [k, v] of next.inboxRecordsBySession) {
         projections.inboxRecordsBySession.set(k, v);
@@ -351,6 +356,7 @@ export async function openPersistenceRuntime(
         sessionDrafts,
         inboxDrafts,
         hooks,
+        options,
       ) =>
         ioGate.withCommit(() =>
           coordinator.commitSessionEventsAndInbox(
@@ -358,6 +364,7 @@ export async function openPersistenceRuntime(
             sessionDrafts,
             inboxDrafts,
             hooks,
+            options,
           ),
         ),
       commitWorkspaceRecords: (drafts, hooks) =>
@@ -551,15 +558,24 @@ async function seedSequences(
         if (
           typeof payload !== 'object' ||
           payload === null ||
-          Array.isArray(payload) ||
-          typeof (payload as Record<string, unknown>).executionId !== 'string'
+          Array.isArray(payload)
         ) {
           throw new PersistenceError('corrupt_store');
         }
-        coordinator.seedInboxConsumption(
-          record.inboxItemId,
-          (payload as Record<string, unknown>).executionId as string,
-        );
+        const value = payload as Record<string, unknown>;
+        const outcomeKey =
+          typeof value.executionId === 'string'
+            ? `execution:${value.executionId}`
+            : value.outcome === 'ACCEPTED' &&
+                typeof value.targetExecutionId === 'string'
+              ? `accepted:${value.targetExecutionId}`
+              : value.outcome === 'REROUTED' &&
+                  typeof value.derivedFollowUpInboxItemId === 'string'
+                ? `rerouted:${value.derivedFollowUpInboxItemId}`
+                : undefined;
+        if (outcomeKey === undefined)
+          throw new PersistenceError('corrupt_store');
+        coordinator.seedInboxConsumption(record.inboxItemId, outcomeKey);
       }
     }
     coordinator.seedInboxSequence(sessionId, maxInbox);

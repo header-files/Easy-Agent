@@ -58,6 +58,7 @@ import {
   type McpManagementApplicationService,
   type FollowUpApplicationService,
   type QueueControlApplicationService,
+  type SteerApplicationService,
   type SkillManagementApplicationService,
   type SkillDiscoveryInfo,
   type SkillInfo,
@@ -69,6 +70,7 @@ import {
   type QueueFollowUpInfo,
   type QueueTransitioningInfo,
   type SessionQueueView,
+  type SteerInfo,
   type McpServerInfo,
   type McpServerRegistrationInput,
   type McpToolCallTrace,
@@ -207,7 +209,8 @@ export class DefaultAgentApplicationService
     McpManagementApplicationService,
     SkillManagementApplicationService,
     FollowUpApplicationService,
-    QueueControlApplicationService
+    QueueControlApplicationService,
+    SteerApplicationService
 {
   private readonly manager: AgentManager;
   private readonly models: ModelCatalog;
@@ -449,7 +452,32 @@ export class DefaultAgentApplicationService
 
       const pendingFollowUps: QueueFollowUpInfo[] = [];
       const claimedFollowUps: QueueFollowUpInfo[] = [];
+      const steers: SteerInfo[] = [];
       for (const item of this.followUp?.listInbox(sessionId) ?? []) {
+        if (item.type === 'STEER') {
+          if (!item.targetExecutionId) continue;
+          steers.push(
+            Object.freeze({
+              inboxItemId: item.inboxItemId,
+              sessionId,
+              targetExecutionId: item.targetExecutionId,
+              status: item.status,
+              createdAt: item.createdAt,
+              ...(item.steerResult === undefined
+                ? {}
+                : {
+                    outcome: item.steerResult.status,
+                    ...(item.steerResult.status === 'REROUTED'
+                      ? {
+                          derivedFollowUpInboxItemId:
+                            item.steerResult.derivedFollowUpInboxItemId,
+                        }
+                      : {}),
+                  }),
+            }),
+          );
+          continue;
+        }
         if (item.status !== 'PENDING' && item.status !== 'CLAIMED') continue;
         if (
           scheduledSources.has(item.inboxItemId) ||
@@ -506,6 +534,7 @@ export class DefaultAgentApplicationService
         pendingFollowUps: Object.freeze(pendingFollowUps),
         claimedFollowUps: Object.freeze(claimedFollowUps),
         transitioningItems: Object.freeze(transitioningItems),
+        steers: Object.freeze(steers),
       });
     } catch (error) {
       if (error instanceof AgentApplicationError) throw error;
@@ -535,7 +564,7 @@ export class DefaultAgentApplicationService
         inboxItemId,
         reason,
       );
-      if (decision.status === 'CONSUMED') {
+      if (decision.status === 'CONSUMED_FOLLOW_UP') {
         const forwarded = await this.cancelExecution(
           sessionId,
           decision.executionId,
@@ -545,6 +574,13 @@ export class DefaultAgentApplicationService
           status: forwarded.status,
           inboxItemId,
           executionId: decision.executionId,
+        });
+      }
+      if (decision.status === 'ALREADY_PROCESSED_STEER') {
+        return Object.freeze({
+          target: 'INBOX',
+          status: 'ALREADY_PROCESSED',
+          inboxItemId,
         });
       }
       return Object.freeze({
@@ -639,6 +675,53 @@ export class DefaultAgentApplicationService
     } catch {
       throw new AgentApplicationError('operation_failed');
     }
+  }
+
+  async submitSteer(
+    sessionId: string,
+    targetExecutionId: string,
+    content: string,
+  ) {
+    validId(targetExecutionId);
+    if (typeof content !== 'string' || content.trim().length === 0) invalid();
+    this.session(sessionId);
+    if (!this.followUp) throw new AgentApplicationError('operation_failed');
+    try {
+      return await this.followUp.submitSteer(
+        sessionId,
+        targetExecutionId,
+        content,
+      );
+    } catch {
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  getSteer(sessionId: string, inboxItemId: string) {
+    validId(inboxItemId);
+    this.session(sessionId);
+    const item = this.followUp?.getInboxItem(sessionId, inboxItemId);
+    if (!item || item.type !== 'STEER' || !item.targetExecutionId) {
+      return undefined;
+    }
+    return Object.freeze({
+      inboxItemId,
+      sessionId,
+      targetExecutionId: item.targetExecutionId,
+      status: item.status,
+      createdAt: item.createdAt,
+      ...(item.steerResult === undefined
+        ? {}
+        : {
+            outcome: item.steerResult.status,
+            ...(item.steerResult.status === 'REROUTED'
+              ? {
+                  derivedFollowUpInboxItemId:
+                    item.steerResult.derivedFollowUpInboxItemId,
+                }
+              : {}),
+          }),
+    });
   }
 
   cancel(sessionId: string, executionId: string): boolean {

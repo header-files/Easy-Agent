@@ -4,7 +4,7 @@
 
 MCP JSON 的 Streamable HTTP Server 可配置 maxResponseBytes，默认 64 MiB，旧 Registry 未配置时使用同一默认值；限制在 SDK fetch 注入边界实施。MCP 工具发现的整体定义限制由 Manager 构造选项 maxDefinitionBytes 控制，默认 2 * maxSchemaBytes + 64 KiB。
 
-Bootstrap 的默认 Service 实现 MCP/Skill 管理、Phase 3.1 Follow-up 与 Phase 3.2 Queue Control 扩展；通用 `EasyAgentApplication.service` 仍允许旧 `AgentApplicationService`。Lifecycle 按能力检测后包装扩展方法，保留旧实现兼容性，并把异步取消纳入关闭前操作排空。
+Bootstrap 的默认 Service 实现 MCP/Skill 管理、Phase 3.1 Follow-up、Phase 3.2 Queue Control 与 Phase 3.3 Steer 扩展；通用 `EasyAgentApplication.service` 仍允许旧 `AgentApplicationService`。Lifecycle 按能力检测后包装扩展方法，保留旧实现兼容性，并把异步取消和 Steer 提交纳入关闭前操作排空。
 
 已实现统一配置解析、多 Provider 静态工厂装配、Model Registry / Router 注入、可选 Persistence 打开与冷启动恢复、Inbox Consumer 装配，以及应用生命周期。它是初始化边界，不是新的业务运行层：不实现 Loop 算法、Session FIFO、Inbox 状态机、上下文提交或 HTTP。
 
@@ -86,7 +86,7 @@ bootstrap(config, {
 
 ## 生命周期与所有权
 
-应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的 Execution 句柄和异步变更操作用于关闭，不复制 Session 历史、Inbox、队列或调度状态。有效 `persistence.dataDir` 且 Manager 支持 Follow-up Scheduler 时，Bootstrap 在恢复 Session 后构造 Inbox Service/Consumer 并启动 PENDING/过期 Lease drain；同一对象向默认 Application 提供 Inbox 查询/取消。Queue View 仍直接读取 Agent 既有 Scheduler，不在 Composition 保存状态。
+应用只暴露统一 `service` 与 `dispose()`。Composition 包装 Service，登记经它提交且尚未结算的 Execution 句柄和异步变更操作用于关闭，不复制 Session 历史、Inbox、队列或调度状态。有效 `persistence.dataDir` 且 Manager 支持 Follow-up Scheduler 时，Bootstrap 在恢复 Session 后构造 Inbox Service/Consumer，将同一 Consumer 接到默认 Session 的 Step Boundary Controller，并启动 PENDING/过期 Lease drain 与终态 Steer 对账；同一对象向默认 Application 提供 Inbox 查询、取消和 Steer 提交/查询。Queue View 仍直接读取 Agent 既有 Scheduler，不在 Composition 保存状态。
 
 `dispose()` 同步关闭应用操作入口、返回同一个 Promise，然后等待关闭前已受理操作，逆序停止 Inbox Consumer（取消并等待其已创建的 Execution）、释放 Persistence 与自有 Provider。清理采用既有协作语义，不设置隐藏超时。重复 dispose 不会重复释放。
 
@@ -102,6 +102,6 @@ bootstrap(config, {
 
 执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.5](../../docs/phase-2.5.md) §17 与 [验收报告](../../docs/phase-2.5-acceptance.md)，历史决策见 [changes.md](changes.md)。
 
-配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记 Workspace、恢复 Session、MCP/Skill 以及 Inbox Projection。Session 恢复完成后才启动 Follow-up Consumer，避免把旧 Context 冻结到 Inbox Item。HTTP Server、Steer、Execution Recovery、Provider 热更新与复杂上下文压缩未实现；Phase 3.2 不改变启动恢复策略，未完成 Execution 仍不会自动重新入队。
+配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记 Workspace、恢复 Session、MCP/Skill 以及 Inbox Projection。Session 恢复完成后才启动 Inbox Consumer，避免把旧 Context 冻结到 Inbox Item；Phase 3.3 同时对账旧终态目标的待处理 Steer，幂等转成 Follow-up。HTTP Server、Execution Recovery、Provider 热更新与复杂上下文压缩未实现；未完成 Execution 仍不会自动重新入队。
 
 Phase 2.6 在同一持久化启动边界初始化 Skill Generation Store/Registry、校验所有已发布 Generation、建立默认 Global 发现根，并把 Skill Execution Runtime 同时注入默认 Loop、Agent 准备 Hook 和三个受控 Tool。Workspace Skill 根不在 Bootstrap 冻结；Application 按当前 WorkspaceManager 在每次发现/注册时生成。Bootstrap 为 Default Loop 与 Skill 激活预检注入同一 Context Manager 和 Model Capabilities Resolver，避免预算算法或受保护消息包装漂移。无 `persistence.dataDir` 时普通 Agent 路径不变，Skill 管理调用 fail-closed；不启动远程安装、更新器、依赖管理或额外 Sandbox。`agent.maxInputTokens` 与 `agent.inputSafetyMarginTokens` 默认分别为 32768/1024，用于请求派生视图与 Skill 激活预检。

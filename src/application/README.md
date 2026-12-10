@@ -19,7 +19,7 @@
 
 ## 当前实现状态
 
-Phase 1.6 已实现统一的 `AgentApplicationService`；Phase 2 接入模型、Workspace、Persistence、MCP 与 Skill。Phase 3.1 新增可选 Follow-up 扩展；Phase 3.2 新增可选 `QueueControlApplicationService` / `hasQueueControl()`，提供 `getSessionQueue()`、`cancelInboxItem()` 与 `cancelExecution()`。默认实现支持这些扩展，旧自定义 Service/Fake 无需增加方法。HTTP、独立 SDK 和 Web UI 仍未实现。
+Phase 1.6 已实现统一的 `AgentApplicationService`；Phase 2 接入模型、Workspace、Persistence、MCP 与 Skill。Phase 3.1 新增可选 Follow-up 扩展；Phase 3.2 新增可选 `QueueControlApplicationService`；Phase 3.3 新增向后兼容的 `SteerApplicationService` / `hasSteer()`，提供 `submitSteer(sessionId, targetExecutionId, content)` 与 `getSteer()`。Queue View 的 `steers` 展示各 Item 及 accepted/rerouted 结果。默认实现支持这些扩展，旧自定义 Service/Fake 无需增加方法。HTTP、独立 SDK 和 Web UI 仍未实现。
 
 公共入口为 [`index.ts`](index.ts)：
 
@@ -95,7 +95,7 @@ Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManageme
 
 ## 后续实现范围
 
-HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Phase 3.2 已完成；Phase 3.3 Steer 与 Phase 3.4 Execution Recovery 尚未实现。
+HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Phase 3.3 已完成；Phase 3.4 Execution Recovery 尚未实现。
 
 ## 协作与边界
 

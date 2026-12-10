@@ -4,11 +4,13 @@ import {
   hasSkillManagement,
   hasFollowUp,
   hasQueueControl,
+  hasSteer,
   type AgentApplicationService,
   type McpManagementApplicationService,
   type SkillManagementApplicationService,
   type FollowUpApplicationService,
   type QueueControlApplicationService,
+  type SteerApplicationService,
 } from '../application/index.ts';
 import type { SessionExecution } from '../harness/contracts/agent/index.ts';
 
@@ -23,12 +25,14 @@ export function manageLifecycle(
   delegate: McpManagementApplicationService &
     SkillManagementApplicationService &
     FollowUpApplicationService &
-    QueueControlApplicationService,
+    QueueControlApplicationService &
+    SteerApplicationService,
 ): ManagedLifecycle<
   McpManagementApplicationService &
     SkillManagementApplicationService &
     FollowUpApplicationService &
-    QueueControlApplicationService
+    QueueControlApplicationService &
+    SteerApplicationService
 >;
 export function manageLifecycle(
   delegate: McpManagementApplicationService,
@@ -308,6 +312,24 @@ export function manageLifecycle(
       },
     };
     Object.assign(service, queueControl);
+  }
+  if (hasSteer(delegate)) {
+    const steer: Omit<SteerApplicationService, keyof AgentApplicationService> =
+      {
+        submitSteer(sessionId, targetExecutionId, content) {
+          check();
+          return track(
+            Promise.resolve(
+              delegate.submitSteer(sessionId, targetExecutionId, content),
+            ),
+          );
+        },
+        getSteer(sessionId, inboxItemId) {
+          check();
+          return delegate.getSteer(sessionId, inboxItemId);
+        },
+      };
+    Object.assign(service, steer);
   }
   return {
     service,

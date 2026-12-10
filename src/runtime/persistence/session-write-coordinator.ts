@@ -119,12 +119,12 @@ export class SessionWriteCoordinator {
     this.inboxItemIds.add(inboxItemId);
   }
 
-  seedInboxConsumption(inboxItemId: string, executionId: string): void {
+  seedInboxConsumption(inboxItemId: string, outcomeKey: string): void {
     const existing = this.consumedInboxItems.get(inboxItemId);
-    if (existing !== undefined && existing !== executionId) {
+    if (existing !== undefined && existing !== outcomeKey) {
       throw new PersistenceError('conflict');
     }
-    this.consumedInboxItems.set(inboxItemId, executionId);
+    this.consumedInboxItems.set(inboxItemId, outcomeKey);
   }
 
   seedWorkspaceSequence(lastSequence: number): void {
@@ -271,6 +271,7 @@ export class SessionWriteCoordinator {
     sessionDrafts: readonly SessionEventDraft[],
     inboxDrafts: readonly InboxRecordDraft[],
     hooks?: DurableFsHooks,
+    options?: { readonly precondition?: () => boolean },
   ): Promise<CommitOutcome> {
     if (sessionDrafts.length === 0 || inboxDrafts.length === 0) {
       return {
@@ -278,20 +279,38 @@ export class SessionWriteCoordinator {
         error: new PersistenceError('invalid_request'),
       };
     }
-    return this.enqueueSession(sessionId, async () => {
-      const frozen = this.rejectIfFrozen(sessionId);
+    const scopes = inboxDrafts.some((draft) => draft.type === 'CREATED')
+      ? [sessionId, INBOX_ID_SCOPE]
+      : [sessionId];
+    const precondition = options?.precondition;
+    return this.enqueueScopes(scopes, async () => {
+      const frozen = this.rejectIfAnyFrozen(scopes);
       if (frozen) return frozen;
-      const consumption = this.validateAtomicConsumption(
+      if (precondition && !precondition()) {
+        return {
+          status: 'not_prepared',
+          error: new PersistenceError('conflict'),
+        };
+      }
+      const decision = this.validateAtomicInboxTransaction(
         sessionDrafts,
         inboxDrafts,
       );
-      if (consumption instanceof PersistenceError) {
-        return { status: 'not_prepared', error: consumption };
+      if (decision instanceof PersistenceError) {
+        return { status: 'not_prepared', error: decision };
       }
-      const existingExecutionId = this.consumedInboxItems.get(
-        consumption.inboxItemId,
-      );
-      if (existingExecutionId !== undefined) {
+      if (
+        decision.processed !== undefined &&
+        this.consumedInboxItems.has(decision.processed.inboxItemId)
+      ) {
+        return {
+          status: 'not_prepared',
+          error: new PersistenceError('conflict'),
+        };
+      }
+      if (
+        decision.createdInboxItemIds.some((id) => this.inboxItemIds.has(id))
+      ) {
         return {
           status: 'not_prepared',
           error: new PersistenceError('conflict'),
@@ -299,6 +318,13 @@ export class SessionWriteCoordinator {
       }
       await ensureDir(path.dirname(sessionEventsPath(this.layout, sessionId)));
       await ensureDir(path.dirname(sessionInboxPath(this.layout, sessionId)));
+      // Re-check after async directory work so cancel can still win before PREPARED.
+      if (precondition && !precondition()) {
+        return {
+          status: 'not_prepared',
+          error: new PersistenceError('conflict'),
+        };
+      }
       const transactionId = randomUUID();
       const timestamp = new Date().toISOString();
       const operations: PersistOperation[] = [];
@@ -333,7 +359,7 @@ export class SessionWriteCoordinator {
         ),
       );
       const outcome = await this.commitPreparedFixed(
-        [sessionId],
+        scopes,
         {
           transactionId,
           state: 'PREPARED',
@@ -344,43 +370,156 @@ export class SessionWriteCoordinator {
         hooks,
       );
       if (outcome.status !== 'not_prepared') {
-        this.consumedInboxItems.set(
-          consumption.inboxItemId,
-          consumption.executionId,
-        );
+        for (const id of decision.createdInboxItemIds) {
+          this.inboxItemIds.add(id);
+        }
+        if (decision.processed !== undefined) {
+          this.consumedInboxItems.set(
+            decision.processed.inboxItemId,
+            decision.processed.outcomeKey,
+          );
+        }
       }
       return outcome;
     });
   }
 
-  private validateAtomicConsumption(
+  private validateAtomicInboxTransaction(
     sessionDrafts: readonly SessionEventDraft[],
     inboxDrafts: readonly InboxRecordDraft[],
   ):
-    | { readonly inboxItemId: string; readonly executionId: string }
+    | {
+        readonly createdInboxItemIds: readonly string[];
+        readonly processed?: {
+          readonly inboxItemId: string;
+          readonly outcomeKey: string;
+        };
+      }
     | PersistenceError {
-    if (inboxDrafts.length !== 1 || inboxDrafts[0]?.type !== 'CONSUMED') {
-      return new PersistenceError('invalid_request');
-    }
-    const consumed = inboxDrafts[0];
-    const consumedPayload = this.asRecord(consumed.payload);
-    const executionId = consumedPayload?.executionId;
-    if (typeof executionId !== 'string' || executionId.length === 0) {
-      return new PersistenceError('invalid_request');
-    }
-    const created = sessionDrafts.filter(
-      (draft) => draft.type === 'execution/created',
-    );
-    if (created.length !== 1) return new PersistenceError('invalid_request');
-    const createdPayload = this.asRecord(created[0]?.payload);
+    const created = inboxDrafts.filter((draft) => draft.type === 'CREATED');
+    const consumed = inboxDrafts.filter((draft) => draft.type === 'CONSUMED');
     if (
-      created[0]?.executionId !== executionId ||
-      createdPayload?.executionId !== executionId ||
-      createdPayload?.sourceInboxItemId !== consumed.inboxItemId
+      created.length + consumed.length !== inboxDrafts.length ||
+      new Set(created.map((draft) => draft.inboxItemId)).size !== created.length
     ) {
       return new PersistenceError('invalid_request');
     }
-    return { inboxItemId: consumed.inboxItemId, executionId };
+
+    // Steer submission: user/control + CREATED(STEER) are one durable fact.
+    if (consumed.length === 0 && created.length === 1) {
+      const control = sessionDrafts.filter(
+        (draft) => draft.type === 'user/control',
+      );
+      const createdPayload = this.asRecord(created[0]?.payload);
+      const controlPayload = this.asRecord(control[0]?.payload);
+      if (
+        sessionDrafts.length !== 1 ||
+        control.length !== 1 ||
+        createdPayload?.type !== 'STEER' ||
+        controlPayload?.inboxItemId !== created[0]?.inboxItemId ||
+        controlPayload?.targetExecutionId !==
+          createdPayload.targetExecutionId ||
+        control[0]?.executionId !== createdPayload.targetExecutionId
+      ) {
+        return new PersistenceError('invalid_request');
+      }
+      return { createdInboxItemIds: [created[0]!.inboxItemId] };
+    }
+
+    if (consumed.length !== 1) return new PersistenceError('invalid_request');
+    const consumedDraft = consumed[0]!;
+    const consumedPayload = this.asRecord(consumedDraft.payload);
+    const outcome = consumedPayload?.outcome;
+
+    // Existing Follow-up -> Execution atomic conversion.
+    if (outcome === undefined && created.length === 0) {
+      const executionId = consumedPayload?.executionId;
+      const executionCreated = sessionDrafts.filter(
+        (draft) => draft.type === 'execution/created',
+      );
+      const executionPayload = this.asRecord(executionCreated[0]?.payload);
+      if (
+        typeof executionId !== 'string' ||
+        executionId.length === 0 ||
+        executionCreated.length !== 1 ||
+        executionCreated[0]?.executionId !== executionId ||
+        executionPayload?.executionId !== executionId ||
+        executionPayload?.sourceInboxItemId !== consumedDraft.inboxItemId
+      ) {
+        return new PersistenceError('invalid_request');
+      }
+      return {
+        createdInboxItemIds: [],
+        processed: {
+          inboxItemId: consumedDraft.inboxItemId,
+          outcomeKey: `execution:${executionId}`,
+        },
+      };
+    }
+
+    // Steer acceptance at a Step Boundary.
+    if (outcome === 'ACCEPTED' && created.length === 0) {
+      const accepted = sessionDrafts.filter(
+        (draft) => draft.type === 'steer/accepted',
+      );
+      const acceptedPayload = this.asRecord(accepted[0]?.payload);
+      const targetExecutionId = consumedPayload?.targetExecutionId;
+      if (
+        sessionDrafts.length !== 1 ||
+        accepted.length !== 1 ||
+        typeof targetExecutionId !== 'string' ||
+        targetExecutionId.length === 0 ||
+        accepted[0]?.executionId !== targetExecutionId ||
+        acceptedPayload?.inboxItemId !== consumedDraft.inboxItemId ||
+        acceptedPayload?.targetExecutionId !== targetExecutionId
+      ) {
+        return new PersistenceError('invalid_request');
+      }
+      return {
+        createdInboxItemIds: [],
+        processed: {
+          inboxItemId: consumedDraft.inboxItemId,
+          outcomeKey: `accepted:${targetExecutionId}`,
+        },
+      };
+    }
+
+    // Terminal target: original Steer -> one derived Follow-up.
+    if (outcome === 'REROUTED' && created.length === 1) {
+      const rerouted = sessionDrafts.filter(
+        (draft) => draft.type === 'steer/rerouted',
+      );
+      const reroutedPayload = this.asRecord(rerouted[0]?.payload);
+      const createdPayload = this.asRecord(created[0]?.payload);
+      const targetExecutionId = consumedPayload?.targetExecutionId;
+      const derivedId = consumedPayload?.derivedFollowUpInboxItemId;
+      if (
+        sessionDrafts.length !== 1 ||
+        rerouted.length !== 1 ||
+        typeof targetExecutionId !== 'string' ||
+        targetExecutionId.length === 0 ||
+        typeof derivedId !== 'string' ||
+        derivedId.length === 0 ||
+        created[0]?.inboxItemId !== derivedId ||
+        createdPayload?.type !== 'FOLLOW_UP' ||
+        createdPayload.sourceSteerInboxItemId !== consumedDraft.inboxItemId ||
+        rerouted[0]?.executionId !== targetExecutionId ||
+        reroutedPayload?.inboxItemId !== consumedDraft.inboxItemId ||
+        reroutedPayload?.targetExecutionId !== targetExecutionId ||
+        reroutedPayload?.derivedFollowUpInboxItemId !== derivedId
+      ) {
+        return new PersistenceError('invalid_request');
+      }
+      return {
+        createdInboxItemIds: [derivedId],
+        processed: {
+          inboxItemId: consumedDraft.inboxItemId,
+          outcomeKey: `rerouted:${derivedId}`,
+        },
+      };
+    }
+
+    return new PersistenceError('invalid_request');
   }
 
   private asRecord(value: unknown): Record<string, unknown> | undefined {

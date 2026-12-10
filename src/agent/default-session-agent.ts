@@ -35,6 +35,10 @@ import {
 import { SessionEventBuffer } from './session-event-buffer.ts';
 import { snapshot } from './snapshots.ts';
 import type { ExecutionPreparationProvider } from './default-agent-manager.ts';
+import type {
+  SteerStepController,
+  SteerTargetState,
+} from './inbox/inbox-types.ts';
 
 interface SessionOptions {
   context?: AgentLoopContext['context'];
@@ -93,6 +97,7 @@ export class DefaultSessionAgent
   private readonly persistence: PersistenceBridge | undefined;
   private createdPersisted: boolean;
   private pendingPersist: Promise<void> = Promise.resolve();
+  private steerController: SteerStepController | undefined;
 
   constructor(
     sessionId: string,
@@ -125,6 +130,43 @@ export class DefaultSessionAgent
       options.context === undefined ? { messages: [] } : options.context,
     );
     this.defaults = configSnapshot(options.config, false);
+  }
+
+  /** @internal Attached after Inbox construction to avoid a second scheduler. */
+  setSteerController(controller: SteerStepController): void {
+    this.steerController = controller;
+  }
+
+  /** @internal Durable target validation is completed by the Manager/Inbox. */
+  getSteerTargetState(executionId: string): SteerTargetState {
+    const submission = this.submissions.get(executionId);
+    if (!submission || submission.state === 'SETTLED') return 'NOT_FOUND';
+    if (
+      submission.state === 'PENDING_PERSIST' ||
+      submission.state === 'QUEUED'
+    ) {
+      return 'QUEUED';
+    }
+    return this.loop.supportsSteer === true &&
+      this.steerController !== undefined
+      ? 'ACTIVE'
+      : 'UNSUPPORTED';
+  }
+
+  /**
+   * @internal Accept only while a next Step is still possible. Cancel requested
+   * or aborted targets stay submittable for later Follow-up reroute, but must
+   * not commit steer/accepted.
+   */
+  canAcceptSteer(executionId: string): boolean {
+    const submission = this.submissions.get(executionId);
+    if (!submission || submission.state !== 'RUNNING') return false;
+    if (submission.cancelRequested || submission.controller.signal.aborted) {
+      return false;
+    }
+    return (
+      this.loop.supportsSteer === true && this.steerController !== undefined
+    );
   }
 
   private trackPersist(work: Promise<void>): void {
@@ -510,6 +552,8 @@ export class DefaultSessionAgent
         void this.settleDurable(submission, this.queuedCancelResult());
       }
     } else {
+      // Visible to Steer accept before abort interrupts the Loop wait/race.
+      submission.cancelRequested = true;
       submission.controller.abort();
       this.cancelEngine(submission.id);
     }
@@ -622,16 +666,23 @@ export class DefaultSessionAgent
 
       if (this.persistence) {
         try {
-          await this.persistSettled(submission.id, prepared);
+          await this.persistence.withSessionLifecycle(this.id, () =>
+            this.persistSettled(submission.id, prepared),
+          );
           if (prepared.status === 'CANCELLED') {
             submission.cancelPersisted = true;
           }
+          this.notifyTerminal(submission.id);
         } catch (error) {
           if (isDurableCommittedFailure(error)) {
             // Terminal event COMMITTED; resolve intended result despite stale projection.
             if (prepared.status === 'CANCELLED') {
               submission.cancelPersisted = true;
             }
+            void this.persistence
+              .refreshProjections()
+              .then(() => this.notifyTerminal(submission.id))
+              .catch(() => this.diagnostic());
             this.active = undefined;
             this.finishSettlement(submission, prepared, prepared);
             return;
@@ -825,7 +876,19 @@ export class DefaultSessionAgent
         input: { content: submission.input },
         context: this.getContext(),
         config: snapshot(submission.config),
-        control: { signal: submission.controller.signal },
+        control: {
+          signal: submission.controller.signal,
+          ...(this.loop.supportsSteer !== true ||
+          this.steerController === undefined
+            ? {}
+            : {
+                acceptSteers: () =>
+                  this.steerController!.acceptAtStepBoundary(
+                    this.id,
+                    submission.id,
+                  ),
+              }),
+        },
         metadata: {
           sessionId: this.id,
           executionId: submission.id,
@@ -873,5 +936,13 @@ export class DefaultSessionAgent
         }
       }
     }
+  }
+
+  private notifyTerminal(executionId: string): void {
+    const work = this.steerController?.onExecutionTerminal(
+      this.id,
+      executionId,
+    );
+    if (work !== undefined) void work.catch(() => this.diagnostic());
   }
 }

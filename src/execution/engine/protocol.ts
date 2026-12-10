@@ -147,7 +147,12 @@ export function prepare(request: ExecutionRequest): {
       return startupError();
     const content: unknown = input.content;
     const signal: unknown = control.signal;
-    if (typeof content !== 'string' || !(signal instanceof AbortSignal))
+    const acceptSteers: unknown = control.acceptSteers;
+    if (
+      typeof content !== 'string' ||
+      !(signal instanceof AbortSignal) ||
+      (acceptSteers !== undefined && typeof acceptSteers !== 'function')
+    )
       return startupError();
     const model = config.model;
     const tools = config.tools;
@@ -199,7 +204,7 @@ export function prepare(request: ExecutionRequest): {
     if (metadata) replacements.set(metadata, copiedMetadata);
     replacements.set(input, normalized(input, { content }));
     replacements.set(config, normalized(config, { model, tools, extensions }));
-    replacements.set(control, normalized(control, { signal }));
+    replacements.set(control, normalized(control, { signal, acceptSteers }));
     replacements.set(
       context,
       normalized(context, {

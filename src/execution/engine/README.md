@@ -6,7 +6,7 @@ Phase 1.4 的唯一设计依据是 [Execution Engine 技术方案](../../../docs
 
 Engine 不依赖 DefaultAgentLoop 的算法或配置，不解析工具 JSON、不重组模型输出、不决定何时调用工具。Phase 1.1–1.3 的源码和公共契约保持原状。
 
-当前只实现前台、单消费者、内存执行；没有后台消费者、多订阅者、Session 队列、Event Bus、SSE、事件持久化、Session Event Log JSONL 读写、Transaction Journal、Recovery、Steer 或审批。不自动进入 Phase 1.5。
+当前只实现前台、单消费者、内存执行；没有后台消费者、多订阅者、Session 队列、Event Bus、SSE、事件持久化、Session Event Log JSONL 读写、Transaction Journal、Recovery 或审批。Phase 3.3 仅使 Engine 保留并转发可选 Step Boundary Hook；Engine 不解释、接受、持久化或查询 Steer。
 
 ## 入口与初始化
 

@@ -14,6 +14,7 @@ import {
   AgentApplicationError,
   hasMcpManagement,
   hasQueueControl,
+  hasSteer,
   hasSkillManagement,
   type AgentApplicationService,
   type DiscoveredSkillInfo,
@@ -75,6 +76,9 @@ export const TTY_PASTE_COALESCE_MS = 40;
 
 type LineSource = {
   next(): Promise<IteratorResult<string, undefined>>;
+  nextUntil(
+    stop: Promise<void>,
+  ): Promise<IteratorResult<string, undefined> | undefined>;
   nextWithin(
     timeoutMs: number,
   ): Promise<IteratorResult<string, undefined> | undefined>;
@@ -119,6 +123,17 @@ export function createLineSource(iterator: AsyncIterator<string>): LineSource {
       ]);
       if (raced.kind === 'idle') return undefined;
       return consume(operation);
+    },
+    async nextUntil(stop) {
+      if (pending.length > 0) {
+        return { done: false as const, value: pending.shift()! };
+      }
+      const operation = read();
+      const raced = await Promise.race([
+        operation.then(() => 'line' as const),
+        stop.then(() => 'stop' as const),
+      ]);
+      return raced === 'stop' ? undefined : consume(operation);
     },
     unread(line: string) {
       pending.unshift(line);
@@ -948,7 +963,7 @@ export async function runCli(
         `Easy Agent — OS=${process.platform} shell=${application.service.getTerminalShell()}\n`,
       );
       output.write(
-        '命令：/sessions、/session、/executions、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
+        '命令：/sessions、/session、/executions、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
       );
       if (!state.workspaceId) {
         output.write(
@@ -970,12 +985,33 @@ export async function runCli(
         line: string,
         explicitSkillId?: string,
       ): Promise<void> => {
+        let finishControl!: () => void;
+        const controlFinished = new Promise<void>((resolve) => {
+          finishControl = resolve;
+        });
+        let approvalAnswer: { resolve(value: string): void } | undefined;
+        let deferredControlLine: string | undefined;
+        let consumeDeferredControlLine: (() => void) | undefined;
+        const activeAsk = (question: string): Promise<string> => {
+          output.write(question);
+          if (deferredControlLine !== undefined) {
+            const answer = deferredControlLine;
+            deferredControlLine = undefined;
+            consumeDeferredControlLine?.();
+            consumeDeferredControlLine = undefined;
+            return Promise.resolve(answer);
+          }
+          return new Promise<string>((resolve) => {
+            approvalAnswer = { resolve };
+          });
+        };
         const stopApprovals = subscribeApprovalPrompts(
           application!.service,
           output,
           error,
-          ask,
+          activeAsk,
         );
+        let controlLoop: Promise<void> | undefined;
         try {
           const service = application!.service;
           const execution =
@@ -992,6 +1028,61 @@ export async function runCli(
                   })();
           active = { sessionId: state.sessionId, execution };
           cancelRequested = false;
+          controlLoop = (async () => {
+            for (;;) {
+              const next = await source.nextUntil(controlFinished);
+              if (next === undefined || next.done) return;
+              const command = next.value.trim();
+              if (command === '/steer' || command.startsWith('/steer ')) {
+                if (!hasSteer(service)) {
+                  error.write('当前应用不支持 Steer。\n');
+                  continue;
+                }
+                const match = /^\/steer\s+(\S+)\s+([\s\S]+)$/u.exec(command);
+                if (!match) {
+                  error.write('用法：/steer <executionId> <instruction>。\n');
+                  continue;
+                }
+                try {
+                  const receipt = await service.submitSteer(
+                    state.sessionId,
+                    match[1]!,
+                    match[2]!,
+                  );
+                  output.write(
+                    receipt.status === 'REROUTED'
+                      ? `STEER ${receipt.inboxItemId} 已可靠转为 Follow-up ${receipt.derivedFollowUpInboxItemId}。\n`
+                      : `STEER ${receipt.inboxItemId} 已入队，等待目标 Execution 的下一个 Step 边界。\n`,
+                  );
+                } catch {
+                  error.write(
+                    'Steer 提交失败：请确认目标属于当前 Session、正在运行且支持 Steer。\n',
+                  );
+                }
+                continue;
+              }
+              if (approvalAnswer !== undefined) {
+                const pendingAnswer = approvalAnswer;
+                approvalAnswer = undefined;
+                pendingAnswer.resolve(next.value);
+                continue;
+              }
+              // A piped/quickly typed next turn may arrive before this
+              // Execution settles. Hold one line so a later approval prompt
+              // can consume it; otherwise return it to the outer command loop.
+              deferredControlLine = next.value;
+              const consumed = new Promise<void>((resolve) => {
+                consumeDeferredControlLine = resolve;
+              });
+              const outcome = await Promise.race([
+                consumed.then(() => 'consumed' as const),
+                controlFinished.then(() => 'finished' as const),
+              ]);
+              if (outcome === 'consumed') continue;
+              consumeDeferredControlLine = undefined;
+              return;
+            }
+          })();
           const status = await renderExecution(
             execution,
             output,
@@ -999,12 +1090,18 @@ export async function runCli(
             config.cli.stream,
             {
               service,
-              ask,
+              ask: activeAsk,
               approvalSubscriptionActive: true,
             },
           );
           if (status === 'FAILED' || status === 'ERROR') exitCode = 1;
         } finally {
+          finishControl();
+          approvalAnswer?.resolve('');
+          await controlLoop;
+          if (deferredControlLine !== undefined) {
+            source.unread(deferredControlLine);
+          }
           stopApprovals();
           active = undefined;
         }
@@ -1177,8 +1274,48 @@ export async function runCli(
                   .join('\n')}\n`,
               );
             }
+            if ((queue.steers?.length ?? 0) > 0) {
+              output.write(
+                `${queue
+                  .steers!.map(
+                    (item) =>
+                      `${item.status} STEER ${item.inboxItemId} target=${item.targetExecutionId}` +
+                      `${item.outcome ? ` outcome=${item.outcome}` : ''}` +
+                      `${item.derivedFollowUpInboxItemId ? ` followUp=${item.derivedFollowUpInboxItemId}` : ''}`,
+                  )
+                  .join('\n')}\n`,
+              );
+            }
           } catch {
             error.write('无法查询当前 Session 队列。\n');
+          }
+          continue;
+        }
+        if (command === '/steer' || command.startsWith('/steer ')) {
+          if (!hasSteer(application.service)) {
+            error.write('当前应用不支持 Steer。\n');
+            continue;
+          }
+          const match = /^\/steer\s+(\S+)\s+([\s\S]+)$/u.exec(command);
+          if (!match) {
+            error.write('用法：/steer <executionId> <instruction>。\n');
+            continue;
+          }
+          try {
+            const receipt = await application.service.submitSteer(
+              state.sessionId,
+              match[1]!,
+              match[2]!,
+            );
+            output.write(
+              receipt.status === 'REROUTED'
+                ? `STEER ${receipt.inboxItemId} 已可靠转为 Follow-up ${receipt.derivedFollowUpInboxItemId}。\n`
+                : `STEER ${receipt.inboxItemId} 已入队，等待目标 Execution 的下一个 Step 边界。\n`,
+            );
+          } catch {
+            error.write(
+              'Steer 提交失败：请确认目标属于当前 Session、正在运行且支持 Steer。\n',
+            );
           }
           continue;
         }
@@ -1222,9 +1359,11 @@ export async function runCli(
                       ? '目标此前已取消。'
                       : result.status === 'ALREADY_TERMINAL'
                         ? '目标已经结束，历史未改写。'
-                        : result.status === 'TRANSITIONING_RETRY'
-                          ? '目标处于事务过渡期；本次取消未确认，请重试。'
-                          : '目标不存在或不属于当前 Session。';
+                        : result.status === 'ALREADY_PROCESSED'
+                          ? 'Steer 已接受或已转交，不能通过 Inbox 取消撤回。'
+                          : result.status === 'TRANSITIONING_RETRY'
+                            ? '目标处于事务过渡期；本次取消未确认，请重试。'
+                            : '目标不存在或不属于当前 Session。';
             output.write(
               `${result.target} ${targetId}: ${result.status} — ${explanation}\n`,
             );
@@ -1320,7 +1459,7 @@ export async function runCli(
         }
         if (command.startsWith('/')) {
           error.write(
-            '未知交互命令。可使用 /sessions、/session、/executions、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new 或 /exit。\n',
+            '未知交互命令。可使用 /sessions、/session、/executions、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new 或 /exit。\n',
           );
           continue;
         }

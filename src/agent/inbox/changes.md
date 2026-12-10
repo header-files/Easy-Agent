@@ -4,6 +4,36 @@
 
 ## 变更时间线
 
+### 2026-12-10 — 取消与接受竞争、终态转交失败重试
+
+- 主题 ID：`agent.inbox.steer.phase-3.3`
+- 变更前：运行中 Execution 取消不置位 `cancelRequested`，`acceptAtStepBoundary` 只看 ACTIVE；`LoopControl.wait` 与取消竞态时可能丢掉已提交的 `steer/accepted`。终态转交在 `CREATED` 落盘后失败时不调度 Consumer，`nextClaimableAt` 也不覆盖同 Owner / PENDING 终态 Steer。
+- 变更后：`canAcceptSteer` 在取消请求后拒绝接受；接受事务以 precondition 在 PREPARED 前再次核验；取消胜出后遗留 Steer 走终态 Follow-up。`submitSteer` 失败会 kick drain；`nextClaimableAt` 为终态目标上的 PENDING / 本 Owner CLAIMED / 他方 Lease 安排重试。
+- 修改原因：符合 Phase 3.3「取消已生效则不再接受」「接受后必须可用或由终态转交」「不得永久 PENDING」。
+- 影响范围：InboxService、FollowUpConsumer、SessionAgent/Manager、DefaultAgentLoop、Persistence `commitSessionEventsAndInbox` precondition；不改变 Journal 语义或 Phase 3.4。
+- 验证：新增接受中取消与 CREATED 后转交失败重试用例；`tests/phase-3.3-steer.test.ts` 全绿。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-10 — 旧 Owner Steer Lease 到期重试
+
+- 主题 ID：`agent.inbox.steer.phase-3.3`
+- 变更前：终态目标的 Steer 若仍被旧进程 Owner 的有效 Lease Claim，首次冷启动对账会正确等待，但 `nextClaimableAt()` 只观察 FOLLOW_UP，Lease 到期后没有定时重试。
+- 变更后：调度时间同时考虑终态目标上由旧 Owner 持有的 Steer Lease；活动 Lease 按 `expiresAt` 安排重试，已到期 Lease 立即可重领。活动目标的 Steer 不进入 Consumer 定时轮询，仍只在 Step 边界处理。
+- 修改原因：保持 Lease 不抢占语义，同时保证终态 Steer 在旧 Owner 消失后最终可靠转为 Follow-up。
+- 影响范围：InboxService `nextClaimableAt()` 与既有 Consumer timer；不改变 Claim/Lease 记录、reroute 事务或 Scheduler。
+- 验证：Phase 3.3 重启对账专项覆盖旧 Owner Lease 到期后唯一 reroute；全仓 499/499。
+- 现行说明：[README.md](README.md)
+
+### 2026-12-09 — Phase 3.3 STEER 接受与终态 Follow-up 转交
+
+- 主题 ID：`agent.inbox.steer.phase-3.3`
+- 变更前：Inbox 只有 FOLLOW_UP，`CONSUMED` 固定表示创建 Execution，无法表达运行中目标、边界接受或终态转交。
+- 变更后：Inbox Item 区分 `FOLLOW_UP / STEER`；Steer 提交固定 `targetExecutionId`，接受以 `steer/accepted + 原 Item CONSUMED` 原子提交，终态转交以 `steer/rerouted + 原 Item CONSUMED + 派生 FOLLOW_UP CREATED` 原子提交。派生 Item 用 `sourceSteerInboxItemId` 建立唯一来源，Projection 区分 ACCEPTED/REROUTED；Follow-up Claim 只选择 FOLLOW_UP。
+- 修改原因：发送、接受和后续执行是不同事实；Cancel、Accept、终态必须复用同一事务竞争裁决，且重试/重放不能重复注入或派生。
+- 影响范围：Inbox 类型、Projection、Service、Consumer 和查询/取消分支；不新增 Scheduler 或 Journal。
+- 验证：Phase 3.3 的原子事务 ID、双向 Cancel 竞争、终态竞争、故障注入 Roll Forward、重启对账和派生幂等测试。
+- 现行说明：[README.md](README.md)
+
 ### 2026-12-08 — Phase 3.2 Inbox CANCELLED 与 Cancel/Consume 线性化
 
 - 主题 ID：`agent.inbox.phase-3.2`

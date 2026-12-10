@@ -97,12 +97,14 @@ export class PersistenceBridge {
     sessionId: string,
     sessionDrafts: readonly SessionEventDraft[],
     inboxDrafts: readonly InboxRecordDraft[],
+    options?: { readonly precondition?: () => boolean },
   ): Promise<string> {
     const outcome = await this.runtime.commitSessionEventsAndInbox(
       sessionId,
       sessionDrafts,
       inboxDrafts,
       this.takeCommitHooks(),
+      options,
     );
     if (outcome.status !== 'committed') throw outcome.error;
     await this.refreshAfterCommit(outcome.transactionId);

@@ -293,7 +293,12 @@ export class DefaultExecutionEngine implements ExecutionEngine {
       prepared.signal.addEventListener('abort', active.onAbort, { once: true });
     const context = {
       ...prepared.context,
-      control: { signal: active.controller.signal },
+      control: {
+        signal: active.controller.signal,
+        ...(prepared.context.control.acceptSteers === undefined
+          ? {}
+          : { acceptSteers: prepared.context.control.acceptSteers }),
+      },
     };
     let terminal = false;
     let result: ExecutionResult = {

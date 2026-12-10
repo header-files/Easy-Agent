@@ -4,6 +4,15 @@
 
 ## 设计基线
 
+### 2026-12-09 — 可选 Steer Step Boundary 控制契约
+
+- 主题 ID：`harness.agent-loop-context.steer.phase-3.3`
+- 变更前：公共 Loop Context 没有运行中控制入口，也无法判断自定义 Loop 是否提供安全边界。
+- 变更后：增加可选 `control.acceptSteers()` 与 `AgentLoopSteerInput`，Loop 以只读 `supportsSteer?: true` 显式 opt-in；旧 Loop 无需修改且不会被静默注入。
+- 原因：跨层只需要最小的“已提交输入”交付契约，Inbox、Journal 和终态裁决不能耦合进 Harness。
+- 兼容性：全部字段可选；DefaultAgentLoop opt-in，自定义 Loop 未声明时 Application 拒绝对运行目标提交 Steer。
+- 验证：Phase 3.3 自定义 Loop 拒绝与默认 Loop 集成测试。
+
 ### 2026-12-03 — 可选 Inbox 来源关联
 
 - 主题 ID：`harness.agent-loop-context.phase-3.1`

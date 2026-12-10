@@ -11,6 +11,9 @@ import type {
   FollowUpReceipt,
   InboxCancelDecision,
   InboxItemProjection,
+  AcceptedSteer,
+  SteerReceipt,
+  SteerStepController,
 } from './inbox-types.ts';
 
 export interface FollowUpConsumerOptions {
@@ -26,7 +29,7 @@ function positive(value: number): boolean {
 }
 
 /** Per-Session drains may run concurrently; each drain feeds the existing Session FIFO. */
-export class FollowUpConsumer {
+export class FollowUpConsumer implements SteerStepController {
   private readonly inbox: InboxService;
   private readonly scheduler: FollowUpScheduler;
   private readonly ownerId: string;
@@ -86,6 +89,48 @@ export class FollowUpConsumer {
     return receipt;
   }
 
+  async submitSteer(
+    sessionId: string,
+    targetExecutionId: string,
+    content: string,
+  ): Promise<SteerReceipt> {
+    if (this.closed) throw new Error('Follow-up consumer is closed.');
+    try {
+      const receipt = await this.inbox.submitSteer(
+        sessionId,
+        targetExecutionId,
+        content,
+      );
+      if (receipt.status === 'REROUTED') this.kick(sessionId);
+      return receipt;
+    } catch (error) {
+      // CREATED may already be durable while reroute failed; schedule reconcile.
+      this.kick(sessionId);
+      throw error;
+    }
+  }
+
+  acceptAtStepBoundary(
+    sessionId: string,
+    executionId: string,
+  ): Promise<readonly AcceptedSteer[]> {
+    return this.inbox.acceptAtStepBoundary(sessionId, executionId);
+  }
+
+  async onExecutionTerminal(
+    sessionId: string,
+    executionId: string,
+  ): Promise<void> {
+    try {
+      await this.inbox.reconcileTerminalTarget(sessionId, executionId);
+    } finally {
+      // A transient reconciliation failure must enter the ordinary drain retry
+      // path rather than leave a committed terminal target's Steers pending
+      // until the next process restart.
+      this.kick(sessionId);
+    }
+  }
+
   async flushConsumption(): Promise<void> {
     while (this.drains.size > 0) {
       await Promise.allSettled([...this.drains.values()]);
@@ -98,6 +143,15 @@ export class FollowUpConsumer {
 
   listInbox(sessionId: string): readonly InboxItemProjection[] {
     return this.inbox.list(sessionId);
+  }
+
+  getInboxItem(
+    sessionId: string,
+    inboxItemId: string,
+  ): InboxItemProjection | undefined {
+    return this.inbox
+      .list(sessionId)
+      .find((item) => item.inboxItemId === inboxItemId);
   }
 
   cancelInboxItem(
@@ -150,6 +204,7 @@ export class FollowUpConsumer {
   }
 
   private async drainSession(sessionId: string): Promise<void> {
+    await this.inbox.reconcileTerminalSteers(sessionId);
     while (!this.closed) {
       const claim = await this.inbox.claimNext(
         sessionId,

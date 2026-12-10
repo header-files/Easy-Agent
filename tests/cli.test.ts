@@ -769,6 +769,72 @@ test('CLI /queue 与显式类型 /cancel 清晰区分持久化取消和运行中
   assert.equal(streams.text.error, '');
 });
 
+test('CLI 在 Execution 流式运行期间接收 /steer，不把控制命令当成下一轮普通输入', async () => {
+  const input = new PassThrough();
+  const streams = io(input);
+  const submitted = deferred<void>();
+  const steered = deferred<void>();
+  const finished = deferred<ExecutionResult>();
+  const calls: string[] = [];
+  const instance = application(() => ({
+    executionId: 'running-execution',
+    events: (async function* (): AsyncIterable<ExecutionEvent> {
+      submitted.resolve();
+      yield {
+        type: 'loop_event',
+        executionId: 'running-execution',
+        event: { type: 'output_delta', content: '' },
+      };
+      await finished.promise;
+    })(),
+    result: finished.promise,
+  }));
+  const service = Object.assign(instance.app.service, {
+    async submitSteer(
+      sessionId: string,
+      targetExecutionId: string,
+      content: string,
+    ) {
+      calls.push(`${sessionId}:${targetExecutionId}:${content}`);
+      steered.resolve();
+      return {
+        sessionId,
+        inboxItemId: 'steer-1',
+        targetExecutionId,
+        status: 'PENDING' as const,
+      };
+    },
+    getSteer() {
+      return undefined;
+    },
+  });
+  const running = runCli(['chat'], {
+    ...streams,
+    loadConfig: async () => config(false),
+    bootstrap: async () => ({ ...instance.app, service }),
+  });
+
+  input.write('start\n');
+  await submitted.promise;
+  input.write('/steer running-execution change course\n');
+  await steered.promise;
+  finished.resolve(completed('done'));
+  input.write('/exit\n');
+  input.end();
+
+  assert.equal(await running, 0);
+  assert.deepEqual(calls, ['session-1:running-execution:change course']);
+  assert.deepEqual(
+    instance.submitted.map((item) => item.input),
+    ['start'],
+  );
+  assert.match(
+    streams.text.output,
+    /已入队，等待目标 Execution 的下一个 Step 边界/,
+  );
+  assert.equal(streams.text.error, '');
+});
+
 test('assembleUserInput：heredoc、续行与 TTY 粘贴合并', async () => {
   const { assembleUserInput, createLineSource } =
     await import('../src/application/cli/run-cli.ts');

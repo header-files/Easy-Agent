@@ -1,5 +1,10 @@
 import type { ModelMessage, ModelParameters } from '../model/index.ts';
 
+export interface AgentLoopSteerInput {
+  readonly inboxItemId: string;
+  readonly content: string;
+}
+
 /** Algorithm-neutral input; model and tools are optional for custom loops. */
 export interface AgentLoopContext {
   input: {
@@ -21,6 +26,11 @@ export interface AgentLoopContext {
   };
   control: {
     signal: AbortSignal;
+    /**
+     * Optional Phase 3.3 safe-point hook. A Loop must call this only when it
+     * can use every returned input in a subsequent decision.
+     */
+    acceptSteers?: () => Promise<readonly AgentLoopSteerInput[]>;
   };
   metadata?: {
     sessionId?: string;

@@ -517,8 +517,15 @@ export async function bootstrap(
     stage = 'inbox';
     let followUp: FollowUpConsumer | undefined;
     if (persistence && hasFollowUpScheduler(manager)) {
-      const inbox = new InboxService(persistence, manager);
+      const inbox = new InboxService(persistence, manager, {
+        ...(manager instanceof DefaultAgentManager
+          ? { steerTargets: manager }
+          : {}),
+      });
       followUp = new FollowUpConsumer(inbox, manager, { logger });
+      if (manager instanceof DefaultAgentManager) {
+        manager.attachSteerController(followUp);
+      }
       releases.push(() => followUp!.dispose());
       followUp.start();
     }

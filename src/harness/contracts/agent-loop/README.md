@@ -19,7 +19,7 @@
 
 `config` 表示本次运行的生效配置。`config.model` 和 `config.tools` 都可选，自定义 Loop 可以完全不调用模型或工具。使用模型的实现通过 `model.name` 和现有 ModelParameters 传入请求参数；`tools.allowedNames` 可表达可用工具选择，具体运行策略由实现定义。`config.extensions` 承载具体算法自己的策略配置，不将默认实现的专属选项加入 Harness 必填字段。
 
-`control.signal` 是本次运行的取消信号；`metadata.sessionId/executionId/workspaceId/sourceInboxItemId` 只用于关联，不赋予 Loop 管理 Session、Inbox 或 Execution 生命周期的职责。API Key、Base URL 等固定 Provider 配置不进入公共 Context。
+`control.signal` 是本次运行的取消信号；Phase 3.3 增加可选 `control.acceptSteers()`，仅供显式声明 `supportsSteer: true` 的 Loop 在能继续形成下一步决策的安全边界调用。返回的是已经 COMMITTED 的普通用户控制输入，不赋予 Loop Claim/Journal/终态管理职责。`metadata.sessionId/executionId/workspaceId/sourceInboxItemId` 只用于关联。API Key、Base URL 等固定 Provider 配置不进入公共 Context。
 
 输入、历史与配置作为只读快照使用。实现应创建自己的工作副本，不能修改调用方对象；可复用实例的消息、计数、取消状态等只能属于单次 run。字段只读不等于要求自定义 Loop 使用某种内部算法。
 
@@ -80,6 +80,6 @@ npm run typecheck
 node --test tests/agent-loop-contracts.test.ts
 ```
 
-本模块只依赖 [Model Contracts](../model/README.md) 的类型和 [Tool Contracts](../tool/README.md) 的类型，不改动 Phase 1.1/1.2 接口。默认循环策略属于 Execution；Execution Engine、Session、持久化、SSE/Event Bus、Steer/Follow-up、审批、Recovery、MCP、Skill 或并行工具调度均不在本契约实现范围。
+本模块只依赖 [Model Contracts](../model/README.md) 的类型和 [Tool Contracts](../tool/README.md) 的类型，不改动 Phase 1.1/1.2 接口。默认循环策略属于 Execution；Session、持久化、Steer Claim/事务/转交、SSE/Event Bus、审批、Recovery、MCP、Skill 或并行工具调度均不在本契约实现范围。
 
 相关资料：[Harness](../../README.md)、[唯一阶段设计](../../../../docs/phase-1.3.md)、[本模块时间线](changes.md)。

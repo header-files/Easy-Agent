@@ -108,4 +108,5 @@
 - 持久化载荷仅接受 JSON 安全值（`null` / boolean / 有限 number / string / 数组 / 纯对象）；`Date`/`Map`/`Set`/class / `undefined` / 非有限数字在 `stableStringify` 处以 `invalid_record` 拒绝，禁止静默写成 `{}`。
 - Windows / Linux 持久化路径未在本阶段做完整原生验收（darwin 本地验证）。
 - Phase 3.2 仍不自动恢复已创建/启动的 Execution；COMMITTED 后、内存入队前崩溃会保留 CONSUMED + INTERRUPTED。CANCELLED Inbox 与已提交 Execution cancel 重启后不复活，运行中取消意图不承诺跨进程继续。
+- Phase 3.3 复用同一个 `commitSessionEventsAndInbox` 门槛处理三种原子形状：Steer 提交的 `user/control + CREATED`、边界接受的 `steer/accepted + CONSUMED`、终态转交的 `steer/rerouted + 原 CONSUMED + 派生 CREATED`。Coordinator 在 PREPARED 前按类型验证固定关联并保留新增 Inbox ID；Projection 以 `steerResultsByInboxItem` 重建唯一结果。accepted COMMITTED 后崩溃只保留事实并将旧执行标为 INTERRUPTED，不自动继续。
 - §13 真实工具往返/Terminal 清理故障的专项覆盖仍可继续加强。

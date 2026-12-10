@@ -2,6 +2,24 @@
 
 > 当前实现见 [README.md](README.md)。按真实日期追加，保留同主题演进，不把未来能力写成已完成。
 
+## 2026-12-10 — 接受 Steer 不再与取消 Promise.race
+
+- 主题 ID：`execution.default-agent-loop.steer.phase-3.3`
+- 变更前：`acceptSteers` 通过 `control.wait(hook)` 与取消竞态；取消先完成时会丢弃 hook 已提交的接受结果，不写入 `prepared.messages`。
+- 变更后：先 await 完整 hook，将已提交 Steer 写入消息后再 `control.check()`；是否允许 PREPARED 由 Inbox `canAcceptSteer` 决定。
+- 修改原因：避免“已 accepted 但既不进上下文也不转 Follow-up”。
+- 影响范围：DefaultAgentLoop.acceptSteers；Step 边界时机不变。
+- 验证：`tests/phase-3.3-steer.test.ts` 接受中取消用例。
+
+## 2026-12-09 — Phase 3.3 默认策略安全接收 Steer
+
+- 主题 ID：`execution.default-agent-loop.steer.phase-3.3`
+- 变更前：一次 DefaultAgentLoop 消费期间不会读取新的用户控制输入。
+- 变更后：默认策略在模型请求前、工具批次结束后的下一模型请求前，以及 stop 的终态决定前检查可选 `acceptSteers`；只有提交完成后返回的内容才追加为普通 user message，并促使 stop 后继续下一轮。
+- 修改原因：Step 边界由策略最清楚，不能在模型流、工具调用或 Approval 中途注入。
+- 影响范围：DefaultAgentLoop；length/content_filter/异常等终止不额外接受，原重试、工具串行与完整 Context 语义不变。
+- 验证：`tests/phase-3.3-steer.test.ts` 的模型门、工具门和上下文断言。
+
 ## 2026-12-01 — Phase 2.5.8 请求前 Context 投影
 
 - 主题 ID：`execution.context.phase-2.5.8`
