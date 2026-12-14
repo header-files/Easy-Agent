@@ -1,6 +1,6 @@
 # Easy Agent 功能路线图与设计预留
 
-> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1/3.2 工作基线已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，Phase 3.3/3.4 仍需明确授权。
+> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1/3.2/3.3 工作基线已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，Phase 3.4 仍需明确授权。
 
 ## 一、阶段划分
 
@@ -21,16 +21,17 @@
 | [Phase 2.6](phase-2.6.md) | Agent Skills         | 本地发现、Generation/Registry、激活、资源、脚本预备、Context 与 CLI   | 已完成（v0.2.0，darwin） |
 | [Phase 3.1](phase-3.1.md) | Inbox / Follow-up    | append-only Inbox、Claim/Lease、原子消费、FIFO、重启恢复              | 已完成（darwin）         |
 | [Phase 3.2](phase-3.2.md) | Queue Query / Cancel | 权威队列组合、Inbox CANCELLED、统一取消、CLI 与竞争故障注入           | 已完成（darwin）         |
+| [Phase 3.3](phase-3.3.md) | Steer                | 指定 Execution、Step 边界接受、原子投影、终态 Follow-up 转交          | 已完成（darwin）         |
 | **Phase 2.3**             | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）           |
-| **后续阶段**              | 扩展与可靠运行能力   | Phase 3.3/3.4、Memory、Sandbox、多 Agent、Web UI 等                   | 规划（待授权）           |
+| **后续阶段**              | 扩展与可靠运行能力   | Phase 3.4、Memory、Sandbox、多 Agent、Web UI 等                       | 规划（待授权）           |
 
-当前正式发布里程碑为 [Phase 2 / v0.2.0](phase-2.md)，当前开发工作基线另包含 [Phase 3.1](phase-3.1.md) 与 [Phase 3.2](phase-3.2.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
+当前正式发布里程碑为 [Phase 2 / v0.2.0](phase-2.md)，当前开发工作基线另包含 [Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
 
 阶段切换需用户明确决定；不要把未来功能当成“顺手实现”。
 
-## 二、未来能力与边界
+## 二、能力边界与未来计划
 
-| 领域                           | 未来计划                             | 当前 v0.2.0（Phase 2）的处理                                              |
+| 领域                           | 未来计划                             | 当前工作基线的处理                                                        |
 | ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------- |
 | Logging                        | 统一运行日志和按需扩展               | Model/Tool 生命周期复用既有门面；不实现轮转/远端服务/tracing              |
 | Agent / Session                | 会话管理、交互历史和任务协调         | Session FIFO 与持久化历史/冷启动重建已实现                                |
@@ -41,7 +42,7 @@
 | HTTP / SSE / SDK               | 远程调用、流式事件与开发者集成       | 不实现                                                                    |
 | Context / Memory               | 历史、Token 预算、压缩、记忆         | 最小 Context/Capabilities 与 Token 预算已实现；Memory 未实现              |
 | Event / Persistence            | 可靠事实、分发、历史查询、重放与恢复 | Journal/Event Log/Projection 已实现；Event Bus 未实现                     |
-| Inbox / Scheduler              | Follow-up / Steer、串行与排队        | Phase 3.1/3.2 Inbox、权威队列查询与取消已实现；Steer 未实现               |
+| Inbox / Scheduler              | Follow-up / Steer、串行与排队        | Phase 3.1/3.2/3.3 已实现 Follow-up、权威队列查询/取消与 Steer             |
 | MCP / Skill                    | 外部能力接入和 Skill 执行            | MCP Tools 与本地 Agent Skills 已实现；MCP 高级能力、远程 Skill 管理未实现 |
 | Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | Workspace 已实现；OS Sandbox 未实现                                       |
 | Approval / Governance          | 审批、权限、安全与限制               | 基础审批已实现；不新增 Tool Permission ACL                                |
@@ -51,14 +52,14 @@
 
 ## 三、已确认、尚待逐步落地的设计方向
 
-以下包含已落地和后续设计方向；除明确标记 Phase 3.1/3.2 已实现的 Inbox / Queue Control 外，其余仍不是自动开发授权：
+以下包含已落地和后续设计方向；Phase 3.1/3.2/3.3 的 Inbox、Queue Control 与 Steer 已实现，其余仍不是自动开发授权：
 
 - 核心执行概念：Session、Execution、Turn、Step、Attempt；Step 是逻辑步骤，Attempt 是实际尝试。
 - 同一 Session 的活动执行串行，不同 Session 允许并发；本阶段不增加复杂全局调度。
 - Agent Layer 负责任务协调，Loop 负责策略，Execution Engine 负责执行机制，Runtime 提供能力实现。
 - Follow-up 已在 Phase 3.1 进入持久化 Inbox，后续原子创建新 Execution，同一 Inbox Item 与 Execution 建立幂等关联。
 - 队列查询与取消已在 Phase 3.2 组合 Inbox/Scheduler/Execution 权威事实；不维护全局 position，不把运行中取消请求误作最终取消。
-- Steer 作用于正在执行的目标 Execution，在 Step 边界处理，不强制打断正在进行的模型或工具调用。
+- Steer 已在 Phase 3.3 落地：必须指定目标 Execution，只在 Step 边界接受，不强制打断正在进行的模型或工具调用；目标已终止时可靠、幂等地转为 Follow-up。
 - Approval 是独立实体，Step 引用 Approval；审批同意不等于操作执行成功。
 - Recovery 依据已记录事实恢复，不重写历史执行记录。
 - 完整状态机、事务与持久化协议在对应阶段通过代码和测试逐步确定。

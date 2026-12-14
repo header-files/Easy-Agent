@@ -454,10 +454,10 @@ src/application/README.md           src/application/changes.md
 - `npm run lint`：通过，0 warning。
 - `npm run format:check`：通过。
 - `npm run build`：通过。
-- `node --test tests/phase-3.3-steer.test.ts tests/phase-3.1-inbox.test.ts tests/phase-3.2-queue-cancel.test.ts tests/cli.test.ts`：63/63 通过（后续新增边界测试已纳入全量回归）。
+- `node --test tests/phase-3.3-steer.test.ts tests/phase-3.1-inbox.test.ts tests/phase-3.2-queue-cancel.test.ts tests/cli.test.ts`：65/65 通过（后续新增边界测试已纳入全量回归）。
 - `node --test tests/phase-2.4-persistence.test.ts`：35/35 通过。
 - `node --test tests/phase-1.6-integration.test.ts tests/cli.test.ts tests/mcp-cli.test.ts`：35/35 通过。
-- `npm test`：499/499 通过；HTTP/MCP 测试在允许监听本机 `127.0.0.1` 的环境运行。
+- `npm test`：501/501 通过；HTTP/MCP 测试在允许监听本机 `127.0.0.1` 的环境运行。
 
 2026-12-10 审查跟进：修复运行中取消与接受事务重叠时“accepted 后既不注入也不转交”，以及终态转交在 `CREATED` 落盘后失败可能挂起的问题；`tests/phase-3.3-steer.test.ts` 增至 13 例并全绿。
 
