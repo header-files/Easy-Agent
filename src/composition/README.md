@@ -102,6 +102,12 @@ bootstrap(config, {
 
 执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.5](../../docs/phase-2.5.md) §17 与 [验收报告](../../docs/phase-2.5-acceptance.md)，历史决策见 [changes.md](changes.md)。
 
-配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记 Workspace、恢复 Session、MCP/Skill 以及 Inbox Projection。Session 恢复完成后才启动 Inbox Consumer，避免把旧 Context 冻结到 Inbox Item；Phase 3.3 同时对账旧终态目标的待处理 Steer，幂等转成 Follow-up。HTTP Server、Execution Recovery、Provider 热更新与复杂上下文压缩未实现；未完成 Execution 仍不会自动重新入队。
+配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记 Workspace、恢复 Session、MCP/Skill 以及 Inbox Projection。Session 恢复完成后才启动 Inbox Consumer，避免把旧 Context 冻结到 Inbox Item；Phase 3.3 同时对账旧终态目标的待处理 Steer，幂等转成 Follow-up。HTTP Server、Provider 热更新与复杂上下文压缩未实现；未完成 Execution 仍不会自动重新入队。
 
 Phase 2.6 在同一持久化启动边界初始化 Skill Generation Store/Registry、校验所有已发布 Generation、建立默认 Global 发现根，并把 Skill Execution Runtime 同时注入默认 Loop、Agent 准备 Hook 和三个受控 Tool。Workspace Skill 根不在 Bootstrap 冻结；Application 按当前 WorkspaceManager 在每次发现/注册时生成。Bootstrap 为 Default Loop 与 Skill 激活预检注入同一 Context Manager 和 Model Capabilities Resolver，避免预算算法或受保护消息包装漂移。无 `persistence.dataDir` 时普通 Agent 路径不变，Skill 管理调用 fail-closed；不启动远程安装、更新器、依赖管理或额外 Sandbox。`agent.maxInputTokens` 与 `agent.inputSafetyMarginTokens` 默认分别为 32768/1024，用于请求派生视图与 Skill 激活预检。
+
+## Phase 3.4 显式恢复
+
+Bootstrap 暴露恢复扩展。Lifecycle 在关闭时排空恢复请求和交接，取消并等待已交回 Engine 的执行。启动仍先完成本地 Roll Forward。
+
+防止交接期间提前释放持久化资源，不在冷启动自动继续执行。

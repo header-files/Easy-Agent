@@ -246,3 +246,17 @@
 - 变更后：帮助文本补充 MCP 与 Skill 管理命令，并说明 `persistence.dataDir` 恢复 Session、Workspace、MCP 与 Skill Registry。
 - 修改原因：里程碑公开帮助必须与实际命令及 Release Notes 一致。
 - 验证：构建后 CLI smoke test 明确断言 `/mcp`、`/skills` 和 `easy-agent 0.2.0`。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：只能切换 Session 和查看中断的 Execution。
+- 变更后：/recover <executionId> 在当前 Session 显式启动恢复。/executions <executionId> 显示历史恢复 ID。/recovery <recoveryId> 查询，追加 cancel 取消单次恢复。等待交接时可输入 /recovery cancel 或 /cancel execution <executionId>。交接后复用原有审批、Steer 和输出流程。
+- 原因与影响：终端只调用统一 Service，避免用户将交接成功误认为任务完成。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 队列状态展示
+
+- 变更前：活动项固定打印 RUNNING。
+- 变更后：按 Queue View 输出状态和原 executionId。
+- 原因与影响：让用户看清恢复占槽与普通执行的区别。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

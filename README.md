@@ -2,13 +2,13 @@
 
 > 一个开箱即用、灵活可扩展的通用 Agent。
 
-**项目状态：Phase 1（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消、Phase 3.3 Steer 工作基线均已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现。**
+**项目状态：Phase 1（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消、Phase 3.3 Steer、Phase 3.4 显式 Execution Recovery 工作基线均已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现。**
 
-Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理、[Phase 2.6](docs/phase-2.6.md) 本地 Agent Skills、[Phase 3.1](docs/phase-3.1.md) Inbox / Follow-up、[Phase 3.2](docs/phase-3.2.md) 队列查询/取消和 [Phase 3.3](docs/phase-3.3.md) Steer。Phase 2 总验收见 [Phase 2 里程碑](docs/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
+Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理、[Phase 2.6](docs/phase-2.6.md) 本地 Agent Skills、[Phase 3.1](docs/phase-3.1.md) Inbox / Follow-up、[Phase 3.2](docs/phase-3.2.md) 队列查询/取消、[Phase 3.3](docs/phase-3.3.md) Steer 和 [Phase 3.4 显式恢复](docs/phase-3.4-acceptance.md)。Phase 2 总验收见 [Phase 2 里程碑](docs/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
 
-`v0.2.0` 里程碑历史验收为 459 项测试；加入 Phase 3.1/3.2/3.3 后，当前工作基线在 darwin / Node.js 26 环境完成类型、Lint、格式、构建和端到端回归，**501 项测试通过、0 失败、0 跳过**。MCP/Skill 的故障矩阵、平台限制与剩余风险见各自验收报告。
+`v0.2.0` 里程碑历史验收为 459 项测试；加入 Phase 3.1/3.2/3.3/3.4 后，当前工作基线在 darwin / Node.js 26 环境完成类型、Lint、格式、构建和端到端回归，**544 项测试通过、0 失败、0 跳过**。MCP/Skill 的故障矩阵、平台限制与剩余风险见各自验收报告。
 
-**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、Phase 3.4 自动 Execution Recovery、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
+**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、自动 Execution Recovery、Phase 3.5 Approval / HITL、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
 
 ## 产品定位
 
@@ -100,7 +100,7 @@ node dist/application/cli/bin.js --version
 
 [示例配置](easy-agent.config.example.json) 同时演示 Compatible 与 Responses；Provider 可用 `${ENV_NAME}` 引用进程环境变量（不自动加载 `.env`）。地址、凭据、非法重试次数等由统一配置入口安全校验；连接配置不放入多轮消息历史。
 
-每轮输入等待独立最终结果后再处理下一行。`/model` 管理模型，`/workspace` 管理本地 Workspace，`/mcp` 管理持久化 MCP Server/工具/Trace，`/skills` 管理本地 Skill，`/skill` 显式激活已选 Skill，`/tools` + `/new` 选择新 Session 可见工具。配置 `persistence.dataDir` 时 Session、Workspace、MCP 与 Skill Registry 可在重启后恢复；未完成 Execution 只标记中断，不自动恢复或重新入队。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入。
+每轮输入等待独立最终结果后再处理下一行。`/model` 管理模型，`/workspace` 管理本地 Workspace，`/mcp` 管理持久化 MCP Server/工具/Trace，`/skills` 管理本地 Skill，`/skill` 显式激活已选 Skill，`/tools` + `/new` 选择新 Session 可见工具。配置 `persistence.dataDir` 时 Session、Workspace、MCP 与 Skill Registry 可在重启后恢复；未完成 Execution 只标记中断，不自动恢复或重新入队。可用 `/executions` 找到中断记录，`/recover <executionId>` 显式请求恢复，`/recovery <recoveryId>` 查询，`/recovery <recoveryId> cancel` 仅取消恢复。模型中断后重新请求可能再次计费。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入。
 
 正文只根据 `output_delta` 实时输出，不重复打印模型事件或工具结果。最终结果是权威答案；观察流异常仍等待最终结果，必要时补足或明确替换此前预览。失败会显示清晰错误，不透传原始堆栈/敏感配置；`--no-stream` 只显示最终答案。详细交互与限制见 [CLI README](src/application/cli/README.md)。
 

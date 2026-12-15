@@ -118,6 +118,7 @@ export class InboxService {
               type: 'FOLLOW_UP',
               content: input,
               config: execution.config,
+              loop: execution.loop ?? 'custom',
               ...(execution.explicitActivationId === undefined
                 ? {}
                 : { explicitActivationId: execution.explicitActivationId }),
@@ -201,6 +202,7 @@ export class InboxService {
                 targetExecutionId,
                 content,
                 config: execution.config,
+                loop: execution.loop ?? 'custom',
                 ...(execution.explicitActivationId === undefined
                   ? {}
                   : { explicitActivationId: execution.explicitActivationId }),
@@ -511,6 +513,7 @@ export class InboxService {
                   executionId,
                   input: item.content,
                   sourceInboxItemId: inboxItemId,
+                  loop: item.execution.loop ?? 'custom',
                   ...(config.model === undefined
                     ? {}
                     : {
@@ -921,6 +924,7 @@ export class InboxService {
               type: 'FOLLOW_UP',
               content: item.content,
               config: item.execution.config,
+              loop: item.execution.loop ?? 'custom',
               sourceSteerInboxItemId: item.inboxItemId,
               ...(item.execution.explicitActivationId === undefined
                 ? {}

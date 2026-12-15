@@ -184,6 +184,10 @@ export class PersistenceBridge {
     await this.runtime.refreshProjections();
   }
 
+  async verifyRecoveryJournal(): Promise<void> {
+    await this.runtime.refreshProjections(true);
+  }
+
   private takeCommitHooks(): DurableFsHooks | undefined {
     if (this.committedSyncFailuresRemaining <= 0) return undefined;
     this.committedSyncFailuresRemaining -= 1;

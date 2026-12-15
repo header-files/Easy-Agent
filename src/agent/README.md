@@ -101,4 +101,12 @@ Phase 2.6 为 `SessionSubmitOptions` 增加可选 `activateSkillId`，并为默�
 
 离线基础测试为 [`tests/default-agent-manager.test.ts`](../../tests/default-agent-manager.test.ts)，独立集成与控制回归见项目 tests 目录。可执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm test`、`npm run build`。实际验收记录见 [changes.md](changes.md)。
 
-本模块复用 Runtime Persistence 的 Session Event Log、Inbox Log、Transaction Journal 与恢复投影，不自行实现第二套事务系统、Memory、Execution Recovery、Workspace、复杂调度或 CLI/HTTP/UI。统一 Application Service 和 Bootstrap 负责应用交互与装配。Phase 3.3 已完成；Phase 3.4 尚未实现。
+本模块复用 Runtime Persistence 的 Session Event Log、Inbox Log、Transaction Journal 与恢复投影，不自行实现第二套事务系统、Memory、Workspace、复杂调度或 CLI/HTTP/UI。统一 Application Service 和 Bootstrap 负责应用交互与装配。
+
+## Phase 3.4 显式恢复
+
+SessionRecovery 在 Session Lifecycle 临界区内预留原 FIFO 活动槽，按阶段让出临界区供取消裁决。后续提交等待交接或释放。运行中取消补记 execution/cancel_requested，取消排队项的收尾只释放自己的活动槽。
+
+同一 Session 的恢复、删除与普通执行不能重叠。恢复使用已有提交和终态路径，取消请求在冷启动后仍优先。
+
+普通提交与 Follow-up 共享 Loop 身份判定。恢复时优先使用已提交请求的模型参数，沿用提交时的策略配置。Session 在交接事务前取得已验证的工具租约，交接失败或执行收尾时释放。占槽期间，Session 摘要与队列都显示原 Execution。

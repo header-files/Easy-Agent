@@ -10,7 +10,11 @@ import {
   type SessionSummary,
   type SessionScheduledExecution,
 } from '../harness/contracts/agent/index.ts';
-import type { FollowUpConsumer } from '../agent/index.ts';
+import {
+  DefaultSessionAgent,
+  type RecoveryStart,
+  type FollowUpConsumer,
+} from '../agent/index.ts';
 import type { AgentLoopContext } from '../harness/contracts/agent-loop/index.ts';
 import type {
   ModelCatalog,
@@ -588,6 +592,57 @@ export class DefaultAgentApplicationService
         status: decision.status,
         inboxItemId,
       });
+    } catch {
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  async recoverExecution(
+    sessionId: string,
+    executionId: string,
+  ): Promise<RecoveryStart> {
+    validId(sessionId);
+    validId(executionId);
+    if (!this.persistence) return { status: 'PERSISTENCE_REQUIRED' };
+    const session = this.manager.getSession(sessionId);
+    if (!session) return { status: 'NOT_FOUND' };
+    if (!(session instanceof DefaultSessionAgent) || !session.recovery)
+      throw new AgentApplicationError('operation_failed');
+    try {
+      const workspace = session.getWorkspaceId();
+      const start = await session.recovery.start(
+        executionId,
+        () =>
+          workspace !== undefined &&
+          this.coordinator?.safety(workspace) === 'UNSAFE',
+        (name) => this.models.has(name),
+      );
+      if (start.status !== 'CREATED') return start;
+      const completion = start.completion.catch(() => {
+        throw new AgentApplicationError('operation_failed');
+      });
+      void completion.catch(() => {});
+      return Object.freeze({ ...start, completion });
+    } catch {
+      throw new AgentApplicationError('operation_failed');
+    }
+  }
+
+  getRecovery(recoveryId: string) {
+    validId(recoveryId);
+    return structuredClone(
+      this.persistence?.projections.recoveries.get(recoveryId),
+    );
+  }
+
+  async cancelRecovery(recoveryId: string) {
+    const record = this.getRecovery(recoveryId);
+    if (!record) return false;
+    const session = this.manager.getSession(record.sessionId);
+    if (!(session instanceof DefaultSessionAgent) || !session.recovery)
+      return false;
+    try {
+      return await session.recovery.cancel(record.executionId, recoveryId);
     } catch {
       throw new AgentApplicationError('operation_failed');
     }
@@ -1449,27 +1504,17 @@ export class DefaultAgentApplicationService
     }
     if (!this.persistence) return Object.freeze([]);
     try {
-      const key = (value: {
-        sessionId: string;
-        executionId?: string;
-        toolCallId: string;
-      }) =>
-        `${value.sessionId}\0${value.executionId ?? ''}\0${value.toolCallId}`;
-      const results = new Map(
-        [...this.persistence.projections.toolResults.values()].map((item) => [
-          key(item),
-          item,
-        ]),
-      );
+      const results = this.persistence.projections.toolResults;
       const approvals = new Map<string, string[]>();
       for (const item of this.persistence.projections.approvals) {
-        const list = approvals.get(key(item)) ?? [];
+        if (!item.callEventId) continue;
+        const list = approvals.get(item.callEventId) ?? [];
         list.push(
           item.type === 'requested'
             ? 'requested'
             : `resolved:${item.status ?? 'unknown'}`,
         );
-        approvals.set(key(item), list);
+        approvals.set(item.callEventId, list);
       }
       return Object.freeze(
         this.persistence.projections.toolCalls
@@ -1479,7 +1524,9 @@ export class DefaultAgentApplicationService
               (sessionId === undefined || item.sessionId === sessionId),
           )
           .map((item): McpToolCallTrace => {
-            const result = results.get(key(item));
+            const result = item.resultEventId
+              ? results.get(item.resultEventId)
+              : undefined;
             const artifacts =
               result?.data?.content.flatMap((block) =>
                 block.type === 'artifact'
@@ -1517,7 +1564,7 @@ export class DefaultAgentApplicationService
                 ? {}
                 : { invocationPhase: item.invocationPhase }),
               approvalHistory: Object.freeze([
-                ...(approvals.get(key(item)) ?? []),
+                ...(approvals.get(item.eventId) ?? []),
               ]),
               artifactReferences: Object.freeze(
                 artifacts.map((artifact) => structuredClone(artifact)),
@@ -1695,10 +1742,15 @@ export class DefaultAgentApplicationService
 }
 
 function toExecutionInfo(item: ExecutionProjection): ExecutionInfo {
+  const recoveryIds = [...item.recoveryIds];
   return Object.freeze({
     executionId: item.executionId,
     sessionId: item.sessionId,
     status: item.status,
+    ...(item.attempts.length
+      ? { attempts: structuredClone(item.attempts) }
+      : {}),
+    ...(recoveryIds.length ? { recoveryIds } : {}),
     ...(item.input === undefined ? {} : { input: item.input }),
     ...(item.model === undefined ? {} : { model: item.model }),
     ...(item.sourceInboxItemId === undefined

@@ -89,3 +89,8 @@ export {
   type PersistenceCoordinatorView,
 } from './persistence-runtime.ts';
 export { PersistenceBridge, isPersistenceFailure } from './bridge.ts';
+export type {
+  RecoveryRecord,
+  RecoveryState,
+  AttemptProjection,
+} from './recovery-projection.ts';

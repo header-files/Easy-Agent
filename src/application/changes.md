@@ -288,3 +288,17 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：Workspace Registry 的合法数量不能破坏精确候选注册，同时不放宽 Runtime 单次 Discovery 安全上限。
 - 验证：默认 Workspace 加 15 个动态 Workspace（合计 18 个 Global/Workspace 根）时，最后一个 Workspace 的候选可发现并注册。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：统一 Service 只能查询已中断记录。
+- 变更后：可选 RecoveryApplicationService 通过 hasRecovery 检测。recoverExecution(sessionId, executionId) 返回 CREATED 和 recoveryId 或拒绝原因。等待 completion 得到 recovery 及交接成功后的 execution，另行等待 execution.result 获取最终结果。getRecovery(recoveryId) 查询单次记录，cancelRecovery(recoveryId) 仅取消该次恢复。cancelExecution(sessionId, executionId) 可终止整个恢复目标。getExecution 返回 attempts 与 recoveryIds。
+- 原因与影响：允许调用方分别观察恢复状态和 Execution 终态，兼容旧 Service。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 恢复依赖与查询
+
+- 变更前：队列看不到恢复占槽，MCP Trace 按可复用的工具调用 ID 合并。
+- 变更后：补充恢复状态和模型可用性检查，按调用事件查询 Trace。
+- 原因与影响：避免交接后才发现模型缺失，防止跨轮审计串联。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

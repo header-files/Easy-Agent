@@ -42,9 +42,13 @@ Agent 实现 Inbox、Session 生命周期、FIFO、上下文与结果收敛，�
 ## Coding Agent 开发须知
 
 1. 开发前先阅读仓库根目录 `AGENTS.md`、[`docs/AGENT.md`](../../docs/AGENT.md)、本文件及本目录 [`changes.md`](changes.md)，并按需查阅相邻模块说明。
-2. 仅在用户授权的阶段实现功能。Phase 3.3 已完成，Phase 3.4 未获授权前不得实现；保持公共契约可选兼容，不把持久化、Inbox 或产品操作耦合进 Harness。
+2. 仅在用户授权的阶段实现功能。Phase 3.4 显式恢复已实现，未经授权不得进入 Phase 3.5；保持公共契约可选兼容，不把持久化、Inbox 或产品操作耦合进 Harness。
 3. 功能落地时，更新本文件的真实实现状态、入口/关键文件、使用及测试方式；不猜测未来接口签名。
 4. 本模块发生实质性设计或实现变化时，先更新本文件，再追加本目录 `changes.md`；跨模块/全局变化同时更新受影响模块及 [`docs/changes.md`](../../docs/changes.md)（如涉及全局决策）。
+
+## Phase 3.4 显式恢复
+
+[Agent 契约](contracts/agent/README.md) 在 Follow-up 快照中携带可选策略标记，在队列状态中表达 RECOVERING。恢复调度和持久化仍分别由 Agent 与 Runtime 负责。
 
 ## 相关资料
 

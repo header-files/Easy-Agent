@@ -266,3 +266,17 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 原因：落实可靠调用与有限资源边界，不改变十三项决策。
 - 最新验证：typecheck/lint/build 与 426/426 测试通过；416/420 已明确标注历史快照。
 - 模块记录：[MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Persistence](persistence/changes.md)；现行结论见 [验收报告](../../docs/phase-2.5-acceptance.md)。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：Journal 重建执行与工具事实，不投影恢复进度。
+- 变更后：Persistence 在同一 Session Event Log 追加恢复事实，Tool 提供显式安全声明与调用证据。Workspace UNSAFE 与未结活动继续由原 Registry 恢复。
+- 原因与影响：为上层提供恢复依据，Runtime 不重放外部调用。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 执行事实与调用关联
+
+- 变更前：工具结果与调用主要通过模型提供的 ID 关联。
+- 变更后：记录单次调用标识，提供按事件关联的投影。
+- 原因与影响：防止校验失败污染已完成调用，历史事件保持原样。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

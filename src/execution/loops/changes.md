@@ -95,3 +95,17 @@
 - 修改原因：Skill Binding 不能修改既有 Tool Selection 契约，写能力即使仍需审批也不能绕过选择进入模型目录。
 - 兼容性：无 Skill 的路径不变；用户通过 Application 显式激活不依赖模型工具目录。
 - 验证：选中 Skill 且 allowlist 仅含 `read_file` 时，模型目录精确为 `read_file`。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：每次运行都从首次模型请求开始。
+- 变更后：DefaultAgentLoop.resume 复用 execute，接收已完成消息、待处理响应和工具结果前缀。模型失败单独记为 llm/failed。工具调用随响应固定 Spec、Runtime Meta、Binding provenance 的摘要，交接与实际获取 Lease 时都校验剩余调用。
+- 原因与影响：保留原策略、工具顺序和 Steer 接受边界，避免重复模型响应与工具结果。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 固定有效工具目录与重试预算
+
+- 变更前：模型继续点未核验目录，重试计数从零开始，完成回答仍要求所有工具可用。
+- 变更后：恢复时持有相同目录的租约，传递同轮重试次数，区分只需返回结果的路径。
+- 原因与影响：避免策略漂移和无谓失败，继续使用原 execute 和 loop_end。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

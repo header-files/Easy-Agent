@@ -1,31 +1,32 @@
 # Easy Agent 功能路线图与设计预留
 
-> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1/3.2/3.3 工作基线已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，Phase 3.4 仍需明确授权。
+> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1/3.2/3.3 工作基线已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，Phase 3.4 显式恢复已完成，Phase 3.5 仍需明确授权。
 
 ## 一、阶段划分
 
-| 阶段                      | 目标                 | 主要交付                                                              | 状态                     |
-| ------------------------- | -------------------- | --------------------------------------------------------------------- | ------------------------ |
-| **Phase 0**               | 工程初始化与架构骨架 | TypeScript/Node.js、质量脚本、目录规范与文档                          | 已完成                   |
-| **Logging 基线**          | Phase 1 前的统一日志 | Logger、Pino stderr、等级/错误/脱敏与离线测试                         | 已完成                   |
-| [Phase 1.1](phase-1.1.md) | Model System         | 模型契约、Chat Completions、流式/Tool Calling、并发及日志             | 已完成（v0.1.0）         |
-| [Phase 1.2](phase-1.2.md) | Tool Runtime         | 工具契约、Registry/Executor、严格 Schema、结果与桥接、取消/超时和并发 | 已完成（v0.1.0）         |
-| [Phase 1.3](phase-1.3.md) | Agent Loop           | 通用契约、DefaultAgentLoop、流式模型、串行工具、完整上下文            | 已完成（v0.1.0）         |
-| [Phase 1.4](phase-1.4.md) | Execution Engine     | 任意 Loop 驱动、内存状态/事件/结果、取消及有界快照                    | 已完成（v0.1.0）         |
-| [Phase 1.5](phase-1.5.md) | Agent Management     | 内存 Session、FIFO、上下文提交、取消和独立事件/结果观察               | 已完成（v0.1.0）         |
-| [Phase 1.6](phase-1.6.md) | Composition + CLI    | 统一 Service、配置与默认装配、本地 CLI、资源清理和端到端集成          | 已完成（v0.1.0）         |
-| [Phase 2.1](phase-2.1.md) | 多模型与 Provider    | Registry/Router、Providers 配置、Session/CLI 切换、Responses Provider | 已完成（v0.2.0）         |
-| [Phase 2.2](phase-2.2.md) | 工具 / Workspace     | FileSystem/Terminal、Workspace 锁与 UNSAFE、审批、CLI 闭环            | 已完成（v0.2.0，darwin） |
-| [Phase 2.4](phase-2.4.md) | 持久化与恢复事实     | Journal、Event Log、Projection、UNSAFE、冷启动重建                    | 已完成（v0.2.0，darwin） |
-| [Phase 2.5](phase-2.5.md) | MCP Tools            | SDK/Transport、动态管理、可靠调用、Artifact、Context、CLI             | 已完成（v0.2.0，darwin） |
-| [Phase 2.6](phase-2.6.md) | Agent Skills         | 本地发现、Generation/Registry、激活、资源、脚本预备、Context 与 CLI   | 已完成（v0.2.0，darwin） |
-| [Phase 3.1](phase-3.1.md) | Inbox / Follow-up    | append-only Inbox、Claim/Lease、原子消费、FIFO、重启恢复              | 已完成（darwin）         |
-| [Phase 3.2](phase-3.2.md) | Queue Query / Cancel | 权威队列组合、Inbox CANCELLED、统一取消、CLI 与竞争故障注入           | 已完成（darwin）         |
-| [Phase 3.3](phase-3.3.md) | Steer                | 指定 Execution、Step 边界接受、原子投影、终态 Follow-up 转交          | 已完成（darwin）         |
-| **Phase 2.3**             | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）           |
-| **后续阶段**              | 扩展与可靠运行能力   | Phase 3.4、Memory、Sandbox、多 Agent、Web UI 等                       | 规划（待授权）           |
+| 阶段                                 | 目标                 | 主要交付                                                              | 状态                     |
+| ------------------------------------ | -------------------- | --------------------------------------------------------------------- | ------------------------ |
+| **Phase 0**                          | 工程初始化与架构骨架 | TypeScript/Node.js、质量脚本、目录规范与文档                          | 已完成                   |
+| **Logging 基线**                     | Phase 1 前的统一日志 | Logger、Pino stderr、等级/错误/脱敏与离线测试                         | 已完成                   |
+| [Phase 1.1](phase-1.1.md)            | Model System         | 模型契约、Chat Completions、流式/Tool Calling、并发及日志             | 已完成（v0.1.0）         |
+| [Phase 1.2](phase-1.2.md)            | Tool Runtime         | 工具契约、Registry/Executor、严格 Schema、结果与桥接、取消/超时和并发 | 已完成（v0.1.0）         |
+| [Phase 1.3](phase-1.3.md)            | Agent Loop           | 通用契约、DefaultAgentLoop、流式模型、串行工具、完整上下文            | 已完成（v0.1.0）         |
+| [Phase 1.4](phase-1.4.md)            | Execution Engine     | 任意 Loop 驱动、内存状态/事件/结果、取消及有界快照                    | 已完成（v0.1.0）         |
+| [Phase 1.5](phase-1.5.md)            | Agent Management     | 内存 Session、FIFO、上下文提交、取消和独立事件/结果观察               | 已完成（v0.1.0）         |
+| [Phase 1.6](phase-1.6.md)            | Composition + CLI    | 统一 Service、配置与默认装配、本地 CLI、资源清理和端到端集成          | 已完成（v0.1.0）         |
+| [Phase 2.1](phase-2.1.md)            | 多模型与 Provider    | Registry/Router、Providers 配置、Session/CLI 切换、Responses Provider | 已完成（v0.2.0）         |
+| [Phase 2.2](phase-2.2.md)            | 工具 / Workspace     | FileSystem/Terminal、Workspace 锁与 UNSAFE、审批、CLI 闭环            | 已完成（v0.2.0，darwin） |
+| [Phase 2.4](phase-2.4.md)            | 持久化与恢复事实     | Journal、Event Log、Projection、UNSAFE、冷启动重建                    | 已完成（v0.2.0，darwin） |
+| [Phase 2.5](phase-2.5.md)            | MCP Tools            | SDK/Transport、动态管理、可靠调用、Artifact、Context、CLI             | 已完成（v0.2.0，darwin） |
+| [Phase 2.6](phase-2.6.md)            | Agent Skills         | 本地发现、Generation/Registry、激活、资源、脚本预备、Context 与 CLI   | 已完成（v0.2.0，darwin） |
+| [Phase 3.1](phase-3.1.md)            | Inbox / Follow-up    | append-only Inbox、Claim/Lease、原子消费、FIFO、重启恢复              | 已完成（darwin）         |
+| [Phase 3.2](phase-3.2.md)            | Queue Query / Cancel | 权威队列组合、Inbox CANCELLED、统一取消、CLI 与竞争故障注入           | 已完成（darwin）         |
+| [Phase 3.3](phase-3.3.md)            | Steer                | 指定 Execution、Step 边界接受、原子投影、终态 Follow-up 转交          | 已完成（darwin）         |
+| **Phase 2.3**                        | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）           |
+| [Phase 3.4](phase-3.4-acceptance.md) | Execution Recovery   | 显式恢复、Attempt 投影、取消与安全交接                                | 已完成（darwin）         |
+| **后续阶段**                         | 扩展与可靠运行能力   | Phase 3.5、Memory、Sandbox、多 Agent、Web UI 等                       | 规划（待授权）           |
 
-当前正式发布里程碑为 [Phase 2 / v0.2.0](phase-2.md)，当前开发工作基线另包含 [Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
+当前正式发布里程碑为 [Phase 2 / v0.2.0](phase-2.md)，当前开发工作基线另包含 [Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md)、[Phase 3.3](phase-3.3.md) 和 [Phase 3.4](phase-3.4-acceptance.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
 
 阶段切换需用户明确决定；不要把未来功能当成“顺手实现”。
 
@@ -46,7 +47,7 @@
 | MCP / Skill                    | 外部能力接入和 Skill 执行            | MCP Tools 与本地 Agent Skills 已实现；MCP 高级能力、远程 Skill 管理未实现 |
 | Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | Workspace 已实现；OS Sandbox 未实现                                       |
 | Approval / Governance          | 审批、权限、安全与限制               | 基础审批已实现；不新增 Tool Permission ACL                                |
-| Recovery                       | 执行核实、崩溃恢复与继续推进         | Inbox Projection/Lease 恢复已实现；Execution Recovery 未实现              |
+| Recovery                       | 执行核实、崩溃恢复与继续推进         | Inbox Projection/Lease 恢复已实现；显式 Execution Recovery 已实现         |
 | Agent Loop 扩展                | Planning Loop、多 Agent 等           | 不实现                                                                    |
 | Web UI                         | 图形化入口                           | 不实现                                                                    |
 

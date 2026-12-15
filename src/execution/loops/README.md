@@ -6,7 +6,7 @@ Phase 1.3 的唯一设计依据是 [Agent Loop 技术方案](../../../docs/phase
 
 对外实现 [Harness AgentLoop](../../harness/contracts/agent-loop/README.md)，依赖 Phase 1.1 的 ModelClient 和 Phase 1.2 的 ToolRegistry / ToolExecutor 契约。第三方 Loop 只需满足公共协议，无须继承或复用本实现。当前没有 BasicLoop 别名、generate/stream 模式开关或独立 loop_result 事件。
 
-本模块不创建 Provider、Tool Runtime、Session、Execution/Turn/Step/Attempt，不实现 Execution Engine、持久化存储协议、SSE/Event Bus、审批、Recovery、工具并行或全局限流。Phase 2.4 装配可选 `PersistenceBridge`，仅在模型调用前后提交 `llm/request` / `llm/response` 门槛；Journal、Event Schema、Recovery 与 Projection 仍归 Runtime Persistence。Phase 3.3 只消费 Agent 提供的可选 Step Boundary Hook，不直接访问 Inbox。
+本模块不创建 Provider、Tool Runtime、Session、Execution/Turn/Step/Attempt，不实现 Execution Engine、持久化存储协议、SSE/Event Bus、审批、Recovery 调度、工具并行或全局限流。Phase 2.4 装配可选 `PersistenceBridge`，仅在模型调用前后提交 `llm/request` / `llm/response` 门槛；Journal、Event Schema 与 Projection 归 Runtime Persistence。Phase 3.3 只消费 Agent 提供的可选 Step Boundary Hook，不直接访问 Inbox。
 
 ## 入口与依赖注入
 
@@ -139,3 +139,11 @@ DefaultAgentLoop 声明 `supportsSteer: true`。它只在可以形成后续模�
 Loop 本身没有增加日志构造策略或内容日志；现有 Runtime 能力继续通过统一 Logger 输出诊断到 stderr。Loop 的对外事件是公共调用协议，不是日志或持久化事实。
 
 相关文档：[公共 AgentLoop](../../harness/contracts/agent-loop/README.md)、[Execution](../README.md)、[唯一阶段依据](../../../docs/phase-1.3.md)、[变更时间线](changes.md)。
+
+## Phase 3.4 显式恢复
+
+DefaultAgentLoop.resume 复用 execute，接收已完成消息、待处理响应和工具结果前缀。模型失败单独记为 llm/failed。工具调用随响应固定 Spec、Runtime Meta、Binding provenance 的摘要，交接与实际获取 Lease 时都校验剩余调用。
+
+保留原策略、工具顺序和 Steer 接受边界，避免重复模型响应与工具结果。
+
+每次 llm/request 按模型可见顺序提交工具契约摘要。resume 在交接前获取 Lease，按 allowedNames 和执行作用域核对目录，并持有至执行收尾。同轮重试从已消耗次数开始，下一轮重新计数。若只能返回最终回答，跳过新决策和 Steer 接受，未接受项由原终态流程处理。

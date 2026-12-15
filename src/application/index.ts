@@ -35,3 +35,13 @@ export {
   DefaultAgentApplicationService,
   type DefaultAgentApplicationServiceOptions,
 } from './default-agent-application-service.ts';
+export {
+  hasRecovery,
+  type RecoveryApplicationService,
+} from './agent-application-service.ts';
+export type { RecoveryStart, RecoveryOutcome } from '../agent/index.ts';
+export type {
+  RecoveryRecord,
+  RecoveryState,
+  AttemptProjection,
+} from '../runtime/persistence/index.ts';

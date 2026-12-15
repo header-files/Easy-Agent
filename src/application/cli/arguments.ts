@@ -27,6 +27,7 @@ export const help = `用法：easy-agent chat [选项]
           EASY_AGENT_STREAM、LOG_LEVEL；Provider 字段可引用 \${ENV_NAME}。
 交互命令：/model 查看或切换模型；
           /sessions 列出 Session，/session <id|前缀> 切换（前缀须唯一）；
+          /recover <executionId> 显式恢复，/recovery <recoveryId> [cancel] 查询或取消恢复；
           /executions [id] 查询当前 Session 的历史 Execution；
           /steer <executionId> <instruction> 向运行中 Execution 提交控制输入；
           /queue 查询当前 Session 的运行、排队与 Follow-up；

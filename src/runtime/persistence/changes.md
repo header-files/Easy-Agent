@@ -257,3 +257,17 @@
 - 修改原因：禁止 Registry 在已提交禁用/刷新/删除后继续读取旧 Projection 或发放新 Binding。
 - 影响：无持久化格式变化；既有事务和恢复语义不变。
 - 验证：`tests/skill-runtime.test.ts` 连续刷新失败、冻结、重放及 disable/enable/refresh/remove 回归。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：未完成 Execution 仅投影 INTERRUPTED，未关联单次恢复或 Attempt。
+- 变更后：recovery/created 同一事实同时建立 Recovery 和 RECOVERING。后续 analyzing、planning、executing、blocked、failed、cancelled、completed 按状态机重放。llm/request 和 tool/call 事件 ID 即 Attempt ID，冷启动把未完成尝试投影为 UNKNOWN。verifyRecoveryJournal 在 Commit/Replay Gate 内拒绝未决事务，沿用独占打开时的 Roll Forward。
+- 原因与影响：保留历史与 COMMITTED 单一依据，记录 Context 的提交序号，支持取消优先和多次显式恢复。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 恢复投影与工具事件关联
+
+- 变更前：恢复投影缺少参数、工具阶段和完整目录，历史 Trace 可能被复用 ID 覆盖。
+- 变更后：补齐恢复所需字段，复用 Skill 权威投影，建立调用到结果和审批的事件引用。
+- 原因与影响：支持旧记录只读重建，保持 Journal 操作和提交协议不变。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

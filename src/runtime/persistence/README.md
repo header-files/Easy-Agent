@@ -110,3 +110,11 @@
 - Phase 3.2 仍不自动恢复已创建/启动的 Execution；COMMITTED 后、内存入队前崩溃会保留 CONSUMED + INTERRUPTED。CANCELLED Inbox 与已提交 Execution cancel 重启后不复活，运行中取消意图不承诺跨进程继续。
 - Phase 3.3 复用同一个 `commitSessionEventsAndInbox` 门槛处理三种原子形状：Steer 提交的 `user/control + CREATED`、边界接受的 `steer/accepted + CONSUMED`、终态转交的 `steer/rerouted + 原 CONSUMED + 派生 CREATED`。Coordinator 在 PREPARED 前按类型验证固定关联并保留新增 Inbox ID；Projection 以 `steerResultsByInboxItem` 重建唯一结果。accepted COMMITTED 后崩溃只保留事实并将旧执行标为 INTERRUPTED，不自动继续。
 - §13 真实工具往返/Terminal 清理故障的专项覆盖仍可继续加强。
+
+## Phase 3.4 显式恢复
+
+recovery/created 同一事实同时建立 Recovery 和 RECOVERING。后续 analyzing、planning、executing、blocked、failed、cancelled、completed 按状态机重放。llm/request 和 tool/call 事件 ID 即 Attempt ID，冷启动把未完成尝试投影为 UNKNOWN。verifyRecoveryJournal 在 Commit/Replay Gate 内拒绝未决事务，沿用独占打开时的 Roll Forward。
+
+保留历史与 COMMITTED 单一依据，记录 Context 的提交序号，支持取消优先和多次显式恢复。
+
+llm/request 投影保留参数、工具数量和有序契约摘要。激活记录通过 skillActivations 按 Session 与 Execution 查询。新工具事件使用 invocationId 关联，投影通过 callEventId 和 resultEventId 连接审批与结果。旧串行事实仅关联最近且未闭合的匹配调用。

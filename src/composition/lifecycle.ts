@@ -5,6 +5,8 @@ import {
   hasFollowUp,
   hasQueueControl,
   hasSteer,
+  hasRecovery,
+  type RecoveryApplicationService,
   type AgentApplicationService,
   type McpManagementApplicationService,
   type SkillManagementApplicationService,
@@ -26,13 +28,15 @@ export function manageLifecycle(
     SkillManagementApplicationService &
     FollowUpApplicationService &
     QueueControlApplicationService &
-    SteerApplicationService,
+    SteerApplicationService &
+    RecoveryApplicationService,
 ): ManagedLifecycle<
   McpManagementApplicationService &
     SkillManagementApplicationService &
     FollowUpApplicationService &
     QueueControlApplicationService &
-    SteerApplicationService
+    SteerApplicationService &
+    RecoveryApplicationService
 >;
 export function manageLifecycle(
   delegate: McpManagementApplicationService,
@@ -313,6 +317,44 @@ export function manageLifecycle(
     };
     Object.assign(service, queueControl);
   }
+  if (hasRecovery(delegate)) {
+    const recovery: Omit<
+      RecoveryApplicationService,
+      keyof AgentApplicationService
+    > = {
+      getRecovery(id) {
+        check();
+        return delegate.getRecovery(id);
+      },
+      cancelRecovery(id) {
+        check();
+        return track(delegate.cancelRecovery(id));
+      },
+      recoverExecution(sessionId, executionId) {
+        check();
+        return track(
+          delegate.recoverExecution(sessionId, executionId).then((start) => {
+            if (start.status === 'CREATED') {
+              track(
+                start.completion.then(async ({ execution }) => {
+                  if (!execution) return;
+                  if (closing) {
+                    delegate.cancel(sessionId, executionId);
+                    await execution.result;
+                  } else {
+                    active.set(execution, sessionId);
+                    void execution.result.then(() => active.delete(execution));
+                  }
+                }),
+              );
+            }
+            return start;
+          }),
+        );
+      },
+    };
+    Object.assign(service, recovery);
+  }
   if (hasSteer(delegate)) {
     const steer: Omit<SteerApplicationService, keyof AgentApplicationService> =
       {
@@ -352,7 +394,7 @@ export function manageLifecycle(
       );
       // Operations admitted before close may still be committing persistence.
       // Wait for their own public promises before releasing owned resources.
-      await Promise.allSettled([...operations]);
+      while (operations.size) await Promise.allSettled([...operations]);
       if (failed || results.some((result) => result.status === 'rejected'))
         throw new Error('Application shutdown could not complete cleanly.');
     },

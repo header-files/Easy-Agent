@@ -1,3 +1,12 @@
+import { createHash } from 'node:crypto';
+import type { ResumePoint } from '../recovery/analyze.ts';
+import { GuardedToolExecutor } from '../../runtime/tool/guarded-tool-executor.ts';
+import {
+  bindingProvenance,
+  bindingRuntimeMeta,
+} from '../../runtime/tool/default-tool-registry.ts';
+import { stableStringify } from '../../runtime/persistence/durable-fs.ts';
+import type { ToolCatalog } from '../../harness/contracts/tool/index.ts';
 import {
   ModelError,
   type ModelClient,
@@ -37,6 +46,46 @@ import {
   copyToolResult,
   invalidResponse,
 } from './snapshots.ts';
+
+function contract(tools: ToolCatalog, name: string) {
+  const tool = tools.get(name);
+  if (!tool) return null;
+  if (!bindingRuntimeMeta(tool)?.recoveryRevision && !bindingProvenance(tool))
+    return null;
+  const definition = {
+    spec: tool.spec,
+    meta: bindingRuntimeMeta(tool) ?? null,
+    binding: bindingProvenance(tool) ?? null,
+  };
+  return createHash('sha256').update(stableStringify(definition)).digest('hex');
+}
+
+function matches(
+  tools: ToolCatalog,
+  cursor: ResumePoint,
+  definitions: readonly { name: string }[],
+) {
+  const catalog = cursor.toolContracts;
+  if (
+    catalog &&
+    (catalog.length !== definitions.length ||
+      definitions.some((tool, i) => catalog[i] !== contract(tools, tool.name)))
+  )
+    return false;
+  const calls = cursor.response?.message.toolCalls ?? [];
+  return calls.every((call, index) => {
+    if (index < cursor.completedTools.length) return true;
+    const tool = tools.get(call.name);
+    return (
+      tool !== undefined &&
+      definitions.some((d) => d.name === call.name) &&
+      cursor.contracts[index] === contract(tools, call.name) &&
+      (!cursor.retryTool ||
+        index !== cursor.completedTools.length ||
+        bindingRuntimeMeta(tool)?.recoverySafety === 'RETRYABLE')
+    );
+  });
+}
 
 interface Counts {
   modelCalls: number;
@@ -87,9 +136,65 @@ export class DefaultAgentLoop implements AgentLoop {
     return controlledRun(context, (control) => this.execute(context, control));
   }
 
+  usesJournal(bridge: PersistenceBridge) {
+    return (
+      this.persistence === bridge &&
+      this.toolExecutor instanceof GuardedToolExecutor &&
+      this.toolExecutor.usesJournal(bridge)
+    );
+  }
+
+  /** Same policy and gates, with the committed prefix supplied only by Recovery. */
+  async resume(
+    cursor: ResumePoint,
+    bridge: PersistenceBridge,
+    context: AgentLoopContext,
+  ) {
+    if (!this.usesJournal(bridge)) return undefined;
+    // Hold the verified Lease through Journal commit and the resumed stream.
+    let lease: ToolBindingLease | undefined;
+    if (cursor.finishOnly && !cursor.finalResponse) return undefined;
+    if (!cursor.finishOnly) {
+      try {
+        lease = acquireToolBindings(this.toolRegistry);
+        const input = prepare(
+          context,
+          lease,
+          this.executionContext?.toolScope(context),
+        );
+        if (
+          cursor.retriesUsed > input.options.maxModelRetries ||
+          !matches(lease, cursor, input.definitions)
+        )
+          throw new Error('Unverified binding.');
+      } catch {
+        await lease?.release();
+        if (!cursor.finalResponse) return undefined;
+        // No new decision is possible with a changed catalog. The ordinary
+        // terminal path reroutes unaccepted steers without claiming them here.
+        lease = undefined;
+      }
+    }
+    const loop: AgentLoop = {
+      supportsSteer: true,
+      run: (ctx) =>
+        controlledRun(ctx, (control) =>
+          this.execute(ctx, control, cursor, lease),
+        ),
+    };
+    return {
+      loop,
+      release: async () => {
+        await lease?.release();
+      },
+    };
+  }
+
   private async *execute(
     context: AgentLoopContext,
     control: LoopControl,
+    cursor?: ResumePoint,
+    verified?: ToolBindingLease,
   ): AsyncGenerator<AgentLoopEvent> {
     const persistenceMeta = {
       ...(context.metadata?.sessionId === undefined
@@ -104,40 +209,73 @@ export class DefaultAgentLoop implements AgentLoop {
       control.check();
       // AsyncIterable laziness makes this the actual execution start. Acquire
       // spec, handler and resource generations before the first model request.
-      bindings = acquireToolBindings(this.toolRegistry);
+      const finishOnly = cursor !== undefined && !verified;
+      bindings =
+        verified ??
+        (finishOnly
+          ? { list: () => [], get: () => undefined, release() {} }
+          : acquireToolBindings(this.toolRegistry));
       const toolExecutor =
         this.toolExecutor.bind?.(bindings) ?? this.toolExecutor;
       const input = prepare(
-        context,
+        finishOnly
+          ? {
+              ...context,
+              config: { ...context.config, tools: { allowedNames: [] } },
+            }
+          : context,
         bindings,
-        this.executionContext?.toolScope(context),
+        finishOnly ? {} : this.executionContext?.toolScope(context),
       );
+      if (cursor) {
+        if (!finishOnly && !matches(bindings, cursor, input.definitions))
+          throw new Error('Recovery tool binding changed.');
+        input.messages.push(
+          ...cursor.messages.map((message) => copyMessage(message)),
+        );
+      }
       const prepared = {
+        bindings,
         ...input,
-        capabilities: this.modelCapabilities.resolve(input.model),
+        capabilities: finishOnly
+          ? undefined
+          : this.modelCapabilities.resolve(input.model),
         signal: control.signal,
         protectedMessages: () =>
           this.executionContext?.protectedMessages(context) ?? [],
       };
       control.check();
       const counts: Counts = { modelCalls: 0, modelRetries: 0, toolCalls: 0 };
-      let modelCallIndex = 0;
+      let modelCallIndex = cursor?.modelCallIndex ?? 0;
+      let pending = cursor?.response;
       yield { type: 'loop_start' };
       while (true) {
         control.check();
-        await this.acceptSteers(context, prepared, control);
-        modelCallIndex++;
-        const response = yield* this.modelRound(
-          prepared,
-          modelCallIndex,
-          counts,
-          control,
-          persistenceMeta,
-        );
+        const prefix = pending ? cursor!.completedTools : [];
+        if (!pending) {
+          await this.acceptSteers(context, prepared, control);
+          modelCallIndex++;
+        }
+        const response: ModelResponse =
+          pending ??
+          (yield* this.modelRound(
+            prepared,
+            modelCallIndex,
+            counts,
+            control,
+            persistenceMeta,
+            cursor && modelCallIndex === cursor.modelCallIndex + 1
+              ? cursor.retriesUsed
+              : 0,
+          ));
+        pending = undefined;
         const calls = response.message.toolCalls ?? [];
         if (response.finishReason === 'stop' && calls.length === 0) {
           prepared.messages.push(copyMessage(response.message));
-          if ((await this.acceptSteers(context, prepared, control)) > 0) {
+          if (
+            !finishOnly &&
+            (await this.acceptSteers(context, prepared, control)) > 0
+          ) {
             continue;
           }
           control.finish();
@@ -166,10 +304,14 @@ export class DefaultAgentLoop implements AgentLoop {
         }
         if (response.finishReason !== 'tool_calls' || calls.length === 0)
           return invalidResponse();
-        if (calls.some((call) => !prepared.allowedNames.has(call.name)))
+        const remaining = calls.slice(prefix.length);
+        if (remaining.some((call) => !prepared.allowedNames.has(call.name)))
           throw new Error('Model requested a tool outside the allowed scope.');
         prepared.messages.push(copyMessage(response.message));
-        for (const call of calls) {
+        prepared.messages.push(
+          ...prefix.map((message) => copyMessage(message)),
+        );
+        for (const call of remaining) {
           control.check();
           control.setPhase('tool');
           yield { type: 'tool_start', modelCallIndex, call: { ...call } };
@@ -206,7 +348,7 @@ export class DefaultAgentLoop implements AgentLoop {
         }
       }
     } finally {
-      await bindings?.release();
+      if (!cursor) await bindings?.release();
       control.dispose();
     }
   }
@@ -244,7 +386,7 @@ export class DefaultAgentLoop implements AgentLoop {
   }
 
   private async persistGate(
-    type: 'llm/request' | 'llm/response',
+    type: 'llm/request' | 'llm/response' | 'llm/failed',
     payload: unknown,
     meta: { sessionId?: string; executionId?: string },
   ): Promise<void> {
@@ -277,17 +419,21 @@ export class DefaultAgentLoop implements AgentLoop {
 
   private async *modelRound(
     prepared: ReturnType<typeof prepare> & {
-      capabilities: ModelCapabilities;
+      bindings: ToolCatalog;
+      capabilities: ModelCapabilities | undefined;
       protectedMessages: () => readonly SystemMessage[];
     },
     modelCallIndex: number,
     counts: Counts,
     control: LoopControl,
     persistenceMeta: { sessionId?: string; executionId?: string },
+    retriesUsed: number,
   ): AsyncGenerator<AgentLoopEvent, ModelResponse> {
-    for (let retry = 0; ; retry++) {
+    if (!prepared.capabilities) return invalidResponse();
+    for (let retry = retriesUsed; ; retry++) {
       control.setPhase('model');
       control.check();
+      let requested = false;
       let exposed = false;
       let started = false;
       let response: ModelResponse | undefined;
@@ -333,12 +479,21 @@ export class DefaultAgentLoop implements AgentLoop {
             model: request.model,
             messages: request.messages,
             tools: request.tools,
+            ...(this.persistence && this.usesJournal(this.persistence)
+              ? {
+                  toolContracts: request.tools.map((tool) =>
+                    contract(prepared.bindings, tool.name),
+                  ),
+                }
+              : {}),
             ...(request.parameters === undefined
               ? {}
               : { parameters: request.parameters }),
           },
           persistenceMeta,
         );
+        requested = true;
+        control.check();
         const iterable = this.modelClient.stream(request, {
           signal: prepared.signal,
           ...(prepared.options.modelTimeoutMs === undefined
@@ -401,11 +556,21 @@ export class DefaultAgentLoop implements AgentLoop {
           }
         }
         if (!started || !response) return invalidResponse();
+        requested = false;
         await this.persistGate(
           'llm/response',
           {
             modelCallIndex,
             finishReason: response.finishReason,
+            ...(this.persistence &&
+            response.message.toolCalls &&
+            this.usesJournal(this.persistence)
+              ? {
+                  contracts: response.message.toolCalls.map((call) =>
+                    contract(prepared.bindings, call.name),
+                  ),
+                }
+              : {}),
             message: {
               role: 'assistant',
               content:
@@ -429,14 +594,19 @@ export class DefaultAgentLoop implements AgentLoop {
         return response;
       } catch (error) {
         control.check();
-        if (
-          !(error instanceof ModelError) ||
-          error.code === 'aborted' ||
-          !error.retryable ||
-          exposed ||
-          retry >= prepared.options.maxModelRetries
-        )
-          throw error;
+        const canRetry =
+          error instanceof ModelError &&
+          error.code !== 'aborted' &&
+          error.retryable &&
+          !exposed &&
+          retry < prepared.options.maxModelRetries;
+        if (requested)
+          await this.persistGate(
+            'llm/failed',
+            { modelCallIndex, retry: canRetry },
+            persistenceMeta,
+          );
+        if (!canRetry) throw error;
         counts.modelRetries++;
       }
     }

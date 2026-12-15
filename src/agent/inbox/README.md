@@ -42,7 +42,7 @@ Steer 提交以一个 PREPARED 固化 `user/control + STEER CREATED`，只表示
 - `CONSUMED` 不再消费；已存在的 `sourceInboxItemId` 不再创建 Execution。
 - `CANCELLED` 不再 Claim、续租、释放或消费；旧 Phase 3.1 日志没有该事实时继续按原三态重放。
 
-若进程在原子创建 COMMITTED 后、交给内存 Scheduler 前退出，重启只看到一个 `CONSUMED` Item 和一个 `INTERRUPTED` Execution；本阶段不自动继续它，避免提前实现 Phase 3.4 Execution Recovery。
+若进程在原子创建 COMMITTED 后、交给内存 Scheduler 前退出，重启只看到一个 `CONSUMED` Item 和一个 `INTERRUPTED` Execution；本阶段不自动继续它，原 ID 可由 Session 显式恢复。
 
 ## 入口与验证
 
@@ -54,6 +54,14 @@ Steer 提交以一个 PREPARED 固化 `user/control + STEER CREATED`，只表示
 
 定向测试：`node --test tests/phase-3.1-inbox.test.ts tests/phase-3.2-queue-cancel.test.ts tests/phase-3.3-steer.test.ts`。除既有原子消费/取消矩阵外，还覆盖模型与工具运行窗口、Accept/Cancel 和 Accept/终态竞争、PREPARED/COMMITTED Roll Forward、终态转交、重启对账及去重。
 
-Phase 3.3 已完成；Phase 3.4 Execution Recovery 未实现。COMMITTED 后、Scheduler 入队前崩溃的 Execution 仍只标记 `INTERRUPTED`，已接受事实可重放但不会自动恢复旧 Execution。
+COMMITTED 后、Scheduler 入队前崩溃的 Execution 仍只标记 `INTERRUPTED`，已接受事实可重放但不会自动恢复旧 Execution。
 
 Consumer 冷启动或终态对账遇到旧进程持有、尚未到期的 Steer Lease 时，不抢占该 Lease；`nextClaimableAt()` 会为终态目标上的 PENDING / 本 Owner CLAIMED / 他方未到期 Lease 安排同 Session 重试。到期后新 Owner 才能重新 Claim 并完成唯一 reroute，避免 Steer 永久停在 CLAIMED。目标取消请求生效后不再 `steer/accepted`；接受事务与取消竞争时以 `canAcceptSteer` 预条件拒绝 PREPARED，遗留 Steer 由终态对账转 Follow-up。
+
+## Phase 3.4 显式恢复
+
+显式恢复固定 sourceInboxItemId，按顺序重建 steer/accepted 消息。未接受输入继续由原边界和终态转交机制处理。
+
+保持原消费事务和租约语义，避免重新 Claim 或追加重复的 accepted。
+
+Follow-up 与 Steer 的 CREATED 保存提交时的 loop 标记。转交和消费都沿用该快照，写入 execution/created。旧快照缺少标记时不推断默认策略。

@@ -15,6 +15,7 @@ import {
   hasMcpManagement,
   hasQueueControl,
   hasSteer,
+  hasRecovery,
   hasSkillManagement,
   type AgentApplicationService,
   type DiscoveredSkillInfo,
@@ -963,7 +964,7 @@ export async function runCli(
         `Easy Agent — OS=${process.platform} shell=${application.service.getTerminalShell()}\n`,
       );
       output.write(
-        '命令：/sessions、/session、/executions、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
+        '命令：/sessions、/session、/executions、/recover、/recovery、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
       );
       if (!state.workspaceId) {
         output.write(
@@ -984,6 +985,7 @@ export async function runCli(
       const executeTurn = async (
         line: string,
         explicitSkillId?: string,
+        resumed?: SessionExecution,
       ): Promise<void> => {
         let finishControl!: () => void;
         const controlFinished = new Promise<void>((resolve) => {
@@ -1015,7 +1017,8 @@ export async function runCli(
         try {
           const service = application!.service;
           const execution =
-            explicitSkillId === undefined
+            resumed ??
+            (explicitSkillId === undefined
               ? service.submit(state.sessionId, line)
               : hasSkillManagement(service)
                 ? service.submitWithSkill(
@@ -1025,7 +1028,7 @@ export async function runCli(
                   )
                 : (() => {
                     throw new AgentApplicationError('operation_failed');
-                  })();
+                  })());
           active = { sessionId: state.sessionId, execution };
           cancelRequested = false;
           controlLoop = (async () => {
@@ -1195,6 +1198,7 @@ export async function runCli(
                   `${execution.executionId} status=${execution.status}` +
                     `${execution.interrupted ? ' interrupted' : ''}` +
                     `${execution.model ? ` model=${execution.model}` : ''}` +
+                    `${execution.recoveryIds ? ' recoveries=' + execution.recoveryIds.join(',') : ''}` +
                     `${execution.input !== undefined ? `\ninput: ${execution.input}` : ''}` +
                     `${execution.result !== undefined ? `\nresult: ${JSON.stringify(execution.result)}` : ''}` +
                     `${execution.error !== undefined ? `\nerror: ${JSON.stringify(execution.error)}` : ''}\n`,
@@ -1224,6 +1228,77 @@ export async function runCli(
           }
           continue;
         }
+        if (/^\/(recover|recovery)(\s|$)/u.test(command)) {
+          const service = application.service;
+          const [action, id, operation, extra] = command.split(/\s+/u);
+          if (
+            !hasRecovery(service) ||
+            !id ||
+            extra ||
+            (operation && (operation !== 'cancel' || action !== '/recovery'))
+          ) {
+            error.write(
+              '用法：/recover <executionId> 或 /recovery <recoveryId> [cancel]。\n',
+            );
+            continue;
+          }
+          try {
+            if (action === '/recovery') {
+              const record = service.getRecovery(id);
+              if (!record || record.sessionId !== state.sessionId)
+                output.write('NOT_FOUND\n');
+              else if (operation)
+                output.write(
+                  (await service.cancelRecovery(id))
+                    ? 'CANCELLED\n'
+                    : 'ALREADY_TERMINAL\n',
+                );
+              else output.write(JSON.stringify(record) + '\n');
+              continue;
+            }
+            const start = await service.recoverExecution(state.sessionId, id);
+            if (start.status !== 'CREATED') {
+              output.write(start.status + '\n');
+              continue;
+            }
+            output.write(
+              'Recovery ' +
+                start.recoveryId +
+                ' CREATED，输入 /recovery cancel 可取消本次恢复。\n',
+            );
+            const stop = start.completion.then(
+              () => {},
+              () => {},
+            );
+            const commandLine = await source.nextUntil(stop);
+            if (commandLine && !commandLine.done) {
+              const line = commandLine.value.trim();
+              if (
+                line === '/recovery cancel' ||
+                line === '/recovery ' + start.recoveryId + ' cancel'
+              )
+                await service.cancelRecovery(start.recoveryId);
+              else if (
+                line === '/cancel execution ' + id &&
+                hasQueueControl(service)
+              )
+                await service.cancelExecution(state.sessionId, id);
+              else source.unread(commandLine.value);
+            }
+            const { recovery, execution } = await start.completion;
+            output.write(
+              'Recovery ' +
+                recovery.state +
+                ' ' +
+                (recovery.reason ?? recovery.resumePoint ?? '') +
+                '\n',
+            );
+            if (execution) await executeTurn('', undefined, execution);
+          } catch (cause) {
+            reportFailure(cause, error);
+          }
+          continue;
+        }
         if (command === '/queue') {
           if (!hasQueueControl(application.service)) {
             error.write('当前应用不支持队列查询。\n');
@@ -1234,7 +1309,7 @@ export async function runCli(
             output.write(`queue consistency=${queue.consistency}\n`);
             output.write(
               queue.runningExecution
-                ? `RUNNING ${queue.runningExecution.executionId}${queue.runningExecution.sourceInboxItemId ? ` source=${queue.runningExecution.sourceInboxItemId}` : ''}\n`
+                ? `${queue.runningExecution.state} ${queue.runningExecution.executionId}${queue.runningExecution.sourceInboxItemId ? ` source=${queue.runningExecution.sourceInboxItemId}` : ''}\n`
                 : 'RUNNING (无)\n',
             );
             output.write(
@@ -1459,7 +1534,7 @@ export async function runCli(
         }
         if (command.startsWith('/')) {
           error.write(
-            '未知交互命令。可使用 /sessions、/session、/executions、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new 或 /exit。\n',
+            '未知交互命令。可使用 /sessions、/session、/executions、/recover、/recovery、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new 或 /exit。\n',
           );
           continue;
         }

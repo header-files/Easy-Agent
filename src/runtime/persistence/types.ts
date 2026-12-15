@@ -1,3 +1,4 @@
+import type { RecoveryState } from './recovery-projection.ts';
 /** Schema version for journal / event / registry records. */
 export const PERSISTENCE_SCHEMA_VERSION = 1;
 
@@ -99,6 +100,9 @@ export type SessionEventType =
   | 'execution/failed'
   | 'execution/cancelled'
   | 'execution/interrupted_detected'
+  | 'execution/cancel_requested'
+  | 'llm/failed'
+  | `recovery/${Lowercase<RecoveryState>}`
   | 'user/message'
   | 'user/control'
   | 'steer/accepted'

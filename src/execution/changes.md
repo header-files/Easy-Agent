@@ -91,3 +91,17 @@ Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 - 变更后：移除 include 能力；ExecutionContextProvider 只能通过 `forceExclude` 收窄模型工具目录。
 - 修改原因：保持 Phase 1.3 Tool Selection 公共契约，尤其禁止 Workspace 写工具仅因 Skill Binding 而变为模型可见。
 - 验证：Skill 端到端测试在选中 Skill 且 allowlist 仅含 `read_file` 时，模型只得到 `read_file`，用户显式激活仍正常注入 Instructions。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：只有新请求入口，Loop 无法复用中断前的部分轮次。
+- 变更后：[Recovery](recovery/README.md) 分析已提交事实并生成继续位置。RECOVERING 属于持久化投影，Engine 继续使用既有四态和原 ID。
+- 原因与影响：防止恢复重复生成已完成的响应或重新执行工具，保留 Engine 与 Loop 的分工。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 恢复交接校验
+
+- 变更前：仅检查剩余工具调用，缺少轮次预算和完整目录核对。
+- 变更后：把策略核查、依赖检查和已消耗预算纳入恢复计划。
+- 原因与影响：防止增加工具能力、额外模型重试或已提交回答丢失。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

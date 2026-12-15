@@ -151,3 +151,11 @@ Schema 行为依据：[Ajv options](https://ajv.js.org/options.html)、[Schema m
 - `list_directory`：Node 无法按目录 fd `scandir`，故 `openDirRead` 持句柄，`readdir(path)` 前后及每个子项 `lstat` 前后用 `dev`/`ino` 校验路径仍指向同一目录；替换为区外符号链接则失败关闭。无 `openat` 时子项检查—使用仍有残留 TOCTOU；Windows Junction 需原生再验。
 - `TerminalExecutor`（POSIX）：`detached` 自有进程组；Shell `exit` 后轮询组内是否仍有成员，空闲后才返回；超时/取消则杀组，仍存活则 UNSAFE。脱离进程组的 daemon 仍无法保证。Windows 树检测为 best-effort。
 - 详见 [Phase 2.2](../../../docs/phase-2.2.md) 与 [changes.md](changes.md)。
+
+## Phase 3.4 显式恢复
+
+ToolRuntimeMeta.recoverySafety 仅允许在无需审批、只读且无自报调用阶段的注册上显式声明 RETRYABLE。内置 read_file 与 list_directory 启用。GuardedToolExecutor 在 tool/call 固定声明，动态来源不继承。参数校验失败也记录未调用的结果。
+
+未知写入、Terminal、MCP 和普通外部工具默认阻止恢复。既有审批、锁、超时和 UNSAFE 机制不变。
+
+静态工具用 recoveryRevision 声明实现版本。文件工具使用 filesystem-v1，Terminal 的版本包含 Shell，MCP 通过 Binding 来源和 Generation 核验。版本仅用于身份校验，不能赋予重试资格。每次 execute 生成 invocationId，随校验失败结果、调用、审批、派发与结果事件持久化。

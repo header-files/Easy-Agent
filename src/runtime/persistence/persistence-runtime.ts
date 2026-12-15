@@ -1,3 +1,4 @@
+import { interruptAttempts } from './recovery-projection.ts';
 import { PersistenceError } from './errors.ts';
 import type { ArtifactReference } from '../../harness/contracts/artifact/index.ts';
 import { normalizeToolResultData } from '../tool/tool-result-data.ts';
@@ -77,7 +78,7 @@ export interface PersistenceRuntime {
     workspaceDrafts: readonly WorkspaceRecordDraft[],
     hooks?: DurableFsHooks,
   ): Promise<CommitOutcome>;
-  refreshProjections(): Promise<ProjectionState>;
+  refreshProjections(requireSettledJournal?: boolean): Promise<ProjectionState>;
   listArtifactOrphans(): Promise<readonly ArtifactReference[]>;
   dispose(): Promise<void>;
 }
@@ -246,6 +247,9 @@ export async function openPersistenceRuntime(
     const applyProjectionState = (next: ProjectionState): void => {
       projections.sessions.clear();
       for (const [k, v] of next.sessions) projections.sessions.set(k, v);
+      projections.recoveries.clear();
+      for (const [id, value] of next.recoveries)
+        projections.recoveries.set(id, value);
       projections.executions.clear();
       for (const [k, v] of next.executions) projections.executions.set(k, v);
       projections.executionByInboxItem.clear();
@@ -314,6 +318,7 @@ export async function openPersistenceRuntime(
           continue;
         }
         if (
+          execution.status === 'RECOVERING' ||
           execution.status === 'COMPLETED' ||
           execution.status === 'FAILED' ||
           execution.status === 'CANCELLED'
@@ -330,6 +335,7 @@ export async function openPersistenceRuntime(
           coldInterruptPending.delete(executionId);
           continue;
         }
+        interruptAttempts(execution);
         execution.status = 'INTERRUPTED';
         execution.interrupted = true;
         execution.needsInterruptPersist = true;
@@ -389,7 +395,7 @@ export async function openPersistenceRuntime(
             hooks,
           ),
         ),
-      async refreshProjections() {
+      async refreshProjections(requireSettledJournal = false) {
         return ioGate.withReplay(async () => {
           const latest = await journal.readAll();
           const committed = new Set(
@@ -397,6 +403,18 @@ export async function openPersistenceRuntime(
               .filter((item) => item.state === 'COMMITTED')
               .map((item) => item.transactionId),
           );
+          // Startup already rolled forward all PREPARED transactions. A new
+          // uncertain commit must stay frozen until the next exclusive open.
+          if (
+            requireSettledJournal &&
+            (coordinator.isJournalFrozen() ||
+              latest.records.some(
+                (item) =>
+                  item.state === 'PREPARED' &&
+                  !committed.has(item.transactionId),
+              ))
+          )
+            throw new PersistenceError('commit_uncertain');
           const next = await replayProjections(layout, committed);
           await verifyProjectionArtifacts(artifacts, next);
           reapplyColdInterrupts(next);

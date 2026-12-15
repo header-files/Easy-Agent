@@ -95,7 +95,7 @@ Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManageme
 
 ## 后续实现范围
 
-HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Phase 3.3 已完成；Phase 3.4 Execution Recovery 尚未实现。
+HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。
 
 ## 协作与边界
 
@@ -114,3 +114,11 @@ HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。Phase
 - [工程与文档规范](../../docs/conventions.md)
 - [当前阶段范围](../../docs/phase-2.5.md)
 - [本模块变更时间线](changes.md)
+
+## Phase 3.4 显式恢复
+
+可选 RecoveryApplicationService 通过 hasRecovery 检测。recoverExecution(sessionId, executionId) 返回 CREATED 和 recoveryId 或拒绝原因。等待 completion 得到 recovery 及交接成功后的 execution，另行等待 execution.result 获取最终结果。getRecovery(recoveryId) 查询单次记录，cancelRecovery(recoveryId) 仅取消该次恢复。cancelExecution(sessionId, executionId) 可终止整个恢复目标。getExecution 返回 attempts 与 recoveryIds。
+
+允许调用方分别观察恢复状态和 Execution 终态，兼容旧 Service。
+
+getSessionQueue 的 runningExecution.state 在恢复占槽时为 RECOVERING。需要继续决策而原模型不在目录中时返回 BLOCKED 和 MODEL_UNAVAILABLE。MCP Trace 通过已投影的调用事件关联审批、结果和 Artifact。

@@ -71,3 +71,17 @@
 - 阶段边界：未实现 Phase 3.2 队列增强、Phase 3.3 Steer 或 Phase 3.4 Execution Recovery。
 - 验证：`tests/phase-3.1-inbox.test.ts`，以及全仓 typecheck/build/test 回归。
 - 现行说明：[README.md](README.md)
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：中断后已消费输入仅保留关联和接受记录。
+- 变更后：显式恢复固定 sourceInboxItemId，按顺序重建 steer/accepted 消息。未接受输入继续由原边界和终态转交机制处理。
+- 原因与影响：保持原消费事务和租约语义，避免重新 Claim 或追加重复的 accepted。Inbox 实现未修改。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · Follow-up 策略快照
+
+- 变更前：消费创建 Execution 时丢失了 Loop 类型。
+- 变更后：从 Inbox 创建、终态转交到消费全程保留原标记。
+- 原因与影响：自定义策略在入队前中断也能被识别，消费幂等键与 accepted 事务不变。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

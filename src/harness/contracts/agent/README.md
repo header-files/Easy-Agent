@@ -87,6 +87,10 @@ async function submitLocally(manager: AgentManager) {
 
 实际实例化、队列和缓存实现见 [Agent 模块](../../../agent/README.md)，不在 Harness 提供占位管理服务。
 
+## Phase 3.4 显式恢复
+
+FollowUpExecutionSnapshot.loop 可为 default 或 custom。兼容旧快照时允许缺失，恢复不得将缺失解释成 default。SessionSchedulerSnapshot.runningExecution.state 在恢复持有原活动槽时为 RECOVERING。
+
 ## 验证与非目标
 
 `tests/agent-management-contracts.test.ts` 验证六接口、只读句柄、同步 submit 返回形态、结果与事件的独立类型、部分配置以及无模型/工具的 CustomLoop。类型/契约测试不替代 Agent 实现的 FIFO、并发和缓冲验收。

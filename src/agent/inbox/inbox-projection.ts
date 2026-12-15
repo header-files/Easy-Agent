@@ -35,6 +35,8 @@ function executionSnapshot(
   try {
     return Object.freeze({
       input: content,
+      loop:
+        payload.loop === 'default' ? ('default' as const) : ('custom' as const),
       config: resolveConfig({}, configSnapshot(config, false)),
       ...(explicitActivationId === undefined ? {} : { explicitActivationId }),
     });

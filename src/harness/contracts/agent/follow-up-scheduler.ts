@@ -5,6 +5,8 @@ import type { SessionSubmitOptions } from './session-options.ts';
 
 /** Submission facts frozen when a Follow-up enters the durable Inbox. */
 export interface FollowUpExecutionSnapshot {
+  /** Strategy identity captured before Inbox persistence. Absent in legacy facts. */
+  readonly loop?: 'default' | 'custom';
   readonly input: string;
   readonly config: AgentLoopContext['config'];
   readonly explicitActivationId?: string;

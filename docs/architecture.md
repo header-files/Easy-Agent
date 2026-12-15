@@ -56,7 +56,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 ### 2.2 Agent
 
-负责 Session 管理、输入接收及 Execution 协调。Phase 1.5 在 AgentManager/SessionAgent 中提供内存 Session 生命周期、上下文及每 Session FIFO；Phase 3.1 增加持久化 Inbox Projection、Claim/Lease 与 Follow-up Consumer；Phase 3.2 在同一 FIFO/Inbox 上增加只读 Queue Snapshot、`CANCELLED` 终态及确认式取消；Phase 3.3 在同一 Inbox/Session 生命周期临界区接收指定目标的 Steer，并在终态目标上可靠转为 Follow-up。以上均不引入独立全局 Scheduler；Execution Recovery 仍待后续授权。
+负责 Session 管理、输入接收及 Execution 协调。Phase 1.5 在 AgentManager/SessionAgent 中提供内存 Session 生命周期、上下文及每 Session FIFO；Phase 3.1 增加持久化 Inbox Projection、Claim/Lease 与 Follow-up Consumer；Phase 3.2 在同一 FIFO/Inbox 上增加只读 Queue Snapshot、`CANCELLED` 终态及确认式取消；Phase 3.3 在同一 Inbox/Session 生命周期临界区接收指定目标的 Steer，并在终态目标上可靠转为 Follow-up。以上均不引入独立全局 Scheduler；Phase 3.4 显式恢复共用原 Session 活动槽和终态提交规则。
 
 SessionAgent 是 Engine 事件流的内部唯一消费者，任务从 submit 同步入队后独立推进；外部观察流单次消费、缓存有界，其关闭或溢出不取消/阻塞执行。任务开始时读取最新已提交上下文，仅成功且存在 updatedContext 时整体提交，再结算独立 result、放行下一项。
 
@@ -113,6 +113,8 @@ Phase 3.2 Queue View 是 Application 的只读组合模型：Inbox 状态来自 
 
 Phase 3.3 Steer 必须绑定 `targetExecutionId`。`user/control + STEER CREATED` 记录发送事实；只有 DefaultAgentLoop 在下一次模型决策前的 Step Boundary 才 Claim，并以单一 Journal 事务提交 `steer/accepted + STEER CONSUMED`，COMMITTED 后把控制文本作为普通 user message 加入后续派生上下文。模型或工具运行中不抢占。Execution 终态提交与接受共享 Session 生命周期临界区；终态先赢时原子提交 `steer/rerouted + 原 STEER CONSUMED + 派生 FOLLOW_UP CREATED`，再复用既有 Consumer/FIFO。自定义 Loop 必须显式声明并调用可选 Hook，否则运行中 Steer 明确拒绝。
 
+Phase 3.4 在持久化投影中加入 RECOVERING。SessionRecovery 通过 Session Lifecycle 串行裁决每次恢复的创建、推进、取消与交接。只有显式请求可以恢复原 Execution。已提交的取消优先，已推进的 Session 历史和不确定的副作用阻止恢复。Execution 层按 modelCallIndex 和串行工具位置重建 Step，以请求或调用的事件 ID 区分 Attempt。Follow-up 与普通提交保留 Loop 身份。Queue View 用 RECOVERING 表达恢复占槽。需要继续决策时先核验原模型和有效工具目录，交接期间固定工具租约。原 Engine 流惰性挂载，recovery/completed 可靠提交后才消费。详见 [恢复与验收](phase-3.4-acceptance.md)。
+
 ## 5. Phase 1.6：当前工程目录与能力边界
 
 通用 Runtime 调用 Observer 在外部调用前提交 tool/invocation 阶段；结果 Outcome 与 tool/result 共同提交。持久化 Projection/Trace 按明确阶段分类，不用结果缺失推断外部副作用。MCP HTTP fetch 边界限制解压后 body/SSE 事件，结果和工具定义在复制前限制容量；这些机制不进入 Harness 的协议无关契约。
@@ -146,6 +148,7 @@ easy-agent/
 │   │   └── cli/                   # 本地终端适配与可执行入口
 │   ├── agent/                     # 内存 Session 管理与就近文档
 │   ├── execution/
+│   │   ├── recovery/              # 显式恢复分析和计划
 │   │   ├── loops/                 # 既有 DefaultAgentLoop
 │   │   └── engine/                # DefaultExecutionEngine 与就近文档
 │   ├── harness/
@@ -229,7 +232,6 @@ Session Event Log、Workspace Registry 与 MCP Registry 的物理读写唯一归
    application/sdk/              # SDK 入口
    agent/inbox/                  # Follow-up / Steer
    agent/scheduler/              # 排队与调度
-   execution/recovery/           # 恢复
    harness/context/              # Context Management
    harness/extension/            # Extension System
    harness/governance/           # Governance

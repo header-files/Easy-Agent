@@ -1,3 +1,7 @@
+import type { ResumePoint } from '../execution/recovery/analyze.ts';
+import { SessionRecovery } from './session-recovery.ts';
+import { DefaultAgentLoop } from '../execution/loops/index.ts';
+import type { ExecutionProjection } from '../runtime/persistence/index.ts';
 import type {
   SessionAgent,
   SessionExecution,
@@ -71,12 +75,16 @@ interface Submission {
   cancelPersisted: boolean;
   explicitActivationId?: string;
   sourceInboxItemId?: string;
+  resumedStream?: AsyncIterable<ExecutionEvent>;
+  releaseRecovery?: () => Promise<void>;
+  cancelCommit?: Promise<boolean>;
 }
 
 /** Session-owned scheduling, independent from whether any observer consumes events. */
 export class DefaultSessionAgent
   implements SessionAgent, SessionQueueController
 {
+  readonly recovery: SessionRecovery | undefined;
   private readonly id: string;
   private readonly engine: ExecutionEngine;
   private readonly loop: AgentLoop;
@@ -110,6 +118,20 @@ export class DefaultSessionAgent
     this.loop = loop;
     this.workspaceId = options.workspaceId;
     this.persistence = options.persistence;
+    if (this.persistence)
+      this.recovery = new SessionRecovery(sessionId, this.persistence, {
+        busy: () =>
+          this.closed ||
+          !!this.active ||
+          this.submissions.size > 0 ||
+          this.durableSettling > 0,
+        release: () => {
+          if (this.queue.length) this.schedule();
+        },
+        prepare: (execution, cursor, history) =>
+          this.prepareRecovery(execution, cursor, history),
+        terminal: (id) => this.notifyTerminal(id),
+      });
     this.createdPersisted = options.restored === true;
     this.options = {
       eventBufferCapacity: options.eventBufferCapacity,
@@ -130,6 +152,85 @@ export class DefaultSessionAgent
       options.context === undefined ? { messages: [] } : options.context,
     );
     this.defaults = configSnapshot(options.config, false);
+  }
+
+  private async prepareRecovery(
+    execution: ExecutionProjection,
+    cursor: ResumePoint,
+    history: AgentLoopContext['context'],
+  ) {
+    if (
+      !(this.loop instanceof DefaultAgentLoop) ||
+      !this.persistence ||
+      this.loopIdentity() !== 'default'
+    )
+      return undefined;
+    const payload = execution.facts[0]!.payload;
+    const request = execution.facts.findLast((f) => f.type === 'llm/request');
+    const config = resolveConfig(
+      {},
+      configSnapshot(
+        {
+          model: {
+            name: execution.model,
+            parameters: request
+              ? request.payload.parameters
+              : payload.modelParameters,
+          },
+          tools: { allowedNames: execution.allowedNames },
+          extensions: payload.extensions,
+        },
+        false,
+      ),
+    );
+    const buffer = new SessionEventBuffer(this.options.eventBufferCapacity);
+    const { promise: result, resolve: settle } =
+      Promise.withResolvers<ExecutionResult>();
+    const submission: Submission = {
+      id: execution.executionId,
+      input: execution.input!,
+      submittedAt: execution.createdAt,
+      config,
+      controller: new AbortController(),
+      buffer,
+      result,
+      settle,
+      state: 'QUEUED',
+      cancelRequested: false,
+      cancelSettlementStarted: false,
+      cancelPersisted: false,
+      ...(execution.sourceInboxItemId
+        ? { sourceInboxItemId: execution.sourceInboxItemId }
+        : {}),
+    };
+    const context = this.loopContext(submission, contextSnapshot(history));
+    const mounted = await this.loop.resume(cursor, this.persistence, context);
+    if (!mounted) return undefined;
+    try {
+      // execute() is lazy. Consume only after the handoff is COMMITTED.
+      submission.resumedStream = this.engine.execute({
+        executionId: submission.id,
+        loop: mounted.loop,
+        context,
+      });
+      submission.releaseRecovery = mounted.release;
+    } catch (error) {
+      await mounted.release();
+      throw error;
+    }
+    return {
+      release: mounted.release,
+      attach: () => {
+        this.submissions.set(submission.id, submission);
+        // The reservation predates every item admitted while Recovery owned the slot.
+        this.queue.unshift(submission);
+        return Object.freeze({
+          executionId: submission.id,
+          events: buffer.events,
+          result,
+        });
+      },
+    };
   }
 
   /** @internal Attached after Inbox construction to avoid a second scheduler. */
@@ -277,7 +378,9 @@ export class DefaultSessionAgent
       createdAt: this.createdAt,
       queuedCount: this.queue.length,
       ...(this.active === undefined
-        ? {}
+        ? this.recovery?.executionId
+          ? { runningExecutionId: this.recovery.executionId }
+          : {}
         : { runningExecutionId: this.active.id }),
     };
   }
@@ -285,7 +388,12 @@ export class DefaultSessionAgent
   closeIfIdle(): boolean {
     // Already closed (including delete-uncertain) is not a fresh idle close.
     if (this.closed) return false;
-    if (this.active || this.durableSettling > 0 || this.queue.length)
+    if (
+      this.recovery?.executionId ||
+      this.active ||
+      this.durableSettling > 0 ||
+      this.queue.length
+    )
       return false;
     for (const submission of this.submissions.values()) {
       // PENDING_PERSIST owns work before it enters the queue.
@@ -342,6 +450,16 @@ export class DefaultSessionAgent
     return Object.freeze({ executionId: id, events: buffer.events, result });
   }
 
+  private loopIdentity() {
+    return this.persistence &&
+      this.loop instanceof DefaultAgentLoop &&
+      this.loop.constructor === DefaultAgentLoop &&
+      this.loop.run === DefaultAgentLoop.prototype.run &&
+      this.loop.usesJournal(this.persistence)
+      ? ('default' as const)
+      : ('custom' as const);
+  }
+
   /** @internal Freeze Follow-up execution facts without freezing Session Context. */
   captureFollowUp(
     input: string,
@@ -370,6 +488,7 @@ export class DefaultSessionAgent
     return {
       input,
       config,
+      loop: this.loopIdentity(),
       ...(explicitActivationId === undefined ? {} : { explicitActivationId }),
     };
   }
@@ -479,6 +598,13 @@ export class DefaultSessionAgent
           payload: {
             executionId: submission.id,
             input: submission.input,
+            loop: this.loopIdentity(),
+            ...(submission.config.model?.parameters
+              ? { modelParameters: submission.config.model.parameters }
+              : {}),
+            ...(submission.config.extensions
+              ? { extensions: submission.config.extensions }
+              : {}),
             ...(submission.config.model?.name === undefined
               ? {}
               : { model: submission.config.model.name }),
@@ -552,6 +678,25 @@ export class DefaultSessionAgent
         void this.settleDurable(submission, this.queuedCancelResult());
       }
     } else {
+      const store = this.persistence;
+      if (store && !submission.cancelCommit) {
+        submission.cancelCommit = store
+          .withSessionLifecycle(this.id, async () => {
+            const status =
+              store.projections.executions.get(executionId)?.status;
+            if (status === 'CANCELLED') return true;
+            if (status === 'COMPLETED' || status === 'FAILED') return false;
+            await store.requireSessionEvents(this.id, [
+              {
+                executionId,
+                type: 'execution/cancel_requested',
+                payload: { executionId },
+              },
+            ]);
+            return true;
+          })
+          .catch(() => false);
+      }
       // Visible to Steer accept before abort interrupts the Loop wait/race.
       submission.cancelRequested = true;
       submission.controller.abort();
@@ -569,12 +714,27 @@ export class DefaultSessionAgent
         queuedExecutions.push(this.scheduledExecution(submission, 'QUEUED'));
       }
     }
+    const recovering = this.recovery?.executionId;
+    const target = recovering
+      ? this.persistence?.projections.executions.get(recovering)
+      : undefined;
     return Object.freeze({
       ...(this.active?.state === 'RUNNING'
         ? {
             runningExecution: this.scheduledExecution(this.active, 'RUNNING'),
           }
-        : {}),
+        : target
+          ? {
+              runningExecution: Object.freeze({
+                executionId: target.executionId,
+                state: 'RECOVERING' as const,
+                submittedAt: target.createdAt,
+                ...(target.sourceInboxItemId
+                  ? { sourceInboxItemId: target.sourceInboxItemId }
+                  : {}),
+              }),
+            }
+          : {}),
       queuedExecutions: Object.freeze(queuedExecutions),
     });
   }
@@ -582,6 +742,14 @@ export class DefaultSessionAgent
   async cancelExecution(
     executionId: string,
   ): Promise<SessionExecutionCancelStatus> {
+    if (
+      this.recovery &&
+      (this.recovery.executionId === executionId ||
+        this.persistence?.projections.executions.get(executionId)?.status ===
+          'RECOVERING')
+    ) {
+      if (await this.recovery.cancel(executionId)) return 'CANCELLED';
+    }
     const submission = this.submissions.get(executionId);
     if (!submission || submission.state === 'SETTLED') {
       return this.inMemoryCancelled.has(executionId)
@@ -590,7 +758,10 @@ export class DefaultSessionAgent
     }
     const running = submission.state === 'RUNNING';
     if (!this.cancel(executionId)) return 'NOT_FOUND';
-    if (running) return 'CANCEL_REQUESTED';
+    if (running)
+      return submission.cancelCommit && !(await submission.cancelCommit)
+        ? 'TRANSITIONING_RETRY'
+        : 'CANCEL_REQUESTED';
     const result = await submission.result;
     if (result.status !== 'CANCELLED') return 'TRANSITIONING_RETRY';
     return submission.cancelPersisted ? 'CANCELLED' : 'CANCELLED_IN_MEMORY';
@@ -632,7 +803,7 @@ export class DefaultSessionAgent
     }
   }
   private schedule(): void {
-    if (this.pumping) return;
+    if (this.pumping || this.recovery?.executionId) return;
     this.pumping = true;
     void Promise.resolve()
       .then(() => this.pump())
@@ -656,6 +827,14 @@ export class DefaultSessionAgent
     if (submission.state === 'SETTLED') return;
     this.durableSettling += 1;
     try {
+      if (submission.releaseRecovery) {
+        try {
+          await submission.releaseRecovery();
+        } catch {
+          this.diagnostic();
+          result = internalFailure();
+        }
+      }
       let prepared: ExecutionResult;
       try {
         prepared = snapshot(result);
@@ -683,13 +862,13 @@ export class DefaultSessionAgent
               .refreshProjections()
               .then(() => this.notifyTerminal(submission.id))
               .catch(() => this.diagnostic());
-            this.active = undefined;
+            if (this.active === submission) this.active = undefined;
             this.finishSettlement(submission, prepared, prepared);
             return;
           }
           this.diagnostic();
           // Do not update Message history or claim a durable terminal success/failure.
-          this.active = undefined;
+          if (this.active === submission) this.active = undefined;
           this.finishSettlement(submission, prepared, internalFailure());
           return;
         }
@@ -697,11 +876,11 @@ export class DefaultSessionAgent
 
       // Clear active before resolving result so awaiters see an idle slot,
       // while durableSettling still blocks delete until this function exits.
-      this.active = undefined;
+      if (this.active === submission) this.active = undefined;
       this.finishSettlement(submission, prepared, prepared);
     } finally {
       this.durableSettling -= 1;
-      this.active = undefined;
+      if (this.active === submission) this.active = undefined;
     }
   }
 
@@ -800,24 +979,27 @@ export class DefaultSessionAgent
   }
 
   private async pump(): Promise<void> {
-    while (this.queue.length) {
+    while (this.queue.length && !this.recovery?.executionId) {
       const submission = this.queue.shift()!;
       if (submission.state !== 'QUEUED') continue;
       this.active = submission;
       submission.state = 'RUNNING';
       submission.startedAt = new Date().toISOString();
-      if (this.persistence) {
+      if (this.persistence && !submission.resumedStream) {
         try {
           await this.persistence.requireSessionEvents(this.id, [
             {
               type: 'execution/started',
-              payload: { executionId: submission.id },
+              payload: {
+                executionId: submission.id,
+                loop: this.loopIdentity(),
+              },
               executionId: submission.id,
             },
           ]);
         } catch {
           await this.settleDurable(submission, internalFailure());
-          this.active = undefined;
+          if (this.active === submission) this.active = undefined;
           continue;
         }
       }
@@ -863,48 +1045,57 @@ export class DefaultSessionAgent
         } catch {
           this.diagnostic();
         }
-        this.active = undefined;
+        if (this.active === submission) this.active = undefined;
       }
     }
+  }
+
+  private loopContext(
+    submission: Submission,
+    history: AgentLoopContext['context'],
+  ) {
+    const context: AgentLoopContext = {
+      input: { content: submission.input },
+      context: history,
+      config: snapshot(submission.config),
+      control: {
+        signal: submission.controller.signal,
+        ...(this.loop.supportsSteer !== true ||
+        this.steerController === undefined
+          ? {}
+          : {
+              acceptSteers: () =>
+                this.steerController!.acceptAtStepBoundary(
+                  this.id,
+                  submission.id,
+                ),
+            }),
+      },
+      metadata: {
+        sessionId: this.id,
+        executionId: submission.id,
+        ...(this.workspaceId === undefined
+          ? {}
+          : { workspaceId: this.workspaceId }),
+        ...(submission.sourceInboxItemId === undefined
+          ? {}
+          : { sourceInboxItemId: submission.sourceInboxItemId }),
+      },
+    };
+    return context;
   }
 
   private async drive(submission: Submission): Promise<ExecutionResult> {
     let iterator: AsyncIterator<ExecutionEvent> | undefined;
     let done = false;
     try {
-      const context: AgentLoopContext = {
-        input: { content: submission.input },
-        context: this.getContext(),
-        config: snapshot(submission.config),
-        control: {
-          signal: submission.controller.signal,
-          ...(this.loop.supportsSteer !== true ||
-          this.steerController === undefined
-            ? {}
-            : {
-                acceptSteers: () =>
-                  this.steerController!.acceptAtStepBoundary(
-                    this.id,
-                    submission.id,
-                  ),
-              }),
-        },
-        metadata: {
-          sessionId: this.id,
+      const iterable =
+        submission.resumedStream ??
+        this.engine.execute({
           executionId: submission.id,
-          ...(this.workspaceId === undefined
-            ? {}
-            : { workspaceId: this.workspaceId }),
-          ...(submission.sourceInboxItemId === undefined
-            ? {}
-            : { sourceInboxItemId: submission.sourceInboxItemId }),
-        },
-      };
-      const iterable = this.engine.execute({
-        executionId: submission.id,
-        loop: this.loop,
-        context,
-      });
+          loop: this.loop,
+          context: this.loopContext(submission, this.getContext()),
+        });
       iterator = iterable[Symbol.asyncIterator]();
       const protocol = new EngineEvents(submission.id);
       while (true) {

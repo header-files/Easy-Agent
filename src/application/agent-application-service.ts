@@ -1,3 +1,8 @@
+import type { RecoveryStart } from '../agent/index.ts';
+import type {
+  RecoveryRecord,
+  AttemptProjection,
+} from '../runtime/persistence/index.ts';
 import type {
   CreateSessionOptions,
   SessionExecution,
@@ -38,6 +43,8 @@ export interface ExecutionInfo {
   readonly model?: string;
   readonly sourceInboxItemId?: string;
   readonly interrupted?: boolean;
+  readonly attempts?: readonly AttemptProjection[];
+  readonly recoveryIds?: readonly string[];
   /** Present for completed executions when a durable result was recorded. */
   readonly result?: unknown;
   /** Present for failed executions when a durable error was recorded. */
@@ -47,7 +54,7 @@ export interface ExecutionInfo {
 export interface QueueExecutionInfo {
   readonly executionId: string;
   readonly sessionId: string;
-  readonly state: 'QUEUED' | 'RUNNING';
+  readonly state: 'QUEUED' | 'RUNNING' | 'RECOVERING';
   readonly createdAt: string;
   readonly startedAt?: string;
   readonly sourceInboxItemId?: string;
@@ -428,4 +435,21 @@ export class AgentApplicationError extends Error {
     this.name = 'AgentApplicationError';
     this.code = code;
   }
+}
+
+export interface RecoveryApplicationService extends AgentApplicationService {
+  recoverExecution(
+    sessionId: string,
+    executionId: string,
+  ): Promise<RecoveryStart>;
+  getRecovery(recoveryId: string): RecoveryRecord | undefined;
+  cancelRecovery(recoveryId: string): Promise<boolean>;
+}
+
+export function hasRecovery(
+  service: AgentApplicationService,
+): service is RecoveryApplicationService {
+  return ['recoverExecution', 'getRecovery', 'cancelRecovery'].every(
+    (name) => typeof Reflect.get(service, name) === 'function',
+  );
 }

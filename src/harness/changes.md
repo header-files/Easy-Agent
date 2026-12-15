@@ -134,3 +134,10 @@
 - 变更前：Context 无受保护 contribution/整体预算，Session submit 无显式激活意图。
 - 变更后：仅增加可选通用字段；Skill Registry、Generation、Activation 和 Persistence 类型仍留在 Runtime/Application。
 - 原因与影响：支持本地 Skill 而不把产品能力耦合进 Harness 或破坏自定义 Loop/Agent。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 恢复相关协作契约
+
+- 变更前：Follow-up 没有策略标记，队列只表达排队与运行。
+- 变更后：扩展两个既有 Agent 协作类型。
+- 原因与影响：支持可审计的恢复占槽，不增加调度器或存储依赖。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

@@ -3,6 +3,9 @@ import type { WorkspaceAccess } from '../workspace/types.ts';
 export type ToolApprovalPolicy = 'always' | 'never';
 
 export interface ToolRuntimeMeta {
+  /** Explicit cross-restart implementation revision for static bindings. */
+  readonly recoveryRevision?: string;
+  readonly recoverySafety?: 'RETRYABLE';
   readonly approval: ToolApprovalPolicy;
   readonly workspaceAccess: WorkspaceAccess;
   /** Optional trusted binding. A call from any other Workspace is rejected. */
@@ -47,7 +50,26 @@ export function normalizeToolMeta(
   if (fixedWorkspaceId !== undefined && workspaceAccess === 'none') {
     throw new Error('A fixed Workspace requires read or write access.');
   }
+  if (
+    meta?.recoverySafety !== undefined &&
+    (meta.recoverySafety !== 'RETRYABLE' ||
+      workspaceAccess !== 'read' ||
+      approval !== 'never' ||
+      meta.invocationTracking !== undefined)
+  )
+    throw new Error('Invalid recovery safety declaration.');
+  if (
+    meta?.recoveryRevision !== undefined &&
+    (typeof meta.recoveryRevision !== 'string' || !meta.recoveryRevision.trim())
+  )
+    throw new Error('Invalid recovery revision.');
   return Object.freeze({
+    ...(meta?.recoveryRevision
+      ? { recoveryRevision: meta.recoveryRevision }
+      : {}),
+    ...(meta?.recoverySafety === undefined
+      ? {}
+      : { recoverySafety: meta.recoverySafety }),
     approval,
     workspaceAccess,
     ...(meta?.invocationTracking === undefined

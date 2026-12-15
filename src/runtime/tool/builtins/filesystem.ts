@@ -48,7 +48,11 @@ export function createFilesystemTools(
   manager: WorkspaceManager,
 ): readonly BuiltinTool[] {
   const list_directory: BuiltinTool = {
-    meta: { approval: 'never', workspaceAccess: 'read' },
+    meta: {
+      approval: 'never',
+      workspaceAccess: 'read',
+      recoverySafety: 'RETRYABLE',
+    },
     spec: {
       name: 'list_directory',
       description: 'List entries under a workspace-relative directory.',
@@ -120,7 +124,11 @@ export function createFilesystemTools(
   };
 
   const read_file: BuiltinTool = {
-    meta: { approval: 'never', workspaceAccess: 'read' },
+    meta: {
+      approval: 'never',
+      workspaceAccess: 'read',
+      recoverySafety: 'RETRYABLE',
+    },
     spec: {
       name: 'read_file',
       description: 'Read a UTF-8 text file inside the workspace.',

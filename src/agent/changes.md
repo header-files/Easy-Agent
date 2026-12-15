@@ -224,3 +224,17 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：复查报告成功却丢失非 JSON data。
 - 验证：phase-2.4「含 Date/Map 的 context.data 创建 Session 被拒绝」。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：Session 只能调度新任务，运行中取消依靠进程内信号。
+- 变更后：SessionRecovery 在 Session Lifecycle 临界区内预留原 FIFO 活动槽，按阶段让出临界区供取消裁决。后续提交等待交接或释放。运行中取消补记 execution/cancel_requested，取消排队项的收尾只释放自己的活动槽。
+- 原因与影响：同一 Session 的恢复、删除与普通执行不能重叠。恢复使用已有提交和终态路径，取消请求在冷启动后仍优先。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · Session 交接与活动槽
+
+- 变更前：Follow-up 缺少策略证明，队列快照只识别运行中的提交。
+- 变更后：统一记录策略，预挂载时固定租约，队列暴露恢复占槽。
+- 原因与影响：避免错误调用模型和队列空闲误报，沿用单活动槽。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

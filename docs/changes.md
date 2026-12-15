@@ -716,3 +716,18 @@
 - 修改原因：`inboxItemId` 同时是 Execution Metadata 的 `sourceInboxItemId` 幂等键，唯一性必须在事务准备边界保证，不能依赖异步 Projection 扫描。
 - 影响范围：Agent Inbox 与 Runtime Persistence；不修改 Journal 格式、事务语义或 Phase 3.2/3.3/3.4 边界。
 - 验证：双 Session 故障屏障确定性复现，断言一个提交成功、一个在 PREPARED 前冲突；重启后重复 ID 仍拒绝。详细记录：[Inbox](../src/agent/inbox/changes.md)、[Persistence](../src/runtime/persistence/changes.md)。
+
+### 2026-12-15 — Phase 3.4 显式 Execution Recovery
+
+- 主题 ID：`phase-3.4.execution-recovery`
+- 变更前：冷启动能识别中断，缺少单次恢复的持久化状态、边界分析和原 ID 交接能力。
+- 变更后：在 Session Event Log 追加恢复与取消事实，以已有事件 ID 投影 Attempt。Session 预留原活动槽，Recovery 校验历史、审批、Workspace 与工具安全后将原 ID 交给既有 Engine 和 Loop。
+- 原因与影响：支持显式恢复并避免重复副作用。Journal 提交协议、Inbox 幂等键、Steer 接受事务和 Engine 状态集合不变。新增可选 Application 扩展及 CLI 命令。
+- 核查与验证见 [验收记录](phase-3.4-acceptance.md)。关联 [Agent](../src/agent/changes.md)、[Recovery](../src/execution/recovery/changes.md)、[Loop](../src/execution/loops/changes.md)、[Persistence](../src/runtime/persistence/changes.md)、[Tool](../src/runtime/tool/changes.md)、[Application](../src/application/changes.md)、[CLI](../src/application/cli/changes.md)、[Composition](../src/composition/changes.md)。
+
+### 2026-12-15 — Phase 3.4 恢复交接与审计契约修正
+
+- 主题 ID：`phase-3.4.recovery-handoff`
+- 原有提交路径的策略证据不统一，恢复占槽在队列中不可见，工具为不同轮次复用同一调用 ID 时可能混淆审计事实。
+- [Agent 契约](../src/harness/contracts/agent/changes.md) 和 [Inbox](../src/agent/inbox/changes.md) 补齐策略标记，Queue View 增加 RECOVERING。[默认 Loop](../src/execution/loops/changes.md) 在交接前核验有效工具目录并延续同轮预算。[Tool](../src/runtime/tool/changes.md) 与 [Persistence](../src/runtime/persistence/changes.md) 通过独立调用标识关联事实。
+- [恢复边界](../src/execution/recovery/README.md) 保留原 FIFO、审批和提交规则。缺少原策略证据的历史记录保留查询能力，禁止猜测后续执行策略。详见[复验记录](phase-3.4-acceptance.md)。

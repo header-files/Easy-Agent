@@ -1,3 +1,9 @@
+import {
+  projectRecoveryFact,
+  interruptAttempts,
+  type RecoveryRecord,
+  type AttemptProjection,
+} from './recovery-projection.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { ArtifactReference } from '../../harness/contracts/artifact/index.ts';
@@ -48,11 +54,15 @@ export interface SessionProjection {
   createdAt?: string;
   /** True after committed session/deleted; skipped on cold-start restore. */
   removed?: boolean;
+  /** Last context-changing completion in Session sequence order. */
+  contextSequence?: number;
   /**
    * True when Message Projection was replaced by an authoritative
    * execution/completed `context` snapshot (Phase 1 updatedContext semantics).
    */
   messagesAuthoritative?: boolean;
+  /** Complete authoritative messages including system roles and artifact inputs. */
+  committedMessages?: unknown[];
   /**
    * Context.data from the last authoritative execution/completed snapshot.
    * Absent when that snapshot omitted data (full-replace semantics).
@@ -71,7 +81,13 @@ export interface ExecutionProjection {
   allowedNames?: string[];
   /** Durable idempotency key for a Follow-up-created Execution. */
   sourceInboxItemId?: string;
-  status: ExecutionTerminalStatus | 'CREATED' | 'STARTED';
+  status: ExecutionTerminalStatus | 'CREATED' | 'STARTED' | 'RECOVERING';
+  activeRecoveryId?: string;
+  recoveryIds: string[];
+  cancelRequested?: boolean;
+  baseSequence: number;
+  attempts: AttemptProjection[];
+  facts: { type: string; id: string; payload: Record<string, unknown> }[];
   result?: unknown;
   error?: unknown;
   interrupted?: boolean;
@@ -154,6 +170,8 @@ export interface ToolResultProjection {
 }
 
 export interface ToolCallProjection {
+  invocationId?: string;
+  resultEventId?: string;
   eventId: string;
   sessionId: string;
   executionId?: string;
@@ -166,6 +184,7 @@ export interface ToolCallProjection {
 }
 
 export interface ApprovalProjection {
+  callEventId?: string;
   eventId: string;
   sessionId: string;
   executionId?: string;
@@ -178,6 +197,7 @@ export interface ApprovalProjection {
 
 export interface ProjectionState {
   sessions: Map<string, SessionProjection>;
+  recoveries: Map<string, RecoveryRecord>;
   executions: Map<string, ExecutionProjection>;
   /** One committed Execution per source Inbox Item. */
   executionByInboxItem: Map<string, string>;
@@ -224,6 +244,7 @@ export async function replayProjections(
 ): Promise<ProjectionState> {
   const state: ProjectionState = {
     sessions: new Map(),
+    recoveries: new Map(),
     executions: new Map(),
     executionByInboxItem: new Map(),
     steerResultsByInboxItem: new Map(),
@@ -636,6 +657,28 @@ function applyWorkspaceRecord(
   }
 }
 
+// Provider call IDs are reusable. New facts carry a per-invocation key.
+// For legacy serial facts use the nearest preceding call, never a closed one.
+function relatedCall(
+  state: ProjectionState,
+  event: SessionEventEnvelope,
+  payload: Record<string, unknown>,
+) {
+  const call = state.toolCalls.findLast(
+    (item) =>
+      item.sessionId === event.sessionId &&
+      item.executionId === event.executionId &&
+      item.toolCallId === payload.toolCallId &&
+      item.invocationId === payload.invocationId,
+  );
+  if (!call || call.resultEventId) return undefined;
+  if (event.type === 'tool/result' && payload.name !== call.name)
+    return undefined;
+  if (payload.toolName !== undefined && payload.toolName !== call.name)
+    return undefined;
+  return call;
+}
+
 function applySessionEvent(
   state: ProjectionState,
   event: SessionEventEnvelope,
@@ -741,13 +784,35 @@ function applySessionEvent(
       sessionId: event.sessionId,
       createdAt: event.timestamp,
       status: 'CREATED',
+      baseSequence: event.sequence,
+      recoveryIds: [],
+      attempts: [],
+      facts: [],
       ...(input === undefined ? {} : { input }),
       ...(model === undefined ? {} : { model }),
       ...(allowedNames === undefined ? {} : { allowedNames }),
       ...(sourceInboxItemId === undefined ? {} : { sourceInboxItemId }),
     });
+    projectRecoveryFact(
+      state,
+      state.executions.get(executionId)!,
+      event,
+      payload,
+    );
     return;
   }
+  const factExecutionId =
+    event.executionId ??
+    (event.type === 'steer/accepted'
+      ? optionalString(payload.targetExecutionId)
+      : undefined);
+  const targetExecution = factExecutionId
+    ? state.executions.get(factExecutionId)
+    : undefined;
+  if (targetExecution)
+    projectRecoveryFact(state, targetExecution, event, payload);
+  else if (event.type.startsWith('recovery/'))
+    throw new PersistenceError('invalid_record');
   if (event.type === 'steer/accepted' || event.type === 'steer/rerouted') {
     const inboxItemId = optionalString(payload.inboxItemId);
     const targetExecutionId = optionalString(payload.targetExecutionId);
@@ -784,12 +849,7 @@ function applySessionEvent(
     return;
   }
   if (event.type === 'tool/result') {
-    const call = state.toolCalls.findLast(
-      (item) =>
-        item.sessionId === event.sessionId &&
-        item.executionId === event.executionId &&
-        item.toolCallId === payload.toolCallId,
-    );
+    const call = relatedCall(state, event, payload);
     if (
       call &&
       ['not_invoked', 'confirmed', 'outcome_unknown'].includes(
@@ -822,6 +882,7 @@ function applySessionEvent(
       throw new PersistenceError('invalid_record');
     }
     if (data) collectArtifactReferences(state, data);
+    if (call) call.resultEventId = event.id;
     state.toolResults.set(event.id, {
       eventId: event.id,
       sessionId: event.sessionId,
@@ -844,6 +905,9 @@ function applySessionEvent(
     const name = optionalString(payload.name);
     if (!toolCallId || !name) throw new PersistenceError('invalid_record');
     state.toolCalls.push({
+      ...(typeof payload.invocationId === 'string'
+        ? { invocationId: payload.invocationId }
+        : {}),
       eventId: event.id,
       sessionId: event.sessionId,
       ...(event.executionId === undefined
@@ -867,12 +931,7 @@ function applySessionEvent(
     return;
   }
   if (event.type === 'tool/invocation') {
-    const call = state.toolCalls.findLast(
-      (item) =>
-        item.sessionId === event.sessionId &&
-        item.executionId === event.executionId &&
-        item.toolCallId === payload.toolCallId,
-    );
+    const call = relatedCall(state, event, payload);
     const phase = payload.phase;
     const outcome = payload.outcome;
     if (
@@ -895,7 +954,9 @@ function applySessionEvent(
     if (!toolCallId) throw new PersistenceError('invalid_record');
     const approvalId = optionalString(payload.approvalId);
     const status = optionalString(payload.status);
+    const call = relatedCall(state, event, payload);
     state.approvals.push({
+      ...(call ? { callEventId: call.eventId } : {}),
       eventId: event.id,
       sessionId: event.sessionId,
       ...(event.executionId === undefined
@@ -917,10 +978,24 @@ function applySessionEvent(
     execution.startedAt = event.timestamp;
     return;
   }
+  if (
+    ['execution/completed', 'execution/failed', 'execution/cancelled'].includes(
+      event.type,
+    )
+  ) {
+    interruptAttempts(execution);
+    execution.facts = [];
+  }
   if (event.type === 'execution/completed') {
     execution.status = 'COMPLETED';
     execution.endedAt = event.timestamp;
     execution.result = payload.result;
+    if (
+      session &&
+      (Array.isArray(asOptionalRecord(payload.context)?.messages) ||
+        Array.isArray(payload.messages))
+    )
+      session.contextSequence = event.sequence;
     applyCompletedMessages(state, event, payload);
     return;
   }
@@ -1019,6 +1094,7 @@ function applyCompletedMessages(
     const session = state.sessions.get(event.sessionId);
     if (session) {
       session.messagesAuthoritative = true;
+      session.committedMessages = [...context.messages];
       // Full-replace: omit data when the snapshot has none.
       const data = asOptionalRecord(context.data);
       if (data === undefined) {
@@ -1038,6 +1114,8 @@ function applyCompletedMessages(
     list.push({ ...message, executionId: event.executionId! });
   }
   state.messagesBySession.set(event.sessionId, list);
+  const session = state.sessions.get(event.sessionId);
+  if (session?.committedMessages) session.committedMessages.push(...messages);
 }
 
 function markInterruptedExecutions(state: ProjectionState): void {
@@ -1045,6 +1123,7 @@ function markInterruptedExecutions(state: ProjectionState): void {
     if (execution.status === 'CREATED' || execution.status === 'STARTED') {
       execution.status = 'INTERRUPTED';
       execution.interrupted = true;
+      interruptAttempts(execution);
       execution.needsInterruptPersist = true;
     }
   }

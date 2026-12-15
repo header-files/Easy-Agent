@@ -49,7 +49,7 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 
 ## 后续实现范围
 
-Phase 2.6 不包含远程 Skill 安装、自动更新、依赖管理或独立 Sandbox。Phase 2.3 HTTP/SSE 仍暂缓。Phase 3.1/3.2 已实现 Inbox 持久化、取消事实和队列查询所需投影；Phase 3.3 已在同一 Journal/Event Log 上实现 Steer 发送、接受与终态转交事实。Phase 3.4 Execution Recovery 未实现。
+Phase 2.6 不包含远程 Skill 安装、自动更新、依赖管理或独立 Sandbox。Phase 2.3 HTTP/SSE 仍暂缓。Phase 3.1/3.2 已实现 Inbox 持久化、取消事实和队列查询所需投影；Phase 3.3 已在同一 Journal/Event Log 上实现 Steer 发送、接受与终态转交事实。
 
 ## 协作与边界
 
@@ -78,3 +78,11 @@ Model 与 Tool 分别通过 Harness 的 ModelClient / ToolRegistry / ToolExecuto
 - [Context 说明](context/README.md) / [时间线](context/changes.md)
 - [Skill 说明](skill/README.md) / [时间线](skill/changes.md)
 - [Runtime 变更时间线](changes.md)
+
+## Phase 3.4 显式恢复
+
+Persistence 在同一 Session Event Log 追加恢复事实，Tool 提供显式安全声明与调用证据。Workspace UNSAFE 与未结活动继续由原 Registry 恢复。
+
+为上层提供恢复依据，Runtime 不重放外部调用。
+
+Persistence 为恢复保留请求参数和有效工具契约，Tool 为每次调用分配独立 invocationId。模型提供的 toolCallId 可跨轮复用。

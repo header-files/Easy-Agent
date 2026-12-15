@@ -1,4 +1,5 @@
-export type SessionScheduledExecutionState = 'QUEUED' | 'RUNNING';
+export type SessionScheduledExecutionState =
+  'QUEUED' | 'RUNNING' | 'RECOVERING';
 
 export interface SessionScheduledExecution {
   readonly executionId: string;

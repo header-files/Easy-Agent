@@ -74,3 +74,11 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 `index.ts` 导出 `runCli(args, options)`，返回退出码而不调用 `process.exit()`。`options` 可注入 `Readable` 输入、`Writable` 输出/错误流、`SIGINT` 信号源、配置加载函数和 Bootstrap 函数，便于 CLI 单元及完整离线集成测试；不会向 Harness 添加测试字段。
 
 `node --test tests/cli.test.ts tests/mcp-cli.test.ts tests/phase-3.2-queue-cancel.test.ts tests/phase-3.3-steer.test.ts` 还覆盖 Queue/Cancel/Steer 结果文案、运行中控制输入、Skill 根级诊断、信任确认、MCP 管理命令及真实 stdio Server 的纯 CLI 跨重启闭环。完整工程检查见 [规范](../../../docs/conventions.md)，Steer 阶段依据见 [Phase 3.3](../../../docs/phase-3.3.md)。
+
+## Phase 3.4 显式恢复
+
+/recover <executionId> 在当前 Session 显式启动恢复。/executions <executionId> 显示历史恢复 ID。/recovery <recoveryId> 查询，追加 cancel 取消单次恢复。等待交接时可输入 /recovery cancel 或 /cancel execution <executionId>。交接后复用原有审批、Steer 和输出流程。
+
+终端只调用统一 Service，避免用户将交接成功误认为任务完成。
+
+`/queue` 使用服务提供的实际活动状态，恢复尚未交接时显示 `RECOVERING <executionId>`，交接后显示 RUNNING。

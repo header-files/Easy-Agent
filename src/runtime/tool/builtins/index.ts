@@ -43,7 +43,10 @@ export function registerBuiltinTools(
       ? options.terminal
       : new TerminalExecutor(options.terminal ?? {});
   for (const tool of createFilesystemTools(options.manager)) {
-    registry.register(tool.spec, tool.handler, tool.meta);
+    registry.register(tool.spec, tool.handler, {
+      ...tool.meta,
+      recoveryRevision: 'filesystem-v1',
+    });
   }
   const term = createTerminalTool(
     options.manager,
@@ -51,6 +54,9 @@ export function registerBuiltinTools(
     terminal,
     options.persistence,
   );
-  registry.register(term.spec, term.handler, term.meta);
+  registry.register(term.spec, term.handler, {
+    ...term.meta,
+    recoveryRevision: 'terminal-v1:' + terminal.getShell(),
+  });
   return terminal;
 }

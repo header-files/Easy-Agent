@@ -57,3 +57,10 @@
 - 变更前：SessionSubmitOptions 只表达 config 覆盖。
 - 变更后：增加可选 `activateSkillId`，仅作为产品意图；Harness 不定义 Skill 生命周期。
 - 兼容性：可选字段不改变旧 Agent 实现的 Session/Execution 语义。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 策略身份与恢复占槽
+
+- 变更前：提交快照缺少策略身份，活动状态不能表达恢复。
+- 变更后：增加可选 loop 字段和 RECOVERING 枚举值。
+- 原因与影响：自定义提交者仍可省略标记，队列状态的穷举分支需要处理新增值。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。

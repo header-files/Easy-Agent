@@ -59,3 +59,11 @@ SessionAgent 作为 Engine 原始流的内部唯一消费者，外部 events 仅
 - [DefaultAgentLoop 使用与边界](loops/README.md) / [本地时间线](loops/changes.md)
 - [Harness AgentLoop 契约](../harness/contracts/agent-loop/README.md)
 - `npm test` 执行 Engine 状态/协议/协作清理/快照、Loop 算法、取消/并发、真实 Runtime 离线链路和已有工程回归；完整检查见 [工程规范](../../docs/conventions.md)。
+
+## Phase 3.4 显式恢复
+
+[Recovery](recovery/README.md) 分析已提交事实并生成继续位置。RECOVERING 属于持久化投影，Engine 继续使用既有四态和原 ID。
+
+防止恢复重复生成已完成的响应或重新执行工具，保留 Engine 与 Loop 的分工。
+
+交接前校验原策略、已激活 Skill、有效工具目录和后续所需模型。恢复游标带入同轮已用重试次数。已提交的最终回答无需重新请求模型。

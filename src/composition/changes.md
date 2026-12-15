@@ -298,3 +298,10 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：统一 Workspace 注册/删除与 Skill 发现的运行期作用域真值。
 - 影响范围：Composition/Application 装配；默认路径、作用域规则与 Persistence 要求不变。
 - 验证：运行期第二 Workspace 发现和注册回归。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：Lifecycle 只跟踪普通提交和已有控制操作。
+- 变更后：Bootstrap 暴露恢复扩展。Lifecycle 在关闭时排空恢复请求和交接，取消并等待已交回 Engine 的执行。启动仍先完成本地 Roll Forward。
+- 原因与影响：防止交接期间提前释放持久化资源，不在冷启动自动继续执行。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。

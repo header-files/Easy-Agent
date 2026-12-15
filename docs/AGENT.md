@@ -1,6 +1,6 @@
 # Coding Agent 项目工作说明
 
-> 本文指导 Codex、Cursor 等 Coding Agent。**Phase 1、Phase 2 与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消、Phase 3.3 Steer 已完成，前两者分别对应 `v0.1.0` 和第二个 MVP `v0.2.0`。** Phase 2.3（HTTP/SSE）经确认延期且未计入 `v0.2.0`；未经明确授权不得进入 Phase 3.4。
+> 本文指导 Codex、Cursor 等 Coding Agent。**Phase 1、Phase 2 与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消、Phase 3.3 Steer 与 Phase 3.4 显式 Execution Recovery 已完成，前两者分别对应 `v0.1.0` 和第二个 MVP `v0.2.0`。** Phase 2.3（HTTP/SSE）经确认延期且未计入 `v0.2.0`；未经明确授权不得进入 Phase 3.5。
 
 ## 1. 产品目标与优先级
 
@@ -31,13 +31,13 @@ Easy Agent 定位为**开箱即用、灵活可扩展的通用 Agent**，优先�
 
 ## 3. 当前基线：Phase 2 / v0.2.0 与 Phase 3.1/3.2 已完成
 
-Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.md)、[Phase 2.5](phase-2.5.md)、[Phase 2.6](phase-2.6.md)、[Phase 3.1 Inbox / Follow-up](phase-3.1.md)、[Phase 3.2 队列查询/取消](phase-3.2.md) 与 [Phase 3.3 Steer](phase-3.3.md) 均为已完成基线；Phase 2 总览见 [Phase 2 里程碑](phase-2.md)。**Phase 2.3（HTTP/SSE）明确延期且未实现**；Phase 3.4 Execution Recovery、Snapshot 与数据库仍未实现。
+Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.md)、[Phase 2.5](phase-2.5.md)、[Phase 2.6](phase-2.6.md)、[Phase 3.1 Inbox / Follow-up](phase-3.1.md)、[Phase 3.2 队列查询/取消](phase-3.2.md) 与 [Phase 3.3 Steer](phase-3.3.md) 均为已完成基线；Phase 2 总览见 [Phase 2 里程碑](phase-2.md)。**Phase 2.3（HTTP/SSE）明确延期且未实现**；[Phase 3.4 显式恢复](phase-3.4-acceptance.md) 已落地。Phase 3.5 Approval / HITL、Snapshot 与数据库仍未实现。
 
 ## 4. 仍不在范围内的功能（待后续授权）
 
 - Docker / OS 级沙箱、Tool Permission ACL、`sensitive` 策略、文件删除/移动。
 - HTTP Server、REST/SSE、Web UI、正式 SDK、CLI 远程模式及 HTTP 专有路由、鉴权或线协议（Phase 2.3）。
-- 崩溃后自动继续 Agent Loop、自动重试 LLM/Tool、自动恢复已创建或排队 Execution（Phase 3.4）。
+- 崩溃后自动继续 Agent Loop、自动重试 LLM/Tool、自动恢复已创建或排队 Execution。
 - Snapshot、数据库/Redis、多进程共享写入、完整跨进程 Execution Recovery。
 - Runtime Event Bus、远程 Skill 安装/自动更新/依赖管理、模型自动发现、热更新 Provider、Alias/Fallback；MCP Resources/Prompts/Sampling/Elicitation/Roots/Tasks/OAuth 等高级能力。
 - 擅自重写 Loop/Engine/FIFO；不向 Engine ExecutionStatus 加 QUEUED 或 WAITING_APPROVAL。
@@ -131,6 +131,6 @@ Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.m
 
 1. 创建或修改了哪些文件，项目骨架实际完成到什么程度。
 2. 运行过的 `typecheck`、`lint`、`format:check`、`build`、`test` 命令及**真实结果**。
-3. 当前未实现的功能（尤其是 HTTP、Phase 3.4 Execution Recovery、远程 Skill 管理和工具并行）；本次影响的模块说明文件与本地变更日志。
+3. 当前未实现的功能（尤其是 HTTP、Phase 3.5 Approval / HITL、远程 Skill 管理和工具并行）；本次影响的模块说明文件与本地变更日志。
 4. 是否涉及实质性设计/实现变更，变更记录是否已追加。
 5. 需要用户决策的架构偏离或阻塞，不自行扩大任务范围。

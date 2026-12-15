@@ -110,6 +110,10 @@ export class GuardedToolExecutor implements ToolExecutor {
     }
   }
 
+  usesJournal(bridge: PersistenceBridge): boolean {
+    return this.persistence === bridge;
+  }
+
   private async persistSession(
     sessionId: string | undefined,
     executionId: string | undefined,
@@ -159,7 +163,7 @@ export class GuardedToolExecutor implements ToolExecutor {
     call: ToolCall,
     options?: ToolExecutionOptions,
   ): Promise<ToolResult> {
-    const executionId = randomUUID();
+    const invocationId = randomUUID();
     const started = performance.now();
     let toolCallId = '';
     let name = '';
@@ -173,7 +177,7 @@ export class GuardedToolExecutor implements ToolExecutor {
         const outcome: unknown = this.logger?.[level](
           'Guarded tool execution lifecycle',
           safeFields({
-            executionId,
+            executionId: invocationId,
             event,
             ...(validToolName(name) ? { name } : {}),
             ...fields,
@@ -214,10 +218,25 @@ export class GuardedToolExecutor implements ToolExecutor {
       if (executionOptions.signal?.aborted) {
         throw new ToolExecutionError('aborted', 'Tool execution was aborted.');
       }
+      // A validation error also consumes one entry in the serial tool batch.
+      const rejected = async (value: ToolResult) => {
+        await this.persistSession(
+          executionOptions.sessionId,
+          executionOptions.executionId,
+          'tool/result',
+          {
+            ...value,
+            invocationId,
+            invocationOutcome: 'not_invoked',
+            invocationPhase: 'finished',
+          },
+        );
+        return value;
+      };
       const registered = tools.get(name);
       if (registered === undefined) {
         result = errorResult(toolCallId, name, 'tool_not_found');
-        return result;
+        return await rejected(result);
       }
       const spec = copyToolSpec(registered.spec);
       const handler = registered.handler;
@@ -232,11 +251,11 @@ export class GuardedToolExecutor implements ToolExecutor {
         args = JSON.parse(argumentsJson) as unknown;
       } catch {
         result = errorResult(toolCallId, name, 'invalid_arguments');
-        return result;
+        return await rejected(result);
       }
       if (!argumentObject(args) || !validate(args)) {
         result = errorResult(toolCallId, name, 'invalid_arguments');
-        return result;
+        return await rejected(result);
       }
 
       try {
@@ -247,7 +266,11 @@ export class GuardedToolExecutor implements ToolExecutor {
           {
             toolCallId,
             name,
+            invocationId,
             argumentsJson,
+            ...(meta.recoverySafety === 'RETRYABLE' && !binding
+              ? { recoverySafety: meta.recoverySafety }
+              : {}),
             invocationPhase: 'prepared',
             invocationOutcome: 'not_invoked',
             ...(binding === undefined ? {} : { binding }),
@@ -266,7 +289,7 @@ export class GuardedToolExecutor implements ToolExecutor {
         ...(executionOptions.sessionId === undefined
           ? {}
           : { sessionId: executionOptions.sessionId }),
-        executionId: executionOptions.executionId ?? executionId,
+        executionId: executionOptions.executionId ?? invocationId,
       };
 
       let handlerConfirmed = false;
@@ -284,6 +307,7 @@ export class GuardedToolExecutor implements ToolExecutor {
           payload: {
             toolCallId,
             name,
+            invocationId,
             status: value.status,
             content: value.content,
             ...(invocationOutcome === undefined
@@ -406,16 +430,13 @@ export class GuardedToolExecutor implements ToolExecutor {
             executionOptions.sessionId,
             executionOptions.executionId,
             'approval/requested',
-            {
-              toolCallId,
-              toolName: name,
-            },
+            { invocationId, toolCallId, toolName: name },
           );
           const approved = await this.approval.require({
             toolCallId,
             toolName: name,
             args,
-            executionId: executionOptions.executionId ?? executionId,
+            executionId: executionOptions.executionId ?? invocationId,
             ...(executionOptions.workspaceId === undefined
               ? {}
               : { workspaceId: executionOptions.workspaceId }),
@@ -431,6 +452,7 @@ export class GuardedToolExecutor implements ToolExecutor {
             executionOptions.executionId,
             'approval/resolved',
             {
+              invocationId,
               approvalId: approved.id,
               toolCallId,
               status: approved.status,
@@ -445,10 +467,7 @@ export class GuardedToolExecutor implements ToolExecutor {
                 executionOptions.sessionId,
                 executionOptions.executionId,
                 'approval/resolved',
-                {
-                  toolCallId,
-                  status: error.code,
-                },
+                { invocationId, toolCallId, status: error.code },
               );
               throw new ToolExecutionError(
                 'aborted',
@@ -461,10 +480,7 @@ export class GuardedToolExecutor implements ToolExecutor {
               executionOptions.sessionId,
               executionOptions.executionId,
               'approval/resolved',
-              {
-                toolCallId,
-                status: error.code,
-              },
+              { invocationId, toolCallId, status: error.code },
             );
             result = await finishWithResult(
               errorResult(toolCallId, name, 'execution_failed', error.message),
@@ -492,7 +508,7 @@ export class GuardedToolExecutor implements ToolExecutor {
           executionOptions.sessionId,
           executionOptions.executionId,
           'tool/invocation',
-          { toolCallId, phase, outcome },
+          { toolCallId, invocationId, phase, outcome },
         );
         invocationPhase = phase;
         recordedOutcome = outcome;

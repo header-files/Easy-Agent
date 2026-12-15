@@ -155,3 +155,17 @@
 - 兼容：Harness ToolHandler/ToolResult 不变，Runtime 元数据为可选扩展；不自动重试或重放调用。
 - 验证：审批前置失败、Artifact 结果提交故障、Outcome/重启与完整 426 项回归。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-15 — Phase 3.4 Execution Recovery
+
+- 变更前：Workspace 访问类型与审批策略不能单独证明无副作用。
+- 变更后：ToolRuntimeMeta.recoverySafety 仅允许在无需审批、只读且无自报调用阶段的注册上显式声明 RETRYABLE。内置 read_file 与 list_directory 启用。GuardedToolExecutor 在 tool/call 固定声明，动态来源不继承。参数校验失败也记录未调用的结果。
+- 原因与影响：未知写入、Terminal、MCP 和普通外部工具默认阻止恢复。既有审批、锁、超时和 UNSAFE 机制不变。
+- 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.4 审查修复 · 实现版本与调用标识
+
+- 变更前：静态 Handler 没有跨重启版本证据，参数错误的结果也可能匹配到旧调用。
+- 变更后：提供显式版本和独立调用标识，内置工具在注册时声明版本。
+- 原因与影响：实现或运行语义变化需更新版本。安全重试依然独立受 recoverySafety 约束。
+- 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
