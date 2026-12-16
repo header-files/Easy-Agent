@@ -1,3 +1,5 @@
+import { redactCommandForDisplay } from '../approval/display.ts';
+import type { DurableApproval } from '../approval/types.ts';
 import {
   projectRecoveryFact,
   interruptAttempts,
@@ -122,6 +124,8 @@ export interface WorkspaceProjection {
   removed: boolean;
   safety: 'NORMAL' | 'UNSAFE';
   openIntents: Set<string>;
+  /** No explicit unsafe marker. Only a live lock owner can account for these intents. */
+  unsafeFromOpenIntentsOnly?: true;
   recoveredThrough?: string[];
 }
 
@@ -196,6 +200,7 @@ export interface ApprovalProjection {
 }
 
 export interface ProjectionState {
+  approvalById: Map<string, DurableApproval>;
   sessions: Map<string, SessionProjection>;
   recoveries: Map<string, RecoveryRecord>;
   executions: Map<string, ExecutionProjection>;
@@ -257,6 +262,7 @@ export async function replayProjections(
     mcpRegistryInitialized: false,
     toolResults: new Map(),
     toolCalls: [],
+    approvalById: new Map(),
     approvals: [],
     artifactReferences: new Map(),
     skills: new Map(),
@@ -850,6 +856,29 @@ function applySessionEvent(
   }
   if (event.type === 'tool/result') {
     const call = relatedCall(state, event, payload);
+    // Interrupted attempts normally stay UNKNOWN. A matching denial plus
+    // the committed no-dispatch result now proves a definitive failure.
+    const attempt = targetExecution?.attempts.at(-1);
+    if (
+      call?.invocationPhase === 'prepared' &&
+      call.invocationOutcome === 'not_invoked' &&
+      attempt?.status === 'UNKNOWN' &&
+      attempt.attemptId === call.eventId &&
+      payload.status === 'error' &&
+      payload.invocationOutcome === 'not_invoked'
+    ) {
+      const approvalId = state.approvals.findLast(
+        (a) => a.callEventId === call.eventId && a.type === 'resolved',
+      )?.approvalId;
+      const approval = approvalId
+        ? state.approvalById.get(approvalId)
+        : undefined;
+      if (
+        approval?.attemptId === attempt.attemptId &&
+        (approval.status === 'EXPIRED' || approval.status === 'REJECTED')
+      )
+        attempt.status = 'FAILURE';
+    }
     if (
       call &&
       ['not_invoked', 'confirmed', 'outcome_unknown'].includes(
@@ -955,6 +984,79 @@ function applySessionEvent(
     const approvalId = optionalString(payload.approvalId);
     const status = optionalString(payload.status);
     const call = relatedCall(state, event, payload);
+    if (payload.approvalVersion === 1) {
+      if (!approvalId || !call || !event.executionId || !call.invocationId)
+        throw new PersistenceError('invalid_record');
+      const prior = state.approvalById.get(approvalId);
+      if (event.type === 'approval/requested') {
+        const {
+          argumentsHash,
+          bindingHash,
+          createdAt,
+          expiresAt,
+          cwd,
+          supersedesApprovalId,
+        } = payload;
+        const display = asOptionalRecord(payload.display);
+        if (
+          prior ||
+          payload.policy !== 'always' ||
+          !display ||
+          typeof argumentsHash !== 'string' ||
+          typeof bindingHash !== 'string' ||
+          typeof createdAt !== 'string' ||
+          typeof expiresAt !== 'string' ||
+          !(Date.parse(createdAt) < Date.parse(expiresAt)) ||
+          call.invocationPhase !== 'prepared' ||
+          state.approvals.some((a) => a.callEventId === call.eventId)
+        )
+          throw new PersistenceError('invalid_record');
+        if (call.name === 'terminal' && typeof display.command === 'string')
+          display.command = redactCommandForDisplay(display.command).text;
+        if (Array.isArray(display.includePaths))
+          Object.freeze(display.includePaths);
+        state.approvalById.set(
+          approvalId,
+          Object.freeze({
+            id: approvalId,
+            sessionId: event.sessionId,
+            executionId: event.executionId,
+            attemptId: call.eventId,
+            invocationId: call.invocationId,
+            toolCallId,
+            toolName: call.name,
+            status: 'PENDING',
+            arguments: Object.freeze(display),
+            argumentsHash,
+            bindingHash,
+            createdAt,
+            expiresAt,
+            ...(typeof payload.workspaceId === 'string'
+              ? { workspaceId: payload.workspaceId }
+              : {}),
+            ...(typeof payload.shell === 'string'
+              ? { shell: payload.shell }
+              : {}),
+            ...(typeof cwd === 'string' ? { cwd } : {}),
+            ...(typeof supersedesApprovalId === 'string'
+              ? { supersedesApprovalId }
+              : {}),
+          }),
+        );
+      } else {
+        if (
+          !prior ||
+          prior.attemptId !== call.eventId ||
+          prior.status !== 'PENDING' ||
+          (status !== 'APPROVED' &&
+            status !== 'REJECTED' &&
+            status !== 'CANCELLED' &&
+            status !== 'EXPIRED')
+        )
+          throw new PersistenceError('invalid_record');
+        state.approvalById.set(approvalId, Object.freeze({ ...prior, status }));
+      }
+    }
     state.approvals.push({
       ...(call ? { callEventId: call.eventId } : {}),
       eventId: event.id,
@@ -1132,7 +1234,10 @@ function markInterruptedExecutions(state: ProjectionState): void {
 function applyWorkspaceSafety(state: ProjectionState): void {
   for (const workspace of state.workspaces.values()) {
     if (workspace.removed) continue;
-    if (workspace.openIntents.size > 0) workspace.safety = 'UNSAFE';
+    if (workspace.openIntents.size > 0 && workspace.safety === 'NORMAL') {
+      workspace.unsafeFromOpenIntentsOnly = true;
+      workspace.safety = 'UNSAFE';
+    }
   }
 }
 

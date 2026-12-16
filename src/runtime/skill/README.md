@@ -61,3 +61,9 @@ node --test tests/skill-parser.test.ts tests/skill-runtime.test.ts
 - [Runtime 说明](../README.md)
 - [变更记录](changes.md)
 - [Agent Skills Specification](https://agentskills.io/specification)
+
+Phase 3.5 保留 Staging 的审批和 UNSAFE 边界。`tests/skill-runtime.test.ts` 在确认暂存 intent 已提交并进入脚本读取后触发工具超时，以免并行回归的磁盘延迟抢先耗尽测试预算。
+
+prepare_skill_script 的审批展示 Skill ID、脚本相对路径和附加资源路径。展示不包含文件正文。写入 Intent 前登记暂存活动，结果提交或失败时清理。执行脚本仍需独立 Terminal 审批。
+
+脚本暂存通过通用写工具结果钩子结算。写锁持续到 tool/result 与 workspace/skill_stage_settled 提交并清理活动，提交失败先阻断访问。

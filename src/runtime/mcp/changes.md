@@ -100,3 +100,15 @@
 - 兼容：maxResponseBytes/maxDefinitionBytes 为可选配置；旧日志 Outcome 为 unclassified。此前已经丢失的工具覆盖规则需管理员重新提交，不能从原型推测恢复。
 - 验证：mcp-hardening 新增 6 项，含真实官方 SDK HTTP JSON/SSE；CLI 转义回归；全量 426/426。此前 416/420 条目为首次/第一轮复查历史快照，最新以验收报告为准。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-15 — Phase 3.5 审查修正
+
+原有写入 Intent 会在批准后的外部派发检查中阻止自身。提前登记写活动并在 Intent 提交失败时清理。修复 always 写入，保留结果和 settled 原子提交。
+
+always 写调用一次、无遗留 Intent、断连与冷启动回归通过。macOS 全量 `npm test` 通过 573/573，审批专项通过 24/24。
+
+### 2026-12-16 — Phase 3.5 写锁与结果结算
+
+此前外部调用返回到结果提交之间的空隙会使其他 Session 的审批误报 EXECUTION_INTERRUPTED。现在在写锁内结算，失败时已批准的排队调用也无法派发。
+
+MCP、Skill 与审批联合回归通过 49/49，含结果事务暂停和提交失败两个跨 Session 用例。

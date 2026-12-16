@@ -96,7 +96,9 @@ export interface BootstrapOptions {
   /** Overrides static built-in factories by provider type; Provider IDs never select implementations. */
   providerFactories?: Partial<Record<ProviderType, ProviderFactory>>;
   /** Additional explicitly registered tools; the default add tool stays available. */
-  tools?: readonly RegisteredTool[];
+  tools?: readonly (RegisteredTool & {
+    readonly approval?: 'always' | 'never';
+  })[];
 }
 export interface EasyAgentApplication {
   readonly service: AgentApplicationService;
@@ -233,7 +235,8 @@ export async function bootstrap(
     stage = 'workspace';
     const coordinator = new WorkspaceAccessCoordinator();
     const workspaces = new WorkspaceManager({ coordinator });
-    const approval = new ApprovalService();
+    const approval = new ApprovalService(persistence);
+    await approval.reconcile();
     let defaultWorkspaceId: string | undefined;
 
     if (persistence) {
@@ -455,12 +458,9 @@ export async function bootstrap(
           });
           releases.push(mcpTools.attach(registry));
         }
-        for (const { spec, handler } of options.tools ?? []) {
-          // Explicit bootstrap injections are developer-owned; default never/none
-          // so offline tests and custom tools are not stuck without an approval UI.
-          // Builtins register their own meta; unknown production tools should set always.
+        for (const { spec, handler, approval } of options.tools ?? []) {
           registry.register(spec, handler, {
-            approval: 'never',
+            approval: approval ?? 'always',
             workspaceAccess: 'none',
           });
         }

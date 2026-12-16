@@ -280,3 +280,22 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更后：记录单次调用标识，提供按事件关联的投影。
 - 原因与影响：防止校验失败污染已完成调用，历史事件保持原样。
 - 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，原审批依赖进程内通知。
+- 变更后，ApprovalService 借助 Persistence 投影管理持久化请求，Tool Runtime 仍负责派发和结果。
+- 原因与影响为使重启查询与既有 Workspace 安全机制协作。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+
+### 2026-12-15 — Phase 3.5 审查修正
+
+复合读取故障下可能重复落盘，正常写活动可能误阻断。Session 复核和 Workspace 活动归属检查分别解决这两个问题，未改变 Journal 与工具执行边界。
+
+复合故障与跨 Session 访问回归通过。macOS 全量 `npm test` 通过 573/573，审批专项通过 24/24。
+
+### 2026-12-16 — Phase 3.5 写锁与结果结算
+
+之前 Handler 结束与持久化结算之间存在无锁窗口，可能误取消同一 Workspace 的其他审批。通用写工具钩子改为锁内结算，保留原有审批、Journal 和 UNSAFE 规则。
+
+MCP、Skill 与审批联合回归通过 49/49，含结果事务暂停和提交失败两个跨 Session 用例。

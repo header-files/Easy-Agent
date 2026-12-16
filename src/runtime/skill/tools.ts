@@ -95,6 +95,7 @@ class StageCommitHook implements ToolResultCommitHook {
     context: Pick<ToolResultCommitContext, 'executionId' | 'toolCallId'>,
     activity: StageActivity,
   ): void {
+    this.coordinator.beginSkillStage(activity.workspaceId, activity.activityId);
     this.activities.set(this.key(context), activity);
   }
 
@@ -116,6 +117,9 @@ class StageCommitHook implements ToolResultCommitHook {
   }
 
   committed(context: ToolResultCommitContext): void {
+    const activity = this.activities.get(this.key(context));
+    if (activity)
+      this.coordinator.endSkillStage(activity.workspaceId, activity.activityId);
     this.activities.delete(this.key(context));
   }
 
@@ -130,7 +134,7 @@ class StageCommitHook implements ToolResultCommitHook {
   private async failClosed(context: ToolResultCommitContext): Promise<void> {
     const activity = this.activities.get(this.key(context));
     if (!activity) return;
-    this.activities.delete(this.key(context));
+    this.committed(context);
     this.coordinator.markUnsafe(activity.workspaceId);
     await this.persistence
       .requireWorkspaceRecords([

@@ -39,7 +39,12 @@ export class PersistenceBridge {
     sessionId: string,
     work: () => Promise<T>,
   ): Promise<T> {
-    return this.runtime.sessionLifecycle.withExclusive(sessionId, work);
+    return this.runtime.sessionLifecycle.withExclusive(sessionId, async () => {
+      await this.runtime.sessionLifecycle.verifyApprovals(sessionId, () =>
+        this.verifyRecoveryJournal(),
+      );
+      return work();
+    });
   }
 
   get artifacts() {
@@ -67,6 +72,14 @@ export class PersistenceBridge {
     sessionId: string,
     drafts: readonly SessionEventDraft[],
   ): Promise<string> {
+    const approvalWrite = drafts.some(
+      (d) => d.type === 'approval/requested' || d.type === 'approval/resolved',
+    );
+    if (
+      approvalWrite &&
+      this.runtime.sessionLifecycle.requiresApprovalVerification(sessionId)
+    )
+      throw new PersistenceError('projection_refresh_failed');
     const outcome = await this.runtime.commitSessionEvents(
       sessionId,
       drafts,
@@ -75,7 +88,13 @@ export class PersistenceBridge {
     if (outcome.status !== 'committed') {
       throw outcome.error;
     }
-    await this.refreshAfterCommit(outcome.transactionId);
+    try {
+      await this.refreshAfterCommit(outcome.transactionId);
+    } catch (error) {
+      if (approvalWrite)
+        this.runtime.sessionLifecycle.invalidateApprovals(sessionId);
+      throw error;
+    }
     return outcome.transactionId;
   }
 

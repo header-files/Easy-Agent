@@ -551,6 +551,9 @@ function application(
     getTerminalShell() {
       return '/bin/sh';
     },
+    getApproval() {
+      return undefined;
+    },
     listPendingApprovals() {
       return [];
     },

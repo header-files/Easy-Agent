@@ -122,3 +122,11 @@ HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。
 允许调用方分别观察恢复状态和 Execution 终态，兼容旧 Service。
 
 getSessionQueue 的 runningExecution.state 在恢复占槽时为 RECOVERING。需要继续决策而原模型不在目录中时返回 BLOCKED 和 MODEL_UNAVAILABLE。MCP Trace 通过已投影的调用事件关联审批、结果和 Artifact。
+
+## Phase 3.5 Approval / HITL
+
+listPendingApprovals(sessionId?, executionId?)、getApproval(sessionId, id) 返回脱敏视图。await decideApproval(sessionId, id, decision) 获取最终决定。保留可信本地订阅者的双参数调用形式，返回值同样改为 Promise。错误会拒绝 Promise。
+
+审批通知和详情使用相同的展示规则，过滤已知 Basic 和 Bearer 凭据，展示 Skill 暂存路径。其他 Session 的活动写锁不影响当前请求的可操作性，批准后仍需排队。
+
+[审批验收与限制](../../docs/phase-3.5-acceptance.md)

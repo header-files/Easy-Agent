@@ -596,7 +596,7 @@ test('projection failure at EXECUTING stops before Engine and permits explicit r
 
 for (const [point, target, expected] of [
   ['execution/cancel_requested', 'read_file', 'CANCELLED'],
-  ['approval/requested', 'write_file', 'APPROVAL_RECOVERY_REQUIRED'],
+  ['approval/requested', 'write_file', 'NEXT_TOOL'],
   ['tool/invocation', 'write_file', 'UNSAFE_UNKNOWN'],
   ['tool/invocation', 'terminal', 'UNSAFE_UNKNOWN'],
   ['tool/result', 'write_file', 'NEXT_MODEL'],
@@ -611,7 +611,18 @@ for (const [point, target, expected] of [
       const { execution, recovery } = await (
         await start(service, s, id)
       ).completion;
-      if (expected === 'NEXT_MODEL') {
+      if (expected === 'NEXT_TOOL') {
+        // Phase 3.5 reissues, but there is no decision channel in this process.
+        assert.equal(recovery.resumePoint, expected);
+        assert.equal((await execution!.result).status, 'COMPLETED');
+        assert.ok(
+          seen[0]?.messages.some((m) => m.role === 'tool' && m.isError),
+        );
+        assert.equal(service.listPendingApprovals(s).length, 0);
+        await assert.rejects(readFile(path.join(root, 'note')), {
+          code: 'ENOENT',
+        });
+      } else if (expected === 'NEXT_MODEL') {
         assert.equal(recovery.resumePoint, expected);
         assert.equal((await execution!.result).status, 'COMPLETED');
         assert.equal(await readFile(path.join(root, 'note'), 'utf8'), 'once');
@@ -906,6 +917,7 @@ test('validation result with repeated provider toolCallId cannot rewrite earlier
   const app = await open(root, undefined, {
     tools: [
       {
+        approval: 'never',
         spec: { name, description: 'fixture', parameters: { type: 'object' } },
         handler: () => {
           count++;

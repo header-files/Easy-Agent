@@ -1,11 +1,8 @@
-import { createHash } from 'node:crypto';
+import { toolContract as contract } from '../../runtime/tool/tool-contract.ts';
 import type { ResumePoint } from '../recovery/analyze.ts';
 import { GuardedToolExecutor } from '../../runtime/tool/guarded-tool-executor.ts';
-import {
-  bindingProvenance,
-  bindingRuntimeMeta,
-} from '../../runtime/tool/default-tool-registry.ts';
-import { stableStringify } from '../../runtime/persistence/durable-fs.ts';
+import { bindingRuntimeMeta } from '../../runtime/tool/default-tool-registry.ts';
+
 import type { ToolCatalog } from '../../harness/contracts/tool/index.ts';
 import {
   ModelError,
@@ -46,19 +43,6 @@ import {
   copyToolResult,
   invalidResponse,
 } from './snapshots.ts';
-
-function contract(tools: ToolCatalog, name: string) {
-  const tool = tools.get(name);
-  if (!tool) return null;
-  if (!bindingRuntimeMeta(tool)?.recoveryRevision && !bindingProvenance(tool))
-    return null;
-  const definition = {
-    spec: tool.spec,
-    meta: bindingRuntimeMeta(tool) ?? null,
-    binding: bindingProvenance(tool) ?? null,
-  };
-  return createHash('sha256').update(stableStringify(definition)).digest('hex');
-}
 
 function matches(
   tools: ToolCatalog,
@@ -216,7 +200,9 @@ export class DefaultAgentLoop implements AgentLoop {
           ? { list: () => [], get: () => undefined, release() {} }
           : acquireToolBindings(this.toolRegistry));
       const toolExecutor =
-        this.toolExecutor.bind?.(bindings) ?? this.toolExecutor;
+        this.toolExecutor instanceof GuardedToolExecutor
+          ? this.toolExecutor.bind(bindings, cursor?.reissueApprovalId)
+          : (this.toolExecutor.bind?.(bindings) ?? this.toolExecutor);
       const input = prepare(
         finishOnly
           ? {

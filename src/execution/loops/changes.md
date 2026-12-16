@@ -109,3 +109,10 @@
 - 变更后：恢复时持有相同目录的租约，传递同轮重试次数，区分只需返回结果的路径。
 - 原因与影响：避免策略漂移和无谓失败，继续使用原 execute 和 loop_end。
 - 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，恢复游标只有批次位置和重试信息。
+- 变更后，仅将 reissueApprovalId 传给已核验租约的下一次 GuardedToolExecutor 调用。普通与恢复路径共用有效工具目录和相同契约摘要。
+- 原因与影响为避免跨 Step 或重复 toolCallId 继承授权。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。

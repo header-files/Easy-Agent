@@ -18,6 +18,7 @@ import {
   hasRecovery,
   hasSkillManagement,
   type AgentApplicationService,
+  type QueueCancelResult,
   type DiscoveredSkillInfo,
   type McpServerInfo,
   type McpServerRegistrationInput,
@@ -28,6 +29,7 @@ import type { SessionExecution } from '../../harness/contracts/agent/index.ts';
 import type { SkillDiagnostic } from '../../runtime/skill/index.ts';
 import { CliArgumentError, help, parseChatArguments } from './arguments.ts';
 import {
+  approvalCommand,
   renderExecution,
   subscribeApprovalPrompts,
 } from './render-execution.ts';
@@ -75,7 +77,34 @@ const MULTILINE_DELIMS = new Set(['"""', "'''"]);
 /** Idle window used to coalesce a TTY paste burst into one user turn. */
 export const TTY_PASTE_COALESCE_MS = 40;
 
+function renderCancellation(
+  output: Writable,
+  targetId: string,
+  result: QueueCancelResult,
+) {
+  const explanation =
+    result.status === 'CANCELLED'
+      ? '取消终态已持久化。'
+      : result.status === 'CANCELLED_IN_MEMORY'
+        ? '任务已在内存调度中取消；没有持久化取消终态。'
+        : result.status === 'CANCEL_REQUESTED'
+          ? '运行中取消请求已接受；最终取消尚未确认。'
+          : result.status === 'ALREADY_CANCELLED'
+            ? '目标此前已取消。'
+            : result.status === 'ALREADY_TERMINAL'
+              ? '目标已经结束，历史未改写。'
+              : result.status === 'ALREADY_PROCESSED'
+                ? 'Steer 已接受或已转交，不能通过 Inbox 取消撤回。'
+                : result.status === 'TRANSITIONING_RETRY'
+                  ? '目标处于事务过渡期；本次取消未确认，请重试。'
+                  : '目标不存在或不属于当前 Session。';
+  output.write(
+    `${result.target} ${targetId}: ${result.status} — ${explanation}\n`,
+  );
+}
+
 type LineSource = {
+  readonly consumedLines: number;
   next(): Promise<IteratorResult<string, undefined>>;
   nextUntil(
     stop: Promise<void>,
@@ -88,6 +117,7 @@ type LineSource = {
 
 export function createLineSource(iterator: AsyncIterator<string>): LineSource {
   const pending: string[] = [];
+  let consumedLines = 0;
   let inFlight: Promise<IteratorResult<string, undefined>> | undefined;
   const read = (): Promise<IteratorResult<string, undefined>> => {
     inFlight ??= iterator
@@ -103,10 +133,16 @@ export function createLineSource(iterator: AsyncIterator<string>): LineSource {
     operation: Promise<IteratorResult<string, undefined>>,
   ): Promise<IteratorResult<string, undefined>> => {
     const result = await operation;
-    if (inFlight === operation) inFlight = undefined;
+    if (inFlight === operation) {
+      inFlight = undefined;
+      if (!result.done) consumedLines++;
+    }
     return result;
   };
   return {
+    get consumedLines() {
+      return consumedLines;
+    },
     async next() {
       if (pending.length > 0) {
         return { done: false as const, value: pending.shift()! };
@@ -964,7 +1000,7 @@ export async function runCli(
         `Easy Agent — OS=${process.platform} shell=${application.service.getTerminalShell()}\n`,
       );
       output.write(
-        '命令：/sessions、/session、/executions、/recover、/recovery、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
+        '命令：/approvals、/approval、/approve、/reject、/sessions、/session、/executions、/recover、/recovery、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
       );
       if (!state.workspaceId) {
         output.write(
@@ -976,6 +1012,12 @@ export async function runCli(
       );
       lines = createInterface({ input, output, terminal });
       lines.on('SIGINT', interrupt);
+      // readline may buffer several answers while a previous vote is committing.
+      // Timestamp their arrival by sequence, before awaiting the async iterator.
+      let receivedLines = 0;
+      lines.on('line', () => {
+        receivedLines++;
+      });
       const source = createLineSource(lines[Symbol.asyncIterator]());
       const ask = async (question: string) => {
         output.write(question);
@@ -991,27 +1033,47 @@ export async function runCli(
         const controlFinished = new Promise<void>((resolve) => {
           finishControl = resolve;
         });
-        let approvalAnswer: { resolve(value: string): void } | undefined;
-        let deferredControlLine: string | undefined;
-        let consumeDeferredControlLine: (() => void) | undefined;
-        const activeAsk = (question: string): Promise<string> => {
+        let approvalAnswer:
+          | {
+              id: string;
+              after: number;
+              resolve(value: string | undefined): void;
+            }
+          | undefined;
+        let inputClosed = false;
+        let prompted = false;
+        const deferred: string[] = [];
+        let promptOpened = Promise.withResolvers<void>();
+        const activeAsk = (
+          question: string,
+          id: string,
+        ): Promise<string | undefined> => {
+          if (inputClosed) return Promise.resolve('');
+          prompted = true;
+          approvalAnswer?.resolve(undefined);
+          const answer = Promise.withResolvers<string | undefined>();
+          approvalAnswer = {
+            id,
+            after: receivedLines,
+            resolve: answer.resolve,
+          };
           output.write(question);
-          if (deferredControlLine !== undefined) {
-            const answer = deferredControlLine;
-            deferredControlLine = undefined;
-            consumeDeferredControlLine?.();
-            consumeDeferredControlLine = undefined;
-            return Promise.resolve(answer);
-          }
-          return new Promise<string>((resolve) => {
-            approvalAnswer = { resolve };
-          });
+          promptOpened.resolve();
+          promptOpened = Promise.withResolvers<void>();
+          return answer.promise;
         };
         const stopApprovals = subscribeApprovalPrompts(
           application!.service,
           output,
           error,
           activeAsk,
+          state.sessionId,
+          (id) => {
+            if (approvalAnswer?.id === id) {
+              approvalAnswer.resolve(undefined);
+              approvalAnswer = undefined;
+            }
+          },
         );
         let controlLoop: Promise<void> | undefined;
         try {
@@ -1034,8 +1096,43 @@ export async function runCli(
           controlLoop = (async () => {
             for (;;) {
               const next = await source.nextUntil(controlFinished);
-              if (next === undefined || next.done) return;
+              if (next === undefined) return;
+              if (next.done) {
+                inputClosed = true;
+                approvalAnswer?.resolve('');
+                approvalAnswer = undefined;
+                return;
+              }
               const command = next.value.trim();
+              if (
+                await approvalCommand(
+                  command,
+                  state.sessionId,
+                  service,
+                  output,
+                  error,
+                )
+              ) {
+                continue;
+              }
+              if (
+                command === '/cancel execution ' + execution.executionId &&
+                hasQueueControl(service)
+              ) {
+                try {
+                  renderCancellation(
+                    output,
+                    execution.executionId,
+                    await service.cancelExecution(
+                      state.sessionId,
+                      execution.executionId,
+                    ),
+                  );
+                } catch {
+                  error.write('取消操作失败。\n');
+                }
+                continue;
+              }
               if (command === '/steer' || command.startsWith('/steer ')) {
                 if (!hasSteer(service)) {
                   error.write('当前应用不支持 Steer。\n');
@@ -1064,26 +1161,33 @@ export async function runCli(
                 }
                 continue;
               }
-              if (approvalAnswer !== undefined) {
-                const pendingAnswer = approvalAnswer;
+              if (
+                approvalAnswer &&
+                source.consumedLines > approvalAnswer.after
+              ) {
+                const pending = approvalAnswer;
                 approvalAnswer = undefined;
-                pendingAnswer.resolve(next.value);
+                pending.resolve(next.value);
                 continue;
               }
-              // A piped/quickly typed next turn may arrive before this
-              // Execution settles. Hold one line so a later approval prompt
-              // can consume it; otherwise return it to the outer command loop.
-              deferredControlLine = next.value;
-              const consumed = new Promise<void>((resolve) => {
-                consumeDeferredControlLine = resolve;
-              });
-              const outcome = await Promise.race([
-                consumed.then(() => 'consumed' as const),
-                controlFinished.then(() => 'finished' as const),
-              ]);
-              if (outcome === 'consumed') continue;
-              consumeDeferredControlLine = undefined;
-              return;
+              // Preserve ordinary next turns without letting a buffered line become
+              // consent for a future prompt. Resume reading only when needed.
+              const isReply = /^(?:y|yes|n|no)$/iu.test(command);
+              if (!approvalAnswer && !(prompted && isReply)) {
+                const finished = await Promise.race([
+                  controlFinished.then(() => true),
+                  promptOpened.promise.then(() => false),
+                ]);
+                if (finished) {
+                  deferred.push(next.value);
+                  return;
+                }
+              }
+              if (isReply)
+                error.write(
+                  '已忽略未对应当前审批提示的回答。请核对请求后重新输入。\n',
+                );
+              else deferred.push(next.value);
             }
           })();
           const status = await renderExecution(
@@ -1093,18 +1197,15 @@ export async function runCli(
             config.cli.stream,
             {
               service,
-              ask: activeAsk,
               approvalSubscriptionActive: true,
             },
           );
           if (status === 'FAILED' || status === 'ERROR') exitCode = 1;
         } finally {
           finishControl();
-          approvalAnswer?.resolve('');
+          approvalAnswer?.resolve(undefined);
           await controlLoop;
-          if (deferredControlLine !== undefined) {
-            source.unread(deferredControlLine);
-          }
+          for (const buffered of deferred.reverse()) source.unread(buffered);
           stopApprovals();
           active = undefined;
         }
@@ -1117,6 +1218,16 @@ export async function runCli(
         const command = rawLine.trim();
         if (!command) continue;
         if (command === '/exit') break;
+        if (
+          await approvalCommand(
+            command,
+            state.sessionId,
+            application.service,
+            output,
+            error,
+          )
+        )
+          continue;
         if (command === '/new' || command.startsWith('/new ')) {
           const id = command === '/new' ? undefined : command.slice(5).trim();
           if (id) {
@@ -1282,7 +1393,11 @@ export async function runCli(
                 line === '/cancel execution ' + id &&
                 hasQueueControl(service)
               )
-                await service.cancelExecution(state.sessionId, id);
+                renderCancellation(
+                  output,
+                  id,
+                  await service.cancelExecution(state.sessionId, id),
+                );
               else source.unread(commandLine.value);
             }
             const { recovery, execution } = await start.completion;
@@ -1423,25 +1538,7 @@ export async function runCli(
                     state.sessionId,
                     targetId,
                   );
-            const explanation =
-              result.status === 'CANCELLED'
-                ? '取消终态已持久化。'
-                : result.status === 'CANCELLED_IN_MEMORY'
-                  ? '任务已在内存调度中取消；没有持久化取消终态。'
-                  : result.status === 'CANCEL_REQUESTED'
-                    ? '运行中取消请求已接受；最终取消尚未确认。'
-                    : result.status === 'ALREADY_CANCELLED'
-                      ? '目标此前已取消。'
-                      : result.status === 'ALREADY_TERMINAL'
-                        ? '目标已经结束，历史未改写。'
-                        : result.status === 'ALREADY_PROCESSED'
-                          ? 'Steer 已接受或已转交，不能通过 Inbox 取消撤回。'
-                          : result.status === 'TRANSITIONING_RETRY'
-                            ? '目标处于事务过渡期；本次取消未确认，请重试。'
-                            : '目标不存在或不属于当前 Session。';
-            output.write(
-              `${result.target} ${targetId}: ${result.status} — ${explanation}\n`,
-            );
+            renderCancellation(output, targetId, result);
           } catch {
             error.write('取消操作失败。\n');
           }

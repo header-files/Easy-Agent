@@ -287,6 +287,9 @@ export async function openPersistenceRuntime(
         projections.toolCalls.length,
         ...next.toolCalls,
       );
+      projections.approvalById.clear();
+      for (const [id, value] of next.approvalById)
+        projections.approvalById.set(id, value);
       projections.approvals.splice(
         0,
         projections.approvals.length,

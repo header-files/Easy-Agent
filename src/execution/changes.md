@@ -105,3 +105,16 @@ Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 - 变更后：把策略核查、依赖检查和已消耗预算纳入恢复计划。
 - 原因与影响：防止增加工具能力、额外模型重试或已提交回答丢失。
 - 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，审批中断只能保守阻断。
+- 变更后，恢复分析和默认 Loop 传递一次性重发引用。Recovery COMPLETED 表示已交接，等待人工决定的原 Execution 保持 RUNNING，Engine 契约不变。
+- 原因与影响为区分恢复交接、工具启动与执行完成。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+
+### 2026-12-15 — Phase 3.5 审查修正
+
+以往拒绝恢复后工具 Attempt 与补记结果不一致。现在已确认未派发的拒绝或过期收敛为 FAILURE，保留中断历史与原执行状态机。
+
+恢复后 Attempt 与 Execution 查询回归通过。macOS 全量 `npm test` 通过 573/573，审批专项通过 24/24。

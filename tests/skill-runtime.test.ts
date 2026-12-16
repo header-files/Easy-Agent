@@ -904,7 +904,26 @@ test('Skill脚本暂存对部分写入、清理失败、碰撞、UNSAFE及取消
       value: originalReadFile,
     });
     const collision = await prepare('stage-collision');
+    const commit = persistence.requireSessionAndWorkspace.bind(persistence);
+    let lockedDuringSettlement = false;
+    const settlement = t.mock.method(
+      persistence,
+      'requireSessionAndWorkspace',
+      async (...args: Parameters<typeof commit>) => {
+        const transaction = await commit(...args);
+        if (
+          args[2].some(
+            (record) => record.type === 'workspace/skill_stage_settled',
+          )
+        )
+          lockedDuringSettlement = coordinator.hasActiveAccess(workspace.id);
+        return transaction;
+      },
+    );
     const published = await stage('stage-collision', 'stage-first-call');
+    settlement.mock.restore();
+    assert.equal(lockedDuringSettlement, true);
+    assert.equal(coordinator.hasActiveAccess(workspace.id), false);
     assert.equal(published.status, 'success');
     const publishedPath = JSON.parse(published.content) as { path: string };
     const collisionResult = await stage('stage-collision', 'stage-second-call');
@@ -918,20 +937,33 @@ test('Skill脚本暂存对部分写入、清理失败、碰撞、UNSAFE及取消
     await recover();
 
     const timed = await prepare('stage-timeout');
+    // Target an in-flight stage, independent of dispatch/Journal latency under load.
+    // Only the timer is virtual. The tool, intent, filesystem and cleanup are real.
+    const timeoutMs = 30_000;
+    let readingAfterIntent = false;
     Object.defineProperty(generations, 'readFile', {
       configurable: true,
       value: async (generationId: string, relativePath: string) => {
         if (relativePath === 'scripts/run.sh') {
-          await new Promise((resolve) => setTimeout(resolve, 200));
+          readingAfterIntent =
+            persistence.projections.workspaces.get(workspace.id)!.openIntents
+              .size > 0;
+          t.mock.timers.tick(timeoutMs);
         }
         return originalReadFile(generationId, relativePath);
       },
     });
-    await assert.rejects(
-      stage('stage-timeout', 'stage-timeout-call', { timeoutMs: 100 }),
-      (error: unknown) =>
-        error instanceof ToolExecutionError && error.code === 'timeout',
-    );
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      await assert.rejects(
+        stage('stage-timeout', 'stage-timeout-call', { timeoutMs }),
+        (error: unknown) =>
+          error instanceof ToolExecutionError && error.code === 'timeout',
+      );
+    } finally {
+      t.mock.timers.reset();
+    }
+    assert.equal(readingAfterIntent, true);
     assert.equal(coordinator.safety(workspace.id), 'UNSAFE');
     await timed.release();
     await recover();
@@ -1474,7 +1506,16 @@ test('模型激活、资源读取、脚本预备与独立Terminal审批走通完
   await application.service.setSessionSkills(session.sessionId, [
     registrationId,
   ]);
+  let stagingReview: unknown;
   const unsubscribe = application.service.subscribeApprovals((approval) => {
+    if (
+      approval.toolName === 'prepare_skill_script' &&
+      approval.status === 'PENDING'
+    )
+      stagingReview = application.service.getApproval(
+        session.sessionId,
+        approval.id,
+      )?.arguments;
     application.service.decideApproval(approval.id, 'approve');
   });
   try {
@@ -1486,6 +1527,11 @@ test('模型激活、资源读取、脚本预备与独立Terminal审批走通完
   } finally {
     unsubscribe();
   }
+  assert.deepEqual(stagingReview, {
+    skillId: registrationId,
+    scriptPath: 'scripts/run.sh',
+    includePaths: ['references/guide.txt'],
+  });
   assert.match(
     requests[1]!.messages
       .filter((item) => item.role === 'system')

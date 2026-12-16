@@ -448,18 +448,22 @@ export class McpToolAdapter {
       generationId: identity.generationId,
       access: 'write',
     });
+    this.coordinator.beginMcpActivity(
+      activity.workspaceId,
+      activity.activityId,
+    );
     try {
       await this.persistence.requireWorkspaceRecords([
         { type: 'workspace/mcp_call_intent', payload: activity },
       ]);
     } catch (error) {
+      this.coordinator.endMcpActivity(
+        activity.workspaceId,
+        activity.activityId,
+      );
       await this.markUnsafe(activity);
       throw error;
     }
-    this.coordinator.beginMcpActivity(
-      activity.workspaceId,
-      activity.activityId,
-    );
     const key = this.activityKey(identity, context);
     if (this.pendingWrites.has(key)) {
       await this.markUnsafe(activity);

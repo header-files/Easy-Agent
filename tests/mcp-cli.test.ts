@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Readable, Writable } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { runCli } from '../src/application/cli/run-cli.ts';
@@ -95,8 +95,17 @@ test('纯CLI动态配置、选择、审批、调用、Trace与重启后再次调
   const run = async (lines: readonly string[]) => {
     const output = new Capture();
     const error = new Capture();
+    const input = new PassThrough();
+    const answer = lines.indexOf('y');
+    const write = output._write.bind(output);
+    output._write = (chunk, encoding, callback) => {
+      write(chunk, encoding, callback);
+      if (String(chunk).includes('批准?'))
+        setImmediate(() => input.end(lines.slice(answer).join('\n') + '\n'));
+    };
+    input.write(lines.slice(0, answer).join('\n') + '\n');
     const result = await runCli(['chat'], {
-      input: Readable.from(lines.map((line) => `${line}\n`)),
+      input,
       output,
       error,
       async loadConfig() {

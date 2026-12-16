@@ -92,4 +92,25 @@ export class WorkspaceLifecycleCoordinator extends KeyedLifecycleCoordinator {}
  * Session lifecycle gate shared by Inbox state transitions and Session delete.
  * The whole read/validate/commit/enqueue operation must run while held.
  */
-export class SessionLifecycleCoordinator extends KeyedLifecycleCoordinator {}
+export class SessionLifecycleCoordinator extends KeyedLifecycleCoordinator {
+  // Shared across bridges, just like the Session lock. A failed post-commit
+  // refresh invalidates the evidence used for all subsequent approval votes.
+  private readonly staleApprovals = new Set<string>();
+
+  invalidateApprovals(sessionId: string): void {
+    this.staleApprovals.add(sessionId);
+  }
+
+  requiresApprovalVerification(sessionId: string): boolean {
+    return this.staleApprovals.has(sessionId);
+  }
+
+  async verifyApprovals(
+    sessionId: string,
+    verify: () => Promise<void>,
+  ): Promise<void> {
+    if (!this.requiresApprovalVerification(sessionId)) return;
+    await verify();
+    this.staleApprovals.delete(sessionId);
+  }
+}

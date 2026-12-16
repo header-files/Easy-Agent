@@ -1,3 +1,4 @@
+import { resolution, closingApprovals } from '../runtime/approval/durable.ts';
 import { randomUUID } from 'node:crypto';
 import type { SessionExecution } from '../harness/contracts/agent/index.ts';
 import type { AgentLoopContext } from '../harness/contracts/agent-loop/index.ts';
@@ -161,6 +162,10 @@ export class SessionRecovery {
     if (activeRecoveryId)
       drafts.push(fact(executionId, activeRecoveryId, 'CANCELLED'));
     if (whole)
+      drafts.push(
+        ...closingApprovals(this.persistence.projections, executionId),
+      );
+    if (whole)
       drafts.push({
         executionId,
         type: 'execution/cancelled',
@@ -218,12 +223,26 @@ export class SessionRecovery {
             await write(stage);
             return;
           }
-          const plan = planRecovery(
+          let plan = planRecovery(
             store.projections,
             execution,
             !!execution.model && hasModel(execution.model),
           );
+          if (typeof plan !== 'string' && plan.denied) {
+            await store.requireSessionEvents(sessionId, [
+              ...(plan.record.status === 'PENDING'
+                ? [resolution(plan.record, 'EXPIRED')]
+                : []),
+              plan.denied,
+            ]);
+            plan = planRecovery(
+              store.projections,
+              store.projections.executions.get(executionId)!,
+              !!execution.model && hasModel(execution.model),
+            );
+          }
           if (typeof plan === 'string') return block(plan);
+          if (plan.denied) return block('INCOMPLETE_FACTS');
           if (stage === 'EXECUTING') {
             await write(stage, { resumePoint: plan.resumePoint });
             return;

@@ -1,3 +1,4 @@
+import { matchesArguments } from '../approval/arguments.ts';
 import { PersistenceError } from './errors.ts';
 import type { ExecutionProjection, ProjectionState } from './projections.ts';
 import type { SessionEventEnvelope } from './types.ts';
@@ -174,6 +175,13 @@ export function projectRecoveryFact(
           ? {
               toolCallId: payload.toolCallId,
               name: payload.name,
+              invocationId: payload.invocationId,
+              approvalVersion: payload.approvalVersion,
+              bindingHash: payload.bindingHash,
+              argumentsHash: payload.argumentsHash,
+              argumentsVerified:
+                payload.approvalVersion === 1 &&
+                matchesArguments(payload.argumentsJson, payload.argumentsHash),
               recoverySafety: payload.recoverySafety,
               invocationPhase: payload.invocationPhase,
               invocationOutcome: payload.invocationOutcome,

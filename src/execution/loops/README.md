@@ -147,3 +147,9 @@ DefaultAgentLoop.resume 复用 execute，接收已完成消息、待处理响应
 保留原策略、工具顺序和 Steer 接受边界，避免重复模型响应与工具结果。
 
 每次 llm/request 按模型可见顺序提交工具契约摘要。resume 在交接前获取 Lease，按 allowedNames 和执行作用域核对目录，并持有至执行收尾。同轮重试从已消耗次数开始，下一轮重新计数。若只能返回最终回答，跳过新决策和 Steer 接受，未接受项由原终态流程处理。
+
+## Phase 3.5 Approval / HITL
+
+仅将 reissueApprovalId 传给已核验租约的下一次 GuardedToolExecutor 调用。普通与恢复路径共用有效工具目录和相同契约摘要。
+
+[审批验收与限制](../../../docs/phase-3.5-acceptance.md)

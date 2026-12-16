@@ -159,3 +159,13 @@ ToolRuntimeMeta.recoverySafety 仅允许在无需审批、只读且无自报调�
 未知写入、Terminal、MCP 和普通外部工具默认阻止恢复。既有审批、锁、超时和 UNSAFE 机制不变。
 
 静态工具用 recoveryRevision 声明实现版本。文件工具使用 filesystem-v1，Terminal 的版本包含 Shell，MCP 通过 Binding 来源和 Generation 核验。版本仅用于身份校验，不能赋予重试资格。每次 execute 生成 invocationId，随校验失败结果、调用、审批、派发与结果事件持久化。
+
+## Phase 3.5 Approval / HITL
+
+GuardedToolExecutor 复核 Schema、参数摘要、有效目录、Handler、执行状态、截止时间和 Workspace。普通工具在 Handler 前提交 tool/invocation，MCP 沿用外部请求前的观察钩子。未声明版本的实现仅有当次身份。
+
+Terminal 在写入 Intent 前登记活动并在 finally 清理。在线审批核查区分写锁内的正常活动和不确定副作用，批准后仍需获得访问锁并再次验证。
+
+[审批验收与限制](../../../docs/phase-3.5-acceptance.md)
+
+带结果提交钩子的 Workspace 写工具在锁内执行 finishWithResult。Handler 的超时控制仍在 Handler 结束时释放。读操作和不带钩子的写操作沿用原锁范围。

@@ -8,11 +8,29 @@ import {
   resolveConfig,
   type ModelClient,
 } from '../../src/index.ts';
-import { PersistenceBridge } from '../../src/runtime/persistence/index.ts';
+import {
+  PersistenceBridge,
+  TransactionJournal,
+} from '../../src/runtime/persistence/index.ts';
 
 const root = process.argv[2]!;
 const point = process.argv[3]!;
 const target = process.argv[4]!;
+const prepare = TransactionJournal.prototype.appendPreparedFixed;
+TransactionJournal.prototype.appendPreparedFixed = async function (
+  transaction,
+  hooks,
+) {
+  await prepare.call(this, transaction, hooks);
+  if (
+    transaction.operations.some(
+      (op) =>
+        op.target === 'session_events' &&
+        op.record.type + ':prepared' === point,
+    )
+  )
+    process.exit(77);
+};
 const original = PersistenceBridge.prototype.requireSessionEvents;
 PersistenceBridge.prototype.requireSessionEvents = async function (
   sessionId,
@@ -151,7 +169,10 @@ if (point.startsWith('recovery/')) {
   }
   service.subscribeApprovals((approval) => {
     if (approval.status === 'PENDING')
-      service.decideApproval(approval.id, 'approve');
+      service.decideApproval(
+        approval.id,
+        process.argv[5] === 'reject' ? 'reject' : 'approve',
+      );
   });
   steer = async () => {
     const id = service.listSessionExecutions(sessionId)[0]!.executionId;

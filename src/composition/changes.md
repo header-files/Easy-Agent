@@ -305,3 +305,10 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 变更后：Bootstrap 暴露恢复扩展。Lifecycle 在关闭时排空恢复请求和交接，取消并等待已交回 Engine 的执行。启动仍先完成本地 Roll Forward。
 - 原因与影响：防止交接期间提前释放持久化资源，不在冷启动自动继续执行。
 - 验证：`tests/phase-3.4-recovery.test.ts`。现行说明见 [README](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，原注入工具强制免审，审批服务没有持久化依赖。
+- 变更后，Bootstrap 为 ApprovalService 注入共享 Bridge，冷启动收敛已过期申请。注入工具沿用 always 默认值，可信免审工具需显式设置 approval 为 never。生命周期包装跟踪异步决定。
+- 原因与影响为避免未配置工具绕过审批及关闭时遗漏写入。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。

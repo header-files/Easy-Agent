@@ -260,3 +260,16 @@
 - 变更后：按 Queue View 输出状态和原 executionId。
 - 原因与影响：让用户看清恢复占槽与普通执行的区别。
 - 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，仅在执行期间显示交互提示。
+- 变更后，当前 Session 支持 /approvals [executionId]、/approval <id>、/approve <id>、/reject <id>。运行期间也可查询或用完整 ID 决定。旧审批显示不可操作。批准回执只说明决定已提交。
+- 原因与影响为便于审查迟到请求和重启后的记录。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。
+
+### 2026-12-15 — Phase 3.5 审查修正
+
+原输入缓存可把同一批 y 分给下一条请求，运行中取消也缺少回执。现在用展示时的行序号筛选回答，保留后续普通轮次，统一显示取消状态及最终结果是否已确认。
+
+显式批准后附带 y、重复 y、提前 y、活动取消与 MCP CLI回归通过。macOS 全量 `npm test` 通过 573/573，审批专项通过 24/24。

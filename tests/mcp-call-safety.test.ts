@@ -22,11 +22,13 @@ import {
 import {
   openPersistenceRuntime,
   PersistenceBridge,
+  PersistenceError,
 } from '../src/runtime/persistence/index.ts';
 import {
   DefaultToolRegistry,
   GuardedToolExecutor,
 } from '../src/runtime/tool/index.ts';
+import { ApprovalService } from '../src/runtime/approval/index.ts';
 import { WorkspaceAccessCoordinator } from '../src/runtime/workspace/index.ts';
 
 const workspaceId = 'workspace-1';
@@ -440,3 +442,216 @@ test('正式Composition仅在持久化安全链路下发布Workspace MCP工具',
     await fs.rm(workspaceRoot, { recursive: true, force: true });
   }
 });
+
+test('approved Workspace write dispatches once and settles its own live MCP intent', async () => {
+  const { root, persistence } = await fixture();
+  const approval = new ApprovalService(persistence);
+  const coordinator = new WorkspaceAccessCoordinator();
+  const registry = new DefaultToolRegistry();
+  let calls = 0;
+  const caller: Caller = {
+    calls: 0,
+    async callTool() {
+      calls++;
+      const workspace = persistence.projections.workspaces.get(workspaceId)!;
+      assert.equal(workspace.openIntents.size, 1);
+      assert.ok(
+        coordinator.ownsOpenIntents(workspaceId, workspace.openIntents),
+      );
+      return { content: [{ type: 'text', text: 'ok' }], isError: false };
+    },
+  };
+  try {
+    const sessionId = 'approval-session';
+    await persistence.requireSessionEvents(sessionId, [
+      { type: 'session/created', payload: { workspaceId } },
+    ]);
+    new McpToolAdapter(caller, {
+      defaultApproval: 'always',
+      serverConfigs: serverConfigs().servers,
+      persistence,
+      coordinator,
+    }).registerDirectory(directory(), registry);
+    const executor = new GuardedToolExecutor(registry, {
+      approval,
+      persistence,
+      coordinator,
+    });
+    approval.subscribe((a) => {
+      if (a.status === 'PENDING')
+        void approval.decide(a.id, 'approve', sessionId);
+    });
+    const result = await executor.execute(
+      { id: 'c', name: registeredName, argumentsJson: '{}' },
+      { sessionId, executionId: 'e', workspaceId },
+    );
+    assert.equal(result.status, 'success');
+    assert.equal(calls, 1);
+    assert.equal(
+      persistence.projections.workspaces.get(workspaceId)?.openIntents.size,
+      0,
+    );
+    assert.equal(
+      persistence.projections.workspaces.get(workspaceId)?.safety,
+      'NORMAL',
+    );
+    assert.equal(coordinator.safety(workspaceId), 'NORMAL');
+    assert.deepEqual(coordinator.listLiveMcpActivities(workspaceId), []);
+  } finally {
+    await persistence.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+for (const failCommit of [false, true]) {
+  test(
+    `MCP write holds its lock through result commit while another Session approves (failCommit=${failCommit})`,
+    { timeout: 15000 },
+    async (t) => {
+      const { root, persistence } = await fixture();
+      const coordinator = new WorkspaceAccessCoordinator();
+      const approval = new ApprovalService(persistence);
+      const registry = new DefaultToolRegistry();
+      const caller: Caller = {
+        calls: 0,
+        async callTool() {
+          this.calls++;
+          return { content: [{ type: 'text', text: 'done' }], isError: false };
+        },
+      };
+      new McpToolAdapter(caller, {
+        defaultApproval: 'always',
+        serverConfigs: serverConfigs().servers,
+        persistence,
+        coordinator,
+      }).registerDirectory(directory(), registry);
+      const executor = new GuardedToolExecutor(registry, {
+        approval,
+        persistence,
+        coordinator,
+      });
+      const endActivity = coordinator.endMcpActivity.bind(coordinator);
+      const releases: string[] = [];
+      t.mock.method(coordinator, 'endMcpActivity', (ws: string, id: string) => {
+        releases.push(
+          coordinator.hasActiveAccess(ws) ? coordinator.safety(ws) : 'unlocked',
+        );
+        endActivity(ws, id);
+      });
+      const commitStarted = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const queued = Promise.withResolvers<void>();
+      const commit = persistence.requireSessionAndWorkspace.bind(persistence);
+      t.mock.method(
+        persistence,
+        'requireSessionAndWorkspace',
+        async (...args: Parameters<typeof commit>) => {
+          if (args[0] === 'first') {
+            assert.equal(args[1][0]?.type, 'tool/result');
+            assert.equal(args[2][0]?.type, 'workspace/mcp_call_settled');
+            commitStarted.resolve();
+            await release.promise;
+            if (failCommit) throw new PersistenceError('io_failed');
+          }
+          return commit(...args);
+        },
+      );
+      const secondPrompt = Promise.withResolvers<string>();
+      approval.subscribe((a) => {
+        if (a.status !== 'PENDING') return;
+        if (a.sessionId === 'first')
+          void approval.decide(a.id, 'approve', 'first');
+        else secondPrompt.resolve(a.id);
+      });
+      const controller = new AbortController();
+      const execute = (sessionId: string) =>
+        executor.execute(
+          { id: sessionId, name: registeredName, argumentsJson: '{}' },
+          {
+            sessionId,
+            executionId: 'execution-' + sessionId,
+            workspaceId,
+            signal: controller.signal,
+          },
+        );
+      const tasks: ReturnType<typeof execute>[] = [];
+      try {
+        for (const id of ['first', 'second'])
+          await persistence.requireSessionEvents(id, [
+            { type: 'session/created', payload: { workspaceId } },
+          ]);
+        const first = execute('first');
+        tasks.push(first);
+        await Promise.race([
+          commitStarted.promise,
+          first.then(() => assert.fail('missing result transaction')),
+        ]);
+        const run = coordinator.run.bind(coordinator);
+        t.mock.method(
+          coordinator,
+          'run',
+          (options: Parameters<typeof run>[0]) => {
+            const pending = run(options);
+            queued.resolve();
+            return pending;
+          },
+        );
+        const second = execute('second');
+        tasks.push(second);
+        const id = await Promise.race([
+          secondPrompt.promise,
+          second.then(() => assert.fail('missing second prompt')),
+        ]);
+        const prompt = approval.get(id, 'second');
+        assert.equal(
+          prompt?.actionable,
+          true,
+          prompt?.reason ?? 'missing actionable prompt',
+        );
+        assert.equal(coordinator.hasActiveAccess(workspaceId), true);
+        assert.equal(
+          (await approval.decide(id, 'approve', 'second')).status,
+          'APPROVED',
+        );
+        await Promise.race([
+          queued.promise,
+          second.then(() => assert.fail('second did not wait for access')),
+        ]);
+        assert.equal(caller.calls, 1);
+        assert.equal(
+          persistence.projections.workspaces.get(workspaceId)?.openIntents.size,
+          1,
+        );
+        release.resolve();
+        if (failCommit) {
+          await assert.rejects(first, { code: 'io_failed' });
+          assert.equal((await second).status, 'error');
+          assert.equal(caller.calls, 1);
+          assert.equal(coordinator.safety(workspaceId), 'UNSAFE');
+        } else {
+          assert.equal((await first).status, 'success');
+          assert.equal((await second).status, 'success');
+          assert.equal(caller.calls, 2);
+          assert.equal(coordinator.safety(workspaceId), 'NORMAL');
+        }
+        assert.deepEqual(
+          releases,
+          failCommit ? ['UNSAFE'] : ['NORMAL', 'NORMAL'],
+        );
+        assert.equal(approval.get(id, 'second')?.status, 'APPROVED');
+        assert.equal(coordinator.hasActiveAccess(workspaceId), false);
+        assert.deepEqual(coordinator.listLiveMcpActivities(workspaceId), []);
+        assert.equal(
+          persistence.projections.workspaces.get(workspaceId)?.openIntents.size,
+          failCommit ? 1 : 0,
+        );
+      } finally {
+        release.resolve();
+        controller.abort();
+        await Promise.allSettled(tasks);
+        await persistence.dispose();
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+}

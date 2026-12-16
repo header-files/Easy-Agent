@@ -25,10 +25,32 @@ export interface RunAccessOptions<T> {
 /** Per-workspace read/write lock with write preference and UNSAFE gating. */
 export class WorkspaceAccessCoordinator {
   private readonly gates = new Map<string, Gate>();
-  /** In-process Terminal activities with committed intent but not yet settled. */
+  /** In-process Terminal activities from intent preparation until settlement. */
   private readonly liveTerminalActivities = new Map<string, Set<string>>();
-  /** In-process MCP write activities with committed intent but not yet returned. */
+  /** In-process MCP write activities from intent preparation through result commit. */
   private readonly liveMcpActivities = new Map<string, Set<string>>();
+
+  private readonly liveSkillStages = new Map<string, Set<string>>();
+
+  beginSkillStage(workspaceId: string, activityId: string) {
+    this.beginActivity(this.liveSkillStages, workspaceId, activityId);
+  }
+
+  endSkillStage(workspaceId: string, activityId: string) {
+    this.endActivity(this.liveSkillStages, workspaceId, activityId);
+  }
+
+  /** An open journal intent alone cannot distinguish a live writer from a crash. */
+  ownsOpenIntents(workspaceId: string, ids: ReadonlySet<string>): boolean {
+    const gate = this.gates.get(workspaceId);
+    if (!gate?.writer || gate.safety !== 'NORMAL' || !ids.size) return false;
+    return [...ids].every(
+      (id) =>
+        this.liveTerminalActivities.get(workspaceId)?.has(id) ||
+        this.liveMcpActivities.get(workspaceId)?.has(id) ||
+        this.liveSkillStages.get(workspaceId)?.has(id),
+    );
+  }
 
   safety(workspaceId: string): WorkspaceSafety {
     return this.gate(workspaceId).safety;
@@ -51,7 +73,7 @@ export class WorkspaceAccessCoordinator {
     gate.safety = 'NORMAL';
   }
 
-  /** Mark a Terminal activity as still running after intent COMMITTED. */
+  /** Claim the activity before intent I/O, until settlement or failure. */
   beginTerminalActivity(workspaceId: string, activityId: string): void {
     if (
       typeof workspaceId !== 'string' ||
@@ -103,6 +125,7 @@ export class WorkspaceAccessCoordinator {
     this.gates.delete(workspaceId);
     this.liveTerminalActivities.delete(workspaceId);
     this.liveMcpActivities.delete(workspaceId);
+    this.liveSkillStages.delete(workspaceId);
   }
 
   private beginActivity(

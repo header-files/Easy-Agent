@@ -27,6 +27,14 @@ SessionRecovery 在原 Session 内协调。执行计划经验证后用原 ID 构
 
 ## 调用安全
 
-仅有 prepared 和 not_invoked 且未进入审批或派发的调用走 NEXT_TOOL，仍由原执行器校验参数和审批。存在未决审批、UNSAFE 或未确认的副作用时阻断。RETRY_SAFE_TOOL 需要原调用与当前绑定共同证明安全。已提交结果按批内顺序复用。
+仅有 prepared 和 not_invoked 且未进入审批或派发的调用走 NEXT_TOOL，仍由原执行器校验参数和审批。缺少可信绑定的审批、UNSAFE 或未确认的副作用会阻止交接。RETRY_SAFE_TOOL 需要原调用与当前绑定共同证明安全。已提交结果按批内顺序复用。
 
 状态迁移和 Attempt 归属由 [Persistence](../../runtime/persistence/README.md) 投影。进程内提交不确定时，重新打开数据目录后由既有 Roll Forward 处理。冷启动不执行恢复计划。
+
+## Phase 3.5 Approval / HITL
+
+版本化审批核对模型响应、调用原参摘要、绑定、Workspace 与 Attempt。仅 prepared 且 not_invoked 的 PENDING 或 APPROVED 进入 NEXT_TOOL 重新申请。旧记录证据不足仍阻断。派发后无结果返回 UNSAFE_UNKNOWN，已提交结果按原顺序消费。
+
+若中断后发现同一 Attempt 已拒绝或过期且确认未派发，显式恢复补记 error/not_invoked 后，查询显示 FAILURE。中断事件仍保留。已派发而无结果的 Attempt 继续 UNKNOWN，对应恢复为 BLOCKED。
+
+[审批验收与限制](../../../docs/phase-3.5-acceptance.md)

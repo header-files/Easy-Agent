@@ -67,3 +67,11 @@ SessionAgent 作为 Engine 原始流的内部唯一消费者，外部 events 仅
 防止恢复重复生成已完成的响应或重新执行工具，保留 Engine 与 Loop 的分工。
 
 交接前校验原策略、已激活 Skill、有效工具目录和后续所需模型。恢复游标带入同轮已用重试次数。已提交的最终回答无需重新请求模型。
+
+## Phase 3.5 Approval / HITL
+
+恢复分析和默认 Loop 传递一次性重发引用。Recovery COMPLETED 表示已交接，等待人工决定的原 Execution 保持 RUNNING，Engine 契约不变。
+
+显式恢复补记已拒绝或过期且未派发的结果后，该次工具 Attempt 显示 FAILURE。Execution 仍可由模型继续并正常完成。未确认的外部派发仍阻断恢复。
+
+[审批验收与限制](../../docs/phase-3.5-acceptance.md)

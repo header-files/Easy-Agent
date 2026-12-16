@@ -1,3 +1,12 @@
+import { hashArgs } from '../approval/arguments.ts';
+import {
+  expired,
+  active,
+  validExecution,
+  type ApprovalBinding,
+} from '../approval/durable.ts';
+import type { ApprovalRequest } from '../approval/types.ts';
+import { bindingDigest } from './tool-contract.ts';
 import { randomUUID } from 'node:crypto';
 import {
   ToolExecutionError,
@@ -151,10 +160,13 @@ export class GuardedToolExecutor implements ToolExecutor {
     return this.executeFrom(this.registry, call, options);
   }
 
-  bind(tools: ToolCatalog): ToolExecutor {
+  bind(tools: ToolCatalog, reissueApprovalId?: string): ToolExecutor {
     return Object.freeze({
-      execute: (call: ToolCall, options?: ToolExecutionOptions) =>
-        this.executeFrom(tools, call, options),
+      execute: (call: ToolCall, options?: ToolExecutionOptions) => {
+        const previous = reissueApprovalId;
+        reissueApprovalId = undefined;
+        return this.executeFrom(tools, call, options, previous);
+      },
     });
   }
 
@@ -162,6 +174,7 @@ export class GuardedToolExecutor implements ToolExecutor {
     tools: ToolCatalog,
     call: ToolCall,
     options?: ToolExecutionOptions,
+    reissueApprovalId?: string,
   ): Promise<ToolResult> {
     const invocationId = randomUUID();
     const started = performance.now();
@@ -258,28 +271,81 @@ export class GuardedToolExecutor implements ToolExecutor {
         return await rejected(result);
       }
 
-      try {
+      const { sessionId, executionId, workspaceId } = executionOptions;
+      const store = this.persistence;
+      // Without a revision, the binding is local to this one invocation.
+      const localId =
+        meta.recoveryRevision || binding ? undefined : invocationId;
+      const argumentsHash = meta.approval === 'always' ? hashArgs(args) : '';
+      const bindingHash =
+        meta.approval === 'always' ? bindingDigest(registered, localId) : '';
+      const callDraft = {
+        type: 'tool/call',
+        ...(executionId ? { executionId } : {}),
+        payload: {
+          toolCallId,
+          name,
+          invocationId,
+          argumentsJson,
+          ...(meta.approval === 'always'
+            ? { approvalVersion: 1, argumentsHash, bindingHash }
+            : {}),
+          ...(meta.recoverySafety === 'RETRYABLE' && !binding
+            ? { recoverySafety: meta.recoverySafety }
+            : {}),
+          invocationPhase: 'prepared',
+          invocationOutcome: 'not_invoked',
+          ...(binding ? { binding } : {}),
+        },
+      };
+      const previous = reissueApprovalId
+        ? store?.projections.approvalById.get(reissueApprovalId)
+        : undefined;
+      if (
+        reissueApprovalId &&
+        (!previous || meta.approval !== 'always' || !this.approval)
+      )
+        throw new PersistenceError('conflict');
+      if (!previous)
         await this.persistSession(
-          executionOptions.sessionId,
-          executionOptions.executionId,
-          'tool/call',
-          {
-            toolCallId,
-            name,
-            invocationId,
-            argumentsJson,
-            ...(meta.recoverySafety === 'RETRYABLE' && !binding
-              ? { recoverySafety: meta.recoverySafety }
-              : {}),
-            invocationPhase: 'prepared',
-            invocationOutcome: 'not_invoked',
-            ...(binding === undefined ? {} : { binding }),
-          },
+          sessionId,
+          executionId,
+          callDraft.type,
+          callDraft.payload,
         );
-      } catch (error) {
-        if (isPersistenceFailure(error)) throw error;
-        throw error;
-      }
+      let approved: ApprovalRequest | undefined;
+      const valid = () => {
+        const current = tools.get(name);
+        const workspace = workspaceId
+          ? store?.projections.workspaces.get(workspaceId)
+          : undefined;
+        return (
+          current?.handler === handler &&
+          bindingDigest(current, localId) === bindingHash &&
+          argumentObject(args) &&
+          validate(args) &&
+          hashArgs(args) === argumentsHash &&
+          (!workspaceId ||
+            (this.coordinator?.safety(workspaceId) !== 'UNSAFE' &&
+              (workspace?.safety !== 'UNSAFE' ||
+                (workspace.unsafeFromOpenIntentsOnly === true &&
+                  this.coordinator?.ownsOpenIntents(
+                    workspaceId,
+                    workspace.openIntents,
+                  ) === true))))
+        );
+      };
+      const approvalBinding: ApprovalBinding | undefined =
+        store && sessionId && executionId
+          ? {
+              store,
+              sessionId,
+              invocationId,
+              bindingHash,
+              valid,
+              ...(previous ? { reissue: { previous, call: callDraft } } : {}),
+            }
+          : undefined;
 
       const commitContext: ToolResultCommitContext = {
         toolCallId,
@@ -297,6 +363,7 @@ export class GuardedToolExecutor implements ToolExecutor {
       let recordedOutcome: ToolInvocationOutcome = 'not_invoked';
       const finishWithResult = async (
         value: ToolResult,
+        resultInvocationId: string = invocationId,
       ): Promise<ToolResult> => {
         const invocationOutcome =
           handlerConfirmed && invocationPhase === 'dispatching'
@@ -307,7 +374,7 @@ export class GuardedToolExecutor implements ToolExecutor {
           payload: {
             toolCallId,
             name,
-            invocationId,
+            invocationId: resultInvocationId,
             status: value.status,
             content: value.content,
             ...(invocationOutcome === undefined
@@ -426,13 +493,15 @@ export class GuardedToolExecutor implements ToolExecutor {
         const approvalTimeout =
           executionOptions.approvalTimeoutMs ?? this.defaultApprovalTimeoutMs;
         try {
-          await this.persistSession(
-            executionOptions.sessionId,
-            executionOptions.executionId,
-            'approval/requested',
-            { invocationId, toolCallId, toolName: name },
-          );
-          const approved = await this.approval.require({
+          if (store && sessionId && !executionId)
+            throw new ApprovalError('invalid_request');
+          approved = await this.approval.require({
+            ...(name === 'terminal' &&
+            meta.recoveryRevision?.startsWith('terminal-v1:')
+              ? { shell: meta.recoveryRevision.slice('terminal-v1:'.length) }
+              : {}),
+            ...(sessionId ? { sessionId } : {}),
+            ...(approvalBinding ? { binding: approvalBinding } : {}),
             toolCallId,
             toolName: name,
             args,
@@ -447,43 +516,23 @@ export class GuardedToolExecutor implements ToolExecutor {
               ? {}
               : { timeoutMs: approvalTimeout }),
           });
-          await this.persistSession(
-            executionOptions.sessionId,
-            executionOptions.executionId,
-            'approval/resolved',
-            {
-              invocationId,
-              approvalId: approved.id,
-              toolCallId,
-              status: approved.status,
-            },
-          );
           // Handler must use the frozen approved snapshot, not the mutable parse object.
           args = approved.arguments as Record<string, unknown>;
         } catch (error) {
           if (error instanceof ApprovalError) {
             if (error.code === 'cancelled') {
-              await this.persistSession(
-                executionOptions.sessionId,
-                executionOptions.executionId,
-                'approval/resolved',
-                { invocationId, toolCallId, status: error.code },
-              );
               throw new ToolExecutionError(
                 'aborted',
                 'Tool execution was aborted.',
               );
             }
-            // Reject/timeout must be durably recorded before returning a tool error;
-            // persistence failure stops the execution (strict commit gate).
-            await this.persistSession(
-              executionOptions.sessionId,
-              executionOptions.executionId,
-              'approval/resolved',
-              { invocationId, toolCallId, status: error.code },
-            );
             result = await finishWithResult(
               errorResult(toolCallId, name, 'execution_failed', error.message),
+              previous &&
+                store?.projections.approvalById.get(previous.id)?.status ===
+                  'EXPIRED'
+                ? previous.invocationId
+                : invocationId,
             );
             return result;
           }
@@ -500,10 +549,43 @@ export class GuardedToolExecutor implements ToolExecutor {
         this.coordinator !== undefined &&
         executionOptions.workspaceId !== undefined;
 
+      const checkApproval = (beforeDispatch: boolean) => {
+        if (meta.approval !== 'always') return;
+        if (
+          !approved ||
+          approved.executionId !== commitContext.executionId ||
+          approved.toolName !== name ||
+          approved.toolCallId !== toolCallId ||
+          approved.workspaceId !== workspaceId ||
+          expired(approved) ||
+          approved.argumentsHash !== argumentsHash ||
+          !valid()
+        )
+          throw new ApprovalError('invalid_request');
+        if (approvalBinding) {
+          const state = approvalBinding.store.projections;
+          const fact = state.approvalById.get(approved.id);
+
+          if (
+            !fact ||
+            fact.status !== 'APPROVED' ||
+            fact.invocationId !== invocationId ||
+            fact.bindingHash !== bindingHash ||
+            fact.argumentsHash !== argumentsHash ||
+            fact.workspaceId !== workspaceId ||
+            (workspaceId &&
+              fact.cwd !== state.workspaces.get(workspaceId)?.rootPath) ||
+            !validExecution(state, fact) ||
+            (beforeDispatch && !active(state, fact))
+          )
+            throw new ApprovalError('invalid_request');
+        }
+      };
       const reportInvocation: ToolInvocationObserver = async (
         phase,
         outcome,
       ) => {
+        if (phase === 'dispatching') checkApproval(true);
         await this.persistSession(
           executionOptions.sessionId,
           executionOptions.executionId,
@@ -512,6 +594,8 @@ export class GuardedToolExecutor implements ToolExecutor {
         );
         invocationPhase = phase;
         recordedOutcome = outcome;
+        if (phase === 'dispatching' && meta.invocationTracking === 'handler')
+          checkApproval(false);
       };
 
       const runHandler = async (): Promise<ToolResult> => {
@@ -538,6 +622,7 @@ export class GuardedToolExecutor implements ToolExecutor {
               if (meta.invocationTracking !== 'handler')
                 await reportInvocation('dispatching', 'outcome_unknown');
               control.check();
+              checkApproval(meta.invocationTracking === 'handler');
               return handler(args as Record<string, unknown>, context);
             },
             {
@@ -680,20 +765,30 @@ export class GuardedToolExecutor implements ToolExecutor {
         return result;
       }
 
+      // A write with a commit hook can leave an intent open after the handler
+      // returns. Keep ownership through settlement or fail-closed cleanup.
+      const settleUnderLock =
+        meta.workspaceAccess === 'write' && resultCommit !== undefined;
+      let entered = false;
       try {
-        result = await finishWithResult(
-          await this.coordinator.run({
-            workspaceId: executionOptions.workspaceId,
-            access: meta.workspaceAccess,
-            ...(executionOptions.signal === undefined
-              ? {}
-              : { signal: executionOptions.signal }),
-            task: runHandler,
-          }),
-        );
+        const value = await this.coordinator.run({
+          workspaceId: executionOptions.workspaceId,
+          access: meta.workspaceAccess,
+          ...(executionOptions.signal === undefined
+            ? {}
+            : { signal: executionOptions.signal }),
+          task: async () => {
+            entered = true;
+            const output = await runHandler();
+            return settleUnderLock ? finishWithResult(output) : output;
+          },
+        });
+        result = settleUnderLock ? value : await finishWithResult(value);
         return result;
       } catch (error) {
-        if (error instanceof WorkspaceError) {
+        // Only lock acquisition failures need a synthetic result. Never
+        // submit another result when a hook or its transaction has failed.
+        if (!entered && error instanceof WorkspaceError) {
           if (error.code === 'cancelled') {
             throw new ToolExecutionError(
               'aborted',

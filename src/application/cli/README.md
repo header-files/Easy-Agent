@@ -54,7 +54,7 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 - `/tools [name,...|all]`：设定下次 `/new` 的 `allowedNames`（不改当前 Session）。
 - `/new [workspaceId]`：创建并切换 Session；可显式绑定 Workspace；沿用当前 `/tools` 选择。
 - 启动时若已有恢复的 Session，默认继续最后一个；否则新建。
-- 写工具/Terminal 审批在 **submit 前**订阅通道；`path` 全文展示；`command` 展示启发式脱敏后的全文（常见 `password=`/`Bearer`/令牌形态），并附 `commandChars` 与权威 `argsHash`（批准仍绑定未脱敏冻结参数）；`content`/`oldText`/`newText`/口令类字段脱敏为长度摘要。用户输入 `y`/`n` 走同一 readline 迭代器。
+- 写工具/Terminal 审批在 **submit 前**订阅通道；`path` 全文展示；`command` 展示启发式脱敏后的全文（常见 `password=`/`Basic`/`Bearer`/令牌形态），并附权威 `argsHash`（批准仍绑定未脱敏冻结参数）；`content`/`oldText`/`newText`/口令类字段脱敏为长度摘要。用户输入 `y`/`n` 走同一 readline 迭代器。
 - 普通用户输入：交互 TTY 下短时粘贴多行会合并为一次 `submit`；也可用行尾 `\` 续行，或以单独一行的 `"""` / `'''` 起止多行块。粘贴等待超时后保留尚未完成的 readline 读取，下一条正常输入不会被后台读取吞掉。`/` 命令仍单行。非 TTY 管道默认仍按行处理（脚本语义），除非使用 `\` / 多行块。
 - `/exit` 在当前轮最终结果完成后消费，随后执行 `dispose()`。CLI 每轮等待最终结果再接受下一条指令；即使管道一次传入多行，也按输入顺序处理，不会让预读的 `/exit` 取消第一轮。
 - 活动任务期间 Ctrl+C 显式调用 `service.cancel(sessionId, executionId)`，重复信号不重复提交取消；继续等待实际最终结果和底层协作收尾，不将取消请求当作终态。空闲时 Ctrl+C 退出。
@@ -82,3 +82,11 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 终端只调用统一 Service，避免用户将交接成功误认为任务完成。
 
 `/queue` 使用服务提供的实际活动状态，恢复尚未交接时显示 `RECOVERING <executionId>`，交接后显示 RUNNING。
+
+## Phase 3.5 Approval / HITL
+
+当前 Session 支持 /approvals [executionId]、/approval <id>、/approve <id>、/reject <id>。运行期间也可查询或用完整 ID 决定。旧审批显示不可操作。批准回执只说明决定已提交。
+
+readline 按到达顺序匹配提示及审批 ID。仅提示出现后收到的回答有效，提前或重复输入的 y/n 不能授权后续调用。管道脚本也需等待提示。决定、取消或到期会关闭对应提示。活动执行和恢复交接期间的 /cancel execution 与空闲路径共用详细回执。
+
+[审批验收与限制](../../../docs/phase-3.5-acceptance.md)

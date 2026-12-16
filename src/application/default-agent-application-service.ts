@@ -1,3 +1,4 @@
+import { publicApproval } from '../runtime/approval/display.ts';
 import path from 'node:path';
 import { ownValue } from '../runtime/mcp/dictionary.ts';
 import {
@@ -1305,24 +1306,38 @@ export class DefaultAgentApplicationService
     return new AgentApplicationError('operation_failed');
   }
 
-  listPendingApprovals(): readonly ApprovalRequest[] {
+  listPendingApprovals(
+    sessionId?: string,
+    executionId?: string,
+  ): readonly ApprovalRequest[] {
     if (!this.approval) throw new AgentApplicationError('operation_failed');
-    return this.approval.listPending();
+    if (sessionId !== undefined) validId(sessionId);
+    if (executionId !== undefined) validId(executionId);
+    return this.approval.listPending(sessionId, executionId);
   }
 
-  decideApproval(id: string, decision: ApprovalDecision): ApprovalRequest {
+  getApproval(sessionId: string, id: string) {
+    validId(sessionId);
+    validId(id);
+    return this.approval?.get(id, sessionId);
+  }
+
+  async decideApproval(
+    ...args: [string, string, ApprovalDecision] | [string, ApprovalDecision]
+  ): Promise<ApprovalRequest> {
+    const [sessionId, id, decision] =
+      args.length === 3 ? args : ([undefined, ...args] as const);
+    if (sessionId !== undefined) validId(sessionId);
     validId(id);
     if (!this.approval) throw new AgentApplicationError('operation_failed');
-    try {
-      return this.approval.decide(id, decision);
-    } catch {
-      throw new AgentApplicationError('operation_failed');
-    }
+    return this.approval.decide(id, decision, sessionId);
   }
 
   subscribeApprovals(listener: (request: ApprovalRequest) => void): () => void {
     if (!this.approval) throw new AgentApplicationError('operation_failed');
-    return this.approval.subscribe(listener);
+    return this.approval.subscribe((request) =>
+      listener(publicApproval(request)),
+    );
   }
 
   listMcpServers(): readonly McpServerInfo[] {

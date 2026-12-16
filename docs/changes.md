@@ -731,3 +731,20 @@
 - 原有提交路径的策略证据不统一，恢复占槽在队列中不可见，工具为不同轮次复用同一调用 ID 时可能混淆审计事实。
 - [Agent 契约](../src/harness/contracts/agent/changes.md) 和 [Inbox](../src/agent/inbox/changes.md) 补齐策略标记，Queue View 增加 RECOVERING。[默认 Loop](../src/execution/loops/changes.md) 在交接前核验有效工具目录并延续同轮预算。[Tool](../src/runtime/tool/changes.md) 与 [Persistence](../src/runtime/persistence/changes.md) 通过独立调用标识关联事实。
 - [恢复边界](../src/execution/recovery/README.md) 保留原 FIFO、审批和提交规则。缺少原策略证据的历史记录保留查询能力，禁止猜测后续执行策略。详见[复验记录](phase-3.4-acceptance.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 原流程依赖进程内决策，Tool 在唤醒后补写事件。现在请求和决定由 ApprovalService 通过原 Session Journal 提交后通知。取消和终态共享串行边界，工具启动仍以独立派发意图为准。
+- 显式恢复可在未派发证据完整时重新申请，旧 PENDING 作废、新调用和新申请同事务。未知副作用继续阻断。Application 决策改为异步，注入工具默认需审批。
+- [核查及验证](phase-3.5-acceptance.md) · [Approval](../src/runtime/approval/changes.md) · [Persistence](../src/runtime/persistence/changes.md) · [Tool](../src/runtime/tool/changes.md) · [Agent](../src/agent/changes.md) · [Recovery](../src/execution/recovery/changes.md) · [Loop](../src/execution/loops/changes.md) · [Application](../src/application/changes.md) · [CLI](../src/application/cli/changes.md) · [Composition](../src/composition/changes.md)
+
+### 2026-12-15 — Phase 3.5 审查修正与组合故障复验
+
+- 初次验收遗漏了决定提交后的连续读取故障和跨提示输入。现在 [Session 协调](../src/runtime/persistence/changes.md) 在复核成功前阻止再次裁决，[CLI](../src/application/cli/changes.md) 按输入时序匹配已展示的请求并统一取消回执。
+- [Workspace](../src/runtime/workspace/changes.md) 区分写锁内活动和冷启动遗留 Intent，修复 [MCP](../src/runtime/mcp/changes.md) 自阻断和跨 Session 误取消。[Approval](../src/runtime/approval/changes.md) 补齐 Basic 脱敏与 [Skill](../src/runtime/skill/changes.md) 路径摘要。[Recovery](../src/execution/recovery/changes.md) 对已确认未调用的拒绝和到期显示 FAILURE。
+- 原有 Journal 提交依据与 Recovery 阻断条件保留。macOS 全量 573/573，专项 24/24。详见[复验与限制](phase-3.5-acceptance.md)。
+
+### 2026-12-16 — Phase 3.5 写锁覆盖结算窗口
+
+- 前次修正验证了 Handler 执行期间的活动归属，遗漏了 Handler 返回到联合事务提交之间的时间。此时提前释放锁会使其他 Session 的审批误报中断。
+- [Tool](../src/runtime/tool/changes.md) 将写工具结果钩子移到锁内，覆盖 [MCP](../src/runtime/mcp/changes.md) 和 [Skill](../src/runtime/skill/changes.md)。[Workspace](../src/runtime/workspace/changes.md) 继续要求写锁和活动 ID 匹配。两条并发测试在修复前重现误判，修复后均通过，详见[复验](phase-3.5-acceptance.md)。

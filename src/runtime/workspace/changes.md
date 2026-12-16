@@ -46,3 +46,15 @@
 - 影响范围：AccessCoordinator、Terminal 内置工具、Application `recoverWorkspace`。
 - 验证：phase-2.4「运行中 Terminal intent 拒绝人工恢复」。
 - 现行说明：[README.md](README.md)。
+
+### 2026-12-15 — Phase 3.5 审查修正
+
+过去仅看投影会把正常写入判为遗留操作。现在在 Intent 写入前登记活动，按工作区逐个核对活动 ID，保留无主 Intent 和显式 UNSAFE 的阻断。
+
+共享 Workspace、MCP 写入和重启遗留回归通过。macOS 全量 `npm test` 通过 573/573，审批专项通过 24/24。
+
+### 2026-12-16 — Phase 3.5 写锁与结果结算
+
+先前 MCP 写入在 Handler 返回时提前解锁，其他 Session 可能看到没有写锁的活动 Intent。现在执行器持锁到结果结算或失败清理完成，活动归属核查仍要求写锁和所有 ID 匹配。
+
+MCP、Skill 与审批联合回归通过 49/49，含结果事务暂停和提交失败两个跨 Session 用例。

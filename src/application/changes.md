@@ -302,3 +302,16 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 变更后：补充恢复状态和模型可用性检查，按调用事件查询 Trace。
 - 原因与影响：避免交接后才发现模型缺失，防止跨轮审计串联。
 - 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，仅提供全局待审列表和同步决定。
+- 变更后，listPendingApprovals(sessionId?, executionId?)、getApproval(sessionId, id) 返回脱敏视图。await decideApproval(sessionId, id, decision) 获取最终决定。保留可信本地订阅者的双参数调用形式，返回值同样改为 Promise。错误会拒绝 Promise。
+- 原因与影响为让调用方能按会话验证归属并等待提交回执。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+
+### 2026-12-15 — Phase 3.5 审查修正
+
+原展示可能泄露 Basic 凭据或缺少脚本路径，活跃 Terminal 还会导致其他 Session 请求被误判为中断。现按脱敏展示和实际锁归属返回查询结果。
+
+通知、详情、重启查询和共享 Workspace回归通过。macOS 全量 `npm test` 通过 573/573，审批专项通过 24/24。

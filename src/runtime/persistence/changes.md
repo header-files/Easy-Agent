@@ -271,3 +271,16 @@
 - 变更后：补齐恢复所需字段，复用 Skill 权威投影，建立调用到结果和审批的事件引用。
 - 原因与影响：支持旧记录只读重建，保持 Journal 操作和提交协议不变。
 - 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，审批投影只保存历史事件摘要。
+- 变更后，保留审批事件数组供 Trace，并按 ID 重建 approvalById。approvalVersion=1 通过 invocationId 关联调用事件 ID。Session 单日志写入在分配 Sequence 前检查可选条件，条件不进入固定 Operations。旧格式只作历史证据。
+- 原因与影响为使审批可查询且截止校验覆盖排队时间，保留 Journal 提交语义。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。
+
+### 2026-12-15 — Phase 3.5 审查修正
+
+过期 PENDING 可能产生第二个决定，单独的投影状态也不能识别活动写锁。新增 Session 复核要求和 Intent 来源标记。原事务、终态冲突校验和冷启动规则保留。已确认拒绝或到期的结果在查询中收敛为 FAILURE。
+
+连续复核失败、重开目录、Attempt 查询和冷启动回归通过。macOS 全量 `npm test` 通过 573/573，审批专项通过 24/24。

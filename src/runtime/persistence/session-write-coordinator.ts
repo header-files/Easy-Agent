@@ -32,6 +32,8 @@ export type CommitOutcome =
   | { status: 'commit_uncertain'; error: PersistenceError };
 
 export interface SessionEventDraft {
+  /** Session-only guard after queue and directory waits, before allocating fixed operations. */
+  beforePrepare?: () => boolean;
   type: string;
   payload: unknown;
   executionId?: string;
@@ -156,6 +158,11 @@ export class SessionWriteCoordinator {
       const frozen = this.rejectIfFrozen(sessionId);
       if (frozen) return frozen;
       await ensureDir(path.dirname(sessionEventsPath(this.layout, sessionId)));
+      if (drafts.some((d) => d.beforePrepare && !d.beforePrepare()))
+        return {
+          status: 'not_prepared',
+          error: new PersistenceError('conflict'),
+        };
       const transactionId = randomUUID();
       const timestamp = new Date().toISOString();
       const operations: PersistOperation[] = drafts.map((draft) => {

@@ -86,3 +86,13 @@ Persistence 在同一 Session Event Log 追加恢复事实，Tool 提供显式�
 为上层提供恢复依据，Runtime 不重放外部调用。
 
 Persistence 为恢复保留请求参数和有效工具契约，Tool 为每次调用分配独立 invocationId。模型提供的 toolCallId 可跨轮复用。
+
+## Phase 3.5 Approval / HITL
+
+ApprovalService 借助 Persistence 投影管理持久化请求，Tool Runtime 仍负责派发和结果。
+
+在线审批和冷启动都使用持久化事实。在线额外核对当前写锁与活动 ID，重启不会沿用活动登记。审批提交后投影失效的会话必须先重新核实 Journal。
+
+[审批验收与限制](../../docs/phase-3.5-acceptance.md)
+
+MCP 写入和 Skill 暂存持有 Workspace 写锁直至结果与 settled 共同提交并完成清理。审批仍在锁外，其他 Session 可在结算期间批准请求。

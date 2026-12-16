@@ -144,13 +144,17 @@ export function manageLifecycle(
       check();
       return delegate.getTerminalShell();
     },
-    listPendingApprovals() {
+    listPendingApprovals(sessionId, executionId) {
       check();
-      return delegate.listPendingApprovals();
+      return delegate.listPendingApprovals(sessionId, executionId);
     },
-    decideApproval(id, decision) {
+    getApproval(sessionId, id) {
       check();
-      return delegate.decideApproval(id, decision);
+      return delegate.getApproval(sessionId, id);
+    },
+    decideApproval(...args) {
+      check();
+      return track(delegate.decideApproval(...args));
     },
     subscribeApprovals(listener) {
       check();

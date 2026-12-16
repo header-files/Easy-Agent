@@ -110,3 +110,11 @@ SessionRecovery 在 Session Lifecycle 临界区内预留原 FIFO 活动槽，按
 同一 Session 的恢复、删除与普通执行不能重叠。恢复使用已有提交和终态路径，取消请求在冷启动后仍优先。
 
 普通提交与 Follow-up 共享 Loop 身份判定。恢复时优先使用已提交请求的模型参数，沿用提交时的策略配置。Session 在交接事务前取得已验证的工具租约，交接失败或执行收尾时释放。占槽期间，Session 摘要与队列都显示原 Execution。
+
+## Phase 3.5 Approval / HITL
+
+运行取消和 Execution 终态在同一事务关闭剩余待审项。取消一次 Recovery 不关闭目标审批。显式恢复发现已拒绝或过期且尚无结果时，补记 not_invoked 的失败结果后重新规划。
+
+Session 生命周期在审批提交后投影失效时先重新核实 Journal。复核失败时无法使用旧 PENDING 作出相反决定或写入冲突的关闭事件。
+
+[审批验收与限制](../../docs/phase-3.5-acceptance.md)

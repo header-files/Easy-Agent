@@ -65,26 +65,25 @@ export function createTerminalTool(
         /* Keep process-local UNSAFE if registry write fails. */
       }
     };
-    if (persistence) {
-      await persistence.requireWorkspaceRecords([
-        {
-          type: 'workspace/terminal_intent',
-          payload: {
-            activityId,
-            workspaceId: workspace.id,
-            ...(context.executionId === undefined
-              ? {}
-              : { executionId: context.executionId }),
-            ...(context.toolCallId === undefined
-              ? {}
-              : { toolCallId: context.toolCallId }),
-          },
-        },
-      ]);
-    }
-    // Live until handler returns — blocks recoverWorkspace from covering this intent.
     coordinator.beginTerminalActivity(workspace.id, activityId);
     try {
+      if (persistence) {
+        await persistence.requireWorkspaceRecords([
+          {
+            type: 'workspace/terminal_intent',
+            payload: {
+              activityId,
+              workspaceId: workspace.id,
+              ...(context.executionId === undefined
+                ? {}
+                : { executionId: context.executionId }),
+              ...(context.toolCallId === undefined
+                ? {}
+                : { toolCallId: context.toolCallId }),
+            },
+          },
+        ]);
+      }
       const result = await executor.run({
         command: String(args.command),
         cwd: cwd.absolute,

@@ -271,6 +271,7 @@ test('真实bootstrap贯通模型→注入工具→模型，结果与提交上�
         logger: quiet,
         tools: [
           {
+            approval: 'never',
             spec: {
               name: 'add',
               description: 'Add two finite numbers and return their sum.',
@@ -359,6 +360,7 @@ test('同一模型响应的多个ToolCall经真实ToolExecutor严格串行并按
     logger: quiet,
     tools: [
       {
+        approval: 'never',
         spec: {
           name: 'probe',
           description: 'Offline serialization probe.',
@@ -425,6 +427,7 @@ test('真实ToolRuntime将工具业务失败安全回填，模型可继续完成
     logger: quiet,
     tools: [
       {
+        approval: 'never',
         spec: {
           name: 'failing',
           description: 'Offline error probe.',

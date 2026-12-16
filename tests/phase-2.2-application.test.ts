@@ -256,3 +256,89 @@ test('CLI：/workspace status 与审批交互可批准写文件', async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+for (const mode of ['explicit', 'repeat', 'early', 'cancel']) {
+  test(
+    'CLI approval input is scoped to a displayed request: ' + mode,
+    { timeout: 20000 },
+    async (t) => {
+      const root = await mkdtemp(join(tmpdir(), 'ea-cli-approval-'));
+      t.after(() => rm(root, { recursive: true, force: true }));
+      let turn = 0;
+      const client: ModelClient = {
+        async generate() {
+          assert.fail('stream only');
+        },
+        stream(request) {
+          if (turn++ === 0)
+            return response(
+              request,
+              '',
+              ['first', 'second'].map((id) => ({
+                id,
+                name: 'write_file',
+                argumentsJson: JSON.stringify({ path: id, content: id }),
+              })),
+            );
+          return response(request, 'done');
+        },
+      };
+      const input = new PassThrough();
+      let transcript = '',
+        warnings = '',
+        count = 0;
+      const output = new Writable({
+        write(chunk, _encoding, next) {
+          transcript += chunk.toString();
+          if (chunk.toString().includes('批准?')) {
+            count++;
+            const [, id, execution] = /approval=(\S+) execution=(\S+)/u.exec(
+              transcript,
+            )!;
+            const answer =
+              count > 1
+                ? 'n\n'
+                : mode === 'explicit'
+                  ? `/approve ${id}\ny\n`
+                  : mode === 'repeat'
+                    ? 'y\ny\n'
+                    : mode === 'cancel'
+                      ? `/cancel execution ${execution}\n`
+                      : 'n\n';
+            setImmediate(() => input.write(answer));
+          }
+          if (/\[(COMPLETED|CANCELLED)\]/u.test(chunk.toString()))
+            setImmediate(() => input.end('/exit\n'));
+          next();
+        },
+      });
+      const error = new Writable({
+        write(chunk, _encoding, next) {
+          warnings += chunk.toString();
+          next();
+        },
+      });
+      const done = runCli(['chat'], {
+        input,
+        output,
+        error,
+        env: {},
+        async loadConfig() {
+          return { ...baseConfig(root), persistence: { dataDir: root } };
+        },
+        bootstrap: (cfg) =>
+          bootstrap(cfg, { ...scripted(client), logger: quiet }),
+      });
+      input.write(mode === 'early' ? 'work\ny\n' : 'work\n');
+      assert.equal(await done, 0, transcript + warnings);
+      assert.equal(count, mode === 'cancel' ? 1 : 2, transcript);
+      if (mode === 'cancel')
+        assert.match(transcript, /CANCEL_REQUESTED.*最终取消尚未确认/u);
+      else assert.match(warnings, /已忽略/u);
+      if (mode === 'early' || mode === 'cancel')
+        await assert.rejects(readFile(join(root, 'first')), { code: 'ENOENT' });
+      else assert.equal(await readFile(join(root, 'first'), 'utf8'), 'first');
+      await assert.rejects(readFile(join(root, 'second')), { code: 'ENOENT' });
+    },
+  );
+}

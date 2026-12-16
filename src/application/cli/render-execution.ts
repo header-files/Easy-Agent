@@ -1,3 +1,5 @@
+import { redactCommandForDisplay } from '../../runtime/approval/display.ts';
+export { redactCommandForDisplay };
 import type { Readable, Writable } from 'node:stream';
 import type { SessionExecution } from '../../harness/contracts/agent/index.ts';
 import type { ExecutionResult } from '../../harness/contracts/execution/index.ts';
@@ -19,11 +21,14 @@ export function subscribeApprovalPrompts(
   service: AgentApplicationService,
   output: Writable,
   error: Writable,
-  ask?: (question: string) => Promise<string>,
+  ask?: (question: string, approvalId: string) => Promise<string | undefined>,
+  sessionId?: string,
+  onSettled?: (id: string) => void,
 ): () => void {
   const pendingPrompts = new Set<string>();
   return service.subscribeApprovals((request) => {
-    if (request.status !== 'PENDING') return;
+    if (sessionId && request.sessionId !== sessionId) return;
+    if (request.status !== 'PENDING') return onSettled?.(request.id);
     if (pendingPrompts.has(request.id)) return;
     pendingPrompts.add(request.id);
     void promptApproval(request, service, output, error, ask).finally(() =>
@@ -98,25 +103,12 @@ export async function renderExecution(
   return result.status;
 }
 
-const SENSITIVE_KEYS = new Set([
-  'content',
-  'newtext',
-  'oldtext',
-  'body',
-  'text',
-  'password',
-  'token',
-  'secret',
-  'apikey',
-  'authorization',
-]);
-
 async function promptApproval(
   request: ApprovalRequest,
   service: AgentApplicationService,
   output: Writable,
   error: Writable,
-  ask?: (question: string) => Promise<string>,
+  ask?: (question: string, approvalId: string) => Promise<string | undefined>,
 ): Promise<void> {
   const args = request.arguments;
   const command = typeof args.command === 'string' ? args.command : undefined;
@@ -131,141 +123,90 @@ async function promptApproval(
     }
   }
   output.write(`\n[审批] tool=${request.toolName}\n`);
+  output.write(approvalLine(request));
   output.write(`  workspace: ${workspaceLine}\n`);
-  output.write(`  shell: ${service.getTerminalShell()}\n`);
+  output.write(`  shell: ${request.shell ?? service.getTerminalShell()}\n`);
   output.write(`  cwd: . (workspace root; Terminal 非文件系统沙箱)\n`);
-  // Path shown in full (operation identity). Command shown after heuristic
-  // redaction so approval stays reviewable without echoing common secrets;
-  // argsHash covers the exact approved payload.
-  if (command !== undefined) {
-    const shown = redactCommandForDisplay(command);
-    output.write(`  command: ${shown.text}\n`);
+  // Application exposes a display snapshot. Escape terminal control sequences.
+  if (command !== undefined)
     output.write(
-      `  commandChars: ${Buffer.byteLength(command, 'utf8')}${shown.redacted ? ' (display redacted; hash is authoritative)' : ''}\n`,
+      `  command: ${JSON.stringify(redactCommandForDisplay(command).text)}\n`,
     );
-  }
-  if (filePath !== undefined) {
-    output.write(`  path: ${filePath}\n`);
-  }
-  if (args.overwrite !== undefined) {
-    output.write(`  overwrite: ${String(args.overwrite)}\n`);
-  }
+  if (filePath !== undefined)
+    output.write(`  path: ${JSON.stringify(filePath)}\n`);
   for (const [key, value] of Object.entries(args)) {
-    if (key === 'command' || key === 'path' || key === 'overwrite') continue;
-    output.write(`  ${key}: ${summarizeArg(key, value)}\n`);
+    if (key !== 'command' && key !== 'path')
+      output.write(`  ${JSON.stringify(key)}: ${JSON.stringify(value)}\n`);
   }
   output.write(`  argsHash: ${request.argumentsHash}\n`);
   output.write(
     '批准输入 y，拒绝输入 n（写文件/Terminal 不受强文件系统沙箱保护）。\n',
   );
-  if (!ask) {
-    try {
-      service.decideApproval(request.id, 'reject');
-    } catch {
-      /* already settled */
-    }
-    error.write('无交互审批通道，已拒绝该工具调用。\n');
-    return;
-  }
   try {
-    const answer = (await ask('批准? [y/N] ')).trim().toLowerCase();
-    service.decideApproval(
-      request.id,
-      answer === 'y' || answer === 'yes' ? 'approve' : 'reject',
+    const reply = ask ? await ask('批准? [y/N] ', request.id) : '';
+    if (reply === undefined) return;
+    const answer = reply.trim().toLowerCase();
+    const decision = answer === 'y' || answer === 'yes' ? 'approve' : 'reject';
+    const record = await (request.sessionId
+      ? service.decideApproval(request.sessionId, request.id, decision)
+      : service.decideApproval(request.id, decision));
+    output.write(
+      `审批决定已提交 ${record.id} ${record.status}，工具结果请查看执行记录。\n`,
     );
+    if (!ask) error.write('无交互审批通道，已拒绝该工具调用。\n');
   } catch {
-    try {
-      service.decideApproval(request.id, 'reject');
-    } catch {
-      /* already settled */
-    }
+    error.write('审批已失效或提交失败。\n');
   }
 }
 
-/** Never print full sensitive payloads; show size/type only. */
-function summarizeArg(key: string, value: unknown): string {
-  if (SENSITIVE_KEYS.has(key.toLowerCase())) {
-    if (typeof value === 'string') {
-      return `<redacted string ${Buffer.byteLength(value, 'utf8')} bytes>`;
-    }
-    return `<redacted ${typeof value}>`;
-  }
-  if (typeof value === 'string') {
-    return value.length <= 4_000
-      ? value
-      : `${value.slice(0, 4_000)}… <total ${value.length} chars>`;
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  if (value === null) return 'null';
+function approvalLine(a: ApprovalRequest) {
+  const remaining = a.expiresAt
+    ? Math.max(0, Math.ceil((Date.parse(a.expiresAt) - Date.now()) / 1000))
+    : '-';
+  return `approval=${a.id} execution=${a.executionId} attempt=${a.attemptId ?? '-'} call=${JSON.stringify(a.toolCallId)} tool=${a.toolName} binding=${a.bindingHash ?? '-'} shell=${JSON.stringify(a.shell ?? '-')} status=${a.status} actionable=${a.actionable ?? a.status === 'PENDING'} remaining=${remaining}s workspace=${a.workspaceId ?? '-'} cwd=${JSON.stringify(a.cwd ?? '.')} ${a.reason ?? ''}\n`;
+}
+
+export async function approvalCommand(
+  command: string,
+  sessionId: string,
+  service: AgentApplicationService,
+  output: Writable,
+  error: Writable,
+) {
+  const [verb, id, extra] = command.split(/\s+/u);
+  if (!['/approvals', '/approval', '/approve', '/reject'].includes(verb!))
+    return false;
   try {
-    const json = JSON.stringify(value);
-    return json.length <= 500
-      ? json
-      : `<${typeof value} ${json.length} chars, not shown>`;
+    if (extra) throw new Error();
+    if (verb === '/approvals') {
+      const items = service.listPendingApprovals(sessionId, id);
+      output.write(
+        items.map(approvalLine).join('') || '(当前 Session 无待审批请求)\n',
+      );
+    } else if (!id) throw new Error();
+    else if (verb === '/approval') {
+      const item = service.getApproval(sessionId, id);
+      if (!item) throw new Error();
+      output.write(
+        approvalLine(item) +
+          `argsHash=${item.argumentsHash} args=${JSON.stringify(item.arguments)} supersedes=${item.supersedesApprovalId ?? '-'}\n`,
+      );
+    } else {
+      const item = await service.decideApproval(
+        sessionId,
+        id,
+        verb === '/approve' ? 'approve' : 'reject',
+      );
+      output.write(
+        `审批决定已提交 ${item.id} ${item.status}，工具结果请查看执行记录。\n`,
+      );
+    }
   } catch {
-    return `<${typeof value}>`;
+    error.write(
+      '审批不存在、已失效、决定冲突或提交失败，请核对当前 Session 和完整审批 ID。\n',
+    );
   }
-}
-
-/**
- * Credential-like token: stops at whitespace and Shell metacharacters so
- * `abc&&rm` / `abc;touch` / `abc|sh` keep the operator and following command.
- */
-const CREDENTIAL_TOKEN = '[A-Za-z0-9._~+/=\\-]+';
-
-/**
- * Heuristic display redaction for Shell commands. Not a secret detector:
- * approval still binds the full frozen command via argsHash / executor args.
- *
- * Patterns must redact only the credential token — never consume shell
- * metacharacters or following commands (`&&`, `|`, `;`, etc.).
- */
-export function redactCommandForDisplay(command: string): {
-  text: string;
-  redacted: boolean;
-} {
-  let text = command;
-  const before = text;
-  // Authorization: Bearer <token>  or  Authorization:<token>  (one token only)
-  text = text.replace(
-    new RegExp(
-      `\\bAuthorization\\s*:\\s*Bearer\\s+(${CREDENTIAL_TOKEN})`,
-      'gi',
-    ),
-    'Authorization: Bearer <redacted>',
-  );
-  text = text.replace(
-    new RegExp(
-      `\\bAuthorization\\s*:\\s*(?!Bearer\\b)(${CREDENTIAL_TOKEN})`,
-      'gi',
-    ),
-    'Authorization:<redacted>',
-  );
-  text = text.replace(
-    new RegExp(`\\bBearer\\s+${CREDENTIAL_TOKEN}`, 'gi'),
-    'Bearer <redacted>',
-  );
-  text = text.replace(
-    new RegExp(
-      `\\b(password|passwd|pwd|token|secret|api[_-]?key|access[_-]?key)\\s*[=:]\\s*(['"]?)(${CREDENTIAL_TOKEN})\\2`,
-      'gi',
-    ),
-    (match, key: string) =>
-      `${key}${match.includes('=') ? '=' : ':'}<redacted>`,
-  );
-  text = text.replace(
-    new RegExp(
-      `(--?(?:password|passwd|token|secret|api[_-]?key))\\s+(['"]?)(${CREDENTIAL_TOKEN})\\2`,
-      'gi',
-    ),
-    (_match, key: string) => `${key} <redacted>`,
-  );
-  text = text.replace(/\bsk-[A-Za-z0-9]{16,}\b/g, '<redacted>');
-  text = text.replace(/\bghp_[A-Za-z0-9]{20,}\b/g, '<redacted>');
-  text = text.replace(/\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, '<redacted>');
-  return { text, redacted: text !== before };
+  return true;
 }
 
 export type { Readable };

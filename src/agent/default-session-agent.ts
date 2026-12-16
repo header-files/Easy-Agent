@@ -1,3 +1,4 @@
+import { closingApprovals } from '../runtime/approval/durable.ts';
 import type { ResumePoint } from '../execution/recovery/analyze.ts';
 import { SessionRecovery } from './session-recovery.ts';
 import { DefaultAgentLoop } from '../execution/loops/index.ts';
@@ -687,6 +688,7 @@ export class DefaultSessionAgent
             if (status === 'CANCELLED') return true;
             if (status === 'COMPLETED' || status === 'FAILED') return false;
             await store.requireSessionEvents(this.id, [
+              ...closingApprovals(store.projections, executionId),
               {
                 executionId,
                 type: 'execution/cancel_requested',
@@ -921,9 +923,17 @@ export class DefaultSessionAgent
     result: ExecutionResult,
   ): Promise<void> {
     if (!this.persistence) return;
+    // A failed refresh of cancel_requested must not lead to a second resolution.
+    if (closingApprovals(this.persistence.projections, executionId).length)
+      await this.persistence.verifyRecoveryJournal();
+    const closures = closingApprovals(
+      this.persistence.projections,
+      executionId,
+    );
     if (result.status === 'COMPLETED') {
       const updated = result.loopResult.updatedContext;
       await this.persistence.requireSessionEvents(this.id, [
+        ...closures,
         {
           type: 'execution/completed',
           payload: {
@@ -947,6 +957,7 @@ export class DefaultSessionAgent
     }
     if (result.status === 'CANCELLED') {
       await this.persistence.requireSessionEvents(this.id, [
+        ...closures,
         {
           type: 'execution/cancelled',
           payload: {
@@ -962,6 +973,7 @@ export class DefaultSessionAgent
       return;
     }
     await this.persistence.requireSessionEvents(this.id, [
+      ...closures,
       {
         type: 'execution/failed',
         payload: {

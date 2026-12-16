@@ -8,7 +8,12 @@ import type {
 } from '../../runtime/persistence/index.ts';
 import { copyResponse, copyMessage, copyHistory } from '../loops/snapshots.ts';
 
+import { matchesArguments } from '../../runtime/approval/arguments.ts';
+import type { DurableApproval } from '../../runtime/approval/types.ts';
+import { expired } from '../../runtime/approval/durable.ts';
+import type { SessionEventDraft } from '../../runtime/persistence/index.ts';
 export interface ResumePoint {
+  readonly reissueApprovalId?: string;
   readonly messages: ModelMessage[];
   readonly modelCallIndex: number;
   readonly response?: ModelResponse;
@@ -69,6 +74,7 @@ export function analyze(
     return 'UNSUPPORTED_LOOP';
   let approval: string | undefined;
   for (const { type, payload } of facts) {
+    if (payload.approvalVersion === 1) continue;
     if (type === 'approval/requested') {
       if (approval !== undefined || typeof payload.toolCallId !== 'string')
         return 'APPROVAL_RECOVERY_REQUIRED';
@@ -109,6 +115,9 @@ export function planRecovery(
   let requesting = false;
   let retryTool = false;
   let calling = false;
+  let current: DurableApproval | undefined;
+  let attemptId: string | undefined;
+  let supersedes: string | undefined;
   let notInvoked = false;
   let retriesUsed = 0;
   let toolContracts: readonly string[] | undefined;
@@ -175,7 +184,22 @@ export function planRecovery(
             (calling && !retryTool && !notInvoked)
           )
             return incomplete;
+          if (current) {
+            if (current.status !== 'CANCELLED' && current.status !== 'APPROVED')
+              return incomplete;
+            supersedes = current.id;
+          }
+          current = undefined;
+          attemptId = id;
           calling = true;
+          if (payload.approvalVersion === 1) {
+            if (
+              payload.argumentsVerified !== true ||
+              !matchesArguments(call.argumentsJson, payload.argumentsHash) ||
+              payload.bindingHash !== contracts[completedTools.length]
+            )
+              return 'UNVERIFIED_BINDING';
+          }
           notInvoked =
             payload.invocationPhase === 'prepared' &&
             payload.invocationOutcome === 'not_invoked';
@@ -190,12 +214,45 @@ export function planRecovery(
           break;
         case 'approval/requested':
         case 'approval/resolved':
-          // Never bypass a decision (including a rejection) by starting over.
-          notInvoked = false;
+          if (payload.approvalVersion === 1) {
+            const record = state.approvalById.get(String(payload.approvalId));
+            const source = execution.facts.find((f) => f.id === attemptId);
+            const workspaceId = state.sessions.get(
+              execution.sessionId,
+            )?.workspaceId;
+            if (
+              !call ||
+              !record ||
+              !source ||
+              source.payload.approvalVersion !== 1 ||
+              record.attemptId !== attemptId ||
+              record.invocationId !== source.payload.invocationId ||
+              record.workspaceId !== workspaceId ||
+              record.cwd !==
+                (workspaceId
+                  ? state.workspaces.get(workspaceId)?.rootPath
+                  : undefined) ||
+              record.argumentsHash !== source.payload.argumentsHash ||
+              record.bindingHash !== source.payload.bindingHash ||
+              (type === 'approval/requested'
+                ? record.supersedesApprovalId !== supersedes
+                : current?.id !== record.id)
+            )
+              return 'UNVERIFIED_BINDING';
+            current = record;
+            supersedes = undefined;
+          } else notInvoked = false;
           if (!calling || !call || call.id !== payload.toolCallId)
             return incomplete;
           break;
         case 'tool/result': {
+          if (
+            current &&
+            (current.invocationId !== payload.invocationId ||
+              current.status === 'PENDING')
+          )
+            return incomplete;
+          current = undefined;
           const result = state.toolResults.get(id);
           if (
             !call ||
@@ -240,6 +297,43 @@ export function planRecovery(
       }
     }
     if (lastFailure) return 'MODEL_FAILED';
+    if (supersedes) return incomplete;
+    if (current) {
+      const record = current;
+      const tool = state.toolCalls.find((c) => c.eventId === record.attemptId);
+      if (
+        !notInvoked ||
+        !tool ||
+        tool.resultEventId ||
+        tool.invocationPhase !== 'prepared' ||
+        tool.invocationOutcome !== 'not_invoked'
+      )
+        return 'UNSAFE_UNKNOWN';
+      if (record.status === 'CANCELLED') return 'APPROVAL_RECOVERY_REQUIRED';
+      if (
+        record.status === 'REJECTED' ||
+        record.status === 'EXPIRED' ||
+        (record.status === 'PENDING' && expired(record))
+      ) {
+        const denied: SessionEventDraft = {
+          type: 'tool/result',
+          executionId: execution.executionId,
+          payload: {
+            toolCallId: record.toolCallId,
+            name: record.toolName,
+            invocationId: record.invocationId,
+            status: 'error',
+            invocationOutcome: 'not_invoked',
+            invocationPhase: 'finished',
+            content:
+              record.status === 'REJECTED'
+                ? 'Tool execution was rejected.'
+                : 'Approval wait timed out.',
+          },
+        };
+        return { denied, record };
+      }
+    }
     if (calling && !retryTool && !notInvoked) return 'UNSAFE_UNKNOWN';
     const finalResponse =
       response !== undefined && response.finishReason !== 'tool_calls';
@@ -254,6 +348,7 @@ export function planRecovery(
       ],
     );
     const cursor: ResumePoint = {
+      ...(current ? { reissueApprovalId: current.id } : {}),
       messages,
       modelCallIndex,
       completedTools,

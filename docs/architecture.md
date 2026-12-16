@@ -115,6 +115,8 @@ Phase 3.3 Steer 必须绑定 `targetExecutionId`。`user/control + STEER CREATED
 
 Phase 3.4 在持久化投影中加入 RECOVERING。SessionRecovery 通过 Session Lifecycle 串行裁决每次恢复的创建、推进、取消与交接。只有显式请求可以恢复原 Execution。已提交的取消优先，已推进的 Session 历史和不确定的副作用阻止恢复。Execution 层按 modelCallIndex 和串行工具位置重建 Step，以请求或调用的事件 ID 区分 Attempt。Follow-up 与普通提交保留 Loop 身份。Queue View 用 RECOVERING 表达恢复占槽。需要继续决策时先核验原模型和有效工具目录，交接期间固定工具租约。原 Engine 流惰性挂载，recovery/completed 可靠提交后才消费。详见 [恢复与验收](phase-3.4-acceptance.md)。
 
+Phase 3.5 的 ApprovalService 复用 Session 生命周期临界区和 Journal。请求与一次性终态分别投影，Execution 等待时仍占 RUNNING 槽。GuardedToolExecutor 在锁内复核资格，沿用派发意图与结果两道提交边界。显式恢复仅将可证明尚未派发的授权交给原 Loop 重新申请。详见[审批核查和验收](phase-3.5-acceptance.md)。
+
 ## 5. Phase 1.6：当前工程目录与能力边界
 
 通用 Runtime 调用 Observer 在外部调用前提交 tool/invocation 阶段；结果 Outcome 与 tool/result 共同提交。持久化 Projection/Trace 按明确阶段分类，不用结果缺失推断外部副作用。MCP HTTP fetch 边界限制解压后 body/SSE 事件，结果和工具定义在复制前限制容量；这些机制不进入 Harness 的协议无关契约。
@@ -279,3 +281,7 @@ Persistence、Event、Extension、Governance 为跨模块能力或能力域，�
 - **文档权威性**：`docs/architecture.md` 管全局职责与依赖，模块 `README.md` 管当前模块实现，模块 `changes.md` 管本模块修改历史，`docs/changes.md` 管全局/跨模块历史。
 
 在某模块实施任务前，Coding Agent 首先读取离该任务最近的模块说明和变更记录，再按需查阅父模块及直接依赖，不必每次把所有文档加载到上下文。
+
+审批提交后的投影刷新若失败，共享的 Session 生命周期协调器标记该会话。再次裁决前须用已结清的 Journal 重建投影。Workspace 持久化投影保守标记未闭合 Intent。在线审批复核还要检查写锁和活动 ID 归属，冷启动没有可沿用的活动证明。
+
+Workspace 写工具若通过结果钩子关闭 Intent，GuardedToolExecutor 持有写锁直到结果事务及钩子清理完成。审批等待不持锁。结算失败时先阻断访问，防止排队中的工具越过未确认的写操作。

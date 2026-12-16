@@ -71,7 +71,7 @@ try {
 
 同一协议 type 可按不同 Provider ID + 各自 `baseURL`/`apiKey` 创建独立实例（例如 OpenAI、Qwen、DeepSeek 都用 `openai-compatible`，只改地址与密钥）。Router 按完整模型标识路由，并向 Provider 发送去掉 Provider ID 后的上游 Model ID。Application 默认 Session 模型为 `config.defaultModel`。
 
-默认注册内置 FileSystem/Terminal 工具；多工具执行继续由默认 Loop 串行完成。Bootstrap 装配 `WorkspaceManager`、`WorkspaceAccessCoordinator`、`ApprovalService` 与 `GuardedToolExecutor`（校验→审批→锁→Handler；审批不计入 toolTimeout）。配置了 `workspace.path` 时创建默认 Workspace 并在新建 Session 时绑定。`bootstrap(config, options)` 可注入 `providerFactories`、`loop`、`engine`、`manager`、`logger`，或用 `tools` 注册额外 ToolSpec/Handler（注入工具默认 `approval=never`）。注入上层组件时跳过它覆盖的下层默认创建；无复杂容器或热插拔体系。
+默认注册内置 FileSystem/Terminal 工具；多工具执行继续由默认 Loop 串行完成。Bootstrap 装配 `WorkspaceManager`、`WorkspaceAccessCoordinator`、`ApprovalService` 与 `GuardedToolExecutor`（校验→审批→锁→Handler；审批不计入 toolTimeout）。配置了 `workspace.path` 时创建默认 Workspace 并在新建 Session 时绑定。`bootstrap(config, options)` 可注入 `providerFactories`、`loop`、`engine`、`manager`、`logger`，或用 `tools` 注册额外 ToolSpec/Handler（注入工具默认 `approval=always`）。注入上层组件时跳过它覆盖的下层默认创建；无复杂容器或热插拔体系。
 
 离线测试可直接：
 
@@ -111,3 +111,9 @@ Phase 2.6 在同一持久化启动边界初始化 Skill Generation Store/Registr
 Bootstrap 暴露恢复扩展。Lifecycle 在关闭时排空恢复请求和交接，取消并等待已交回 Engine 的执行。启动仍先完成本地 Roll Forward。
 
 防止交接期间提前释放持久化资源，不在冷启动自动继续执行。
+
+## Phase 3.5 Approval / HITL
+
+Bootstrap 为 ApprovalService 注入共享 Bridge，冷启动收敛已过期申请。注入工具沿用 always 默认值，可信免审工具需显式设置 approval 为 never。生命周期包装跟踪异步决定。
+
+[审批验收与限制](../../docs/phase-3.5-acceptance.md)

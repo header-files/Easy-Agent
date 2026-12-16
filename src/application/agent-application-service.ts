@@ -263,8 +263,16 @@ export interface AgentApplicationService {
   getSessionWorkspaceId(sessionId: string): string | undefined;
   getTerminalShell(): string;
 
-  listPendingApprovals(): readonly ApprovalRequest[];
-  decideApproval(id: string, decision: ApprovalDecision): ApprovalRequest;
+  listPendingApprovals(
+    sessionId?: string,
+    executionId?: string,
+  ): readonly ApprovalRequest[];
+  getApproval(sessionId: string, id: string): ApprovalRequest | undefined;
+  decideApproval(
+    ...args:
+      | [sessionId: string, id: string, decision: ApprovalDecision]
+      | [id: string, decision: ApprovalDecision]
+  ): Promise<ApprovalRequest>;
   subscribeApprovals(listener: (request: ApprovalRequest) => void): () => void;
 }
 

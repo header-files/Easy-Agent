@@ -141,3 +141,10 @@
 - 变更后：扩展两个既有 Agent 协作类型。
 - 原因与影响：支持可审计的恢复占槽，不增加调度器或存储依赖。
 - 验证见 `tests/phase-3.4-recovery.test.ts` 和[现行说明](README.md)。
+
+### 2026-12-15 — Phase 3.5 Approval / HITL
+
+- 变更前，阶段说明停在 3.4。
+- 变更后，审批沿用现有 Tool 和 Execution 契约。重发引用只在默认 Loop 和 Runtime 间传递。
+- 原因与影响为同步阶段边界，未增加 Harness 状态或公共依赖。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。

@@ -1,6 +1,6 @@
 # Easy Agent 技术栈、工程与文档规范
 
-> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer 已完成工作基线**，详见 [Phase 2 总验收](phase-2.md)、[Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；[Phase 3.4 显式恢复](phase-3.4-acceptance.md) 已落地，Phase 3.5 仍需明确授权。
+> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer 已完成工作基线**，详见 [Phase 2 总验收](phase-2.md)、[Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；[Phase 3.4 显式恢复](phase-3.4-acceptance.md) 已落地，[Phase 3.5 Approval / HITL](phase-3.5-acceptance.md) 已完成，Phase 3.6 仍需明确授权。
 
 ## 1. 技术基线
 
@@ -76,6 +76,8 @@
 - 工具声明使用防御性复制，在途调用固定本次注册快照；实例级不保存“当前调用”可变状态，不用全局锁串行化。
 - AbortSignal 是协作机制；Executor 停止等待不代表底层操作已终止或副作用已回滚。本阶段不实现进程隔离、Sandbox、资源锁或补偿事务。
 - Model Bridge 复用已有模型公共契约，本身不调用 ModelClient；默认 Loop 通过既有桥接函数组织工具声明与结果。
+
+审批按 Session、Execution、调用事件 ID 和工具绑定核对，参数采用冻结副本及规范化 SHA-256。配置持久化时请求和决定先提交再通知。展示使用脱敏视图，禁止从展示参数恢复执行。注入工具须显式声明 `approval: 'never'` 才能免审批。派发后结果不确定时禁止通过重新审批重试。决定已提交但投影失效时，复核 Journal 成功前不得根据旧 PENDING 写入第二个终态。CLI 回答只适用于输入到达时已经展示的审批。
 
 ### 3.3 Agent Loop 规范
 

@@ -1,6 +1,6 @@
 # Easy Agent 功能路线图与设计预留
 
-> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1/3.2/3.3 工作基线已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，Phase 3.4 显式恢复已完成，Phase 3.5 仍需明确授权。
+> 路线图记录产品演进方向，**不是自动开发授权**。Phase 1 MVP（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1/3.2/3.3 工作基线已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现，Phase 3.4 显式恢复已完成，[Phase 3.5 Approval / HITL](phase-3.5-acceptance.md) 已完成，Phase 3.6 仍需明确授权。
 
 ## 一、阶段划分
 
@@ -24,9 +24,10 @@
 | [Phase 3.3](phase-3.3.md)            | Steer                | 指定 Execution、Step 边界接受、原子投影、终态 Follow-up 转交          | 已完成（darwin）         |
 | **Phase 2.3**                        | HTTP/SSE             | 远程 Application API                                                  | 暂缓（待授权）           |
 | [Phase 3.4](phase-3.4-acceptance.md) | Execution Recovery   | 显式恢复、Attempt 投影、取消与安全交接                                | 已完成（darwin）         |
-| **后续阶段**                         | 扩展与可靠运行能力   | Phase 3.5、Memory、Sandbox、多 Agent、Web UI 等                       | 规划（待授权）           |
+| [Phase 3.5](phase-3.5-acceptance.md) | Approval / HITL      | 持久化决定、查询、显式恢复重发                                        | 已完成（darwin）         |
+| **后续阶段**                         | 扩展与可靠运行能力   | Phase 3.6、Memory、Sandbox、多 Agent、Web UI 等                       | 规划（待授权）           |
 
-当前正式发布里程碑为 [Phase 2 / v0.2.0](phase-2.md)，当前开发工作基线另包含 [Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md)、[Phase 3.3](phase-3.3.md) 和 [Phase 3.4](phase-3.4-acceptance.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
+当前正式发布里程碑为 [Phase 2 / v0.2.0](phase-2.md)，当前开发工作基线另包含 [Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md)、[Phase 3.3](phase-3.3.md) 和 [Phase 3.4](phase-3.4-acceptance.md)、[Phase 3.5](phase-3.5-acceptance.md)；MCP 与 Skill 的故障矩阵、darwin 验收和跨平台限制分别见 [Phase 2.5 验收](phase-2.5-acceptance.md) 与 [Phase 2.6 验收](phase-2.6-acceptance.md)。历史演进依据见 [项目记录](changes.md)。
 
 阶段切换需用户明确决定；不要把未来功能当成“顺手实现”。
 
@@ -46,7 +47,7 @@
 | Inbox / Scheduler              | Follow-up / Steer、串行与排队        | Phase 3.1/3.2/3.3 已实现 Follow-up、权威队列查询/取消与 Steer             |
 | MCP / Skill                    | 外部能力接入和 Skill 执行            | MCP Tools 与本地 Agent Skills 已实现；MCP 高级能力、远程 Skill 管理未实现 |
 | Workspace / Resource / Sandbox | 持久化空间、资源和隔离环境           | Workspace 已实现；OS Sandbox 未实现                                       |
-| Approval / Governance          | 审批、权限、安全与限制               | 基础审批已实现；不新增 Tool Permission ACL                                |
+| Approval / Governance          | 审批、权限、安全与限制               | 持久化审批已实现；不新增 Tool Permission ACL                              |
 | Recovery                       | 执行核实、崩溃恢复与继续推进         | Inbox Projection/Lease 恢复已实现；显式 Execution Recovery 已实现         |
 | Agent Loop 扩展                | Planning Loop、多 Agent 等           | 不实现                                                                    |
 | Web UI                         | 图形化入口                           | 不实现                                                                    |

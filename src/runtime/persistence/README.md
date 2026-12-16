@@ -118,3 +118,11 @@ recovery/created 同一事实同时建立 Recovery 和 RECOVERING。后续 analy
 保留历史与 COMMITTED 单一依据，记录 Context 的提交序号，支持取消优先和多次显式恢复。
 
 llm/request 投影保留参数、工具数量和有序契约摘要。激活记录通过 skillActivations 按 Session 与 Execution 查询。新工具事件使用 invocationId 关联，投影通过 callEventId 和 resultEventId 连接审批与结果。旧串行事实仅关联最近且未闭合的匹配调用。
+
+## Phase 3.5 Approval / HITL
+
+保留审批事件数组供 Trace，并按 ID 重建 approvalById。approvalVersion=1 通过 invocationId 关联调用事件 ID。Session 单日志写入在分配 Sequence 前检查可选条件，条件不进入固定 Operations。旧格式只作历史证据。
+
+审批 COMMITTED 后刷新失败会使共享 Session 生命周期协调器标记该会话。下次进入临界区必须先复核 Journal 并重建投影，失败继续阻断。Workspace 投影区分仅由未闭合 Intent 引起的 UNSAFE 和显式标记。补记已拒绝或过期的未派发结果时，按同一调用事件核对 Attempt。
+
+[审批验收与限制](../../../docs/phase-3.5-acceptance.md)
