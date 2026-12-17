@@ -94,3 +94,9 @@ export type {
   RecoveryState,
   AttemptProjection,
 } from './recovery-projection.ts';
+export {
+  inheritedLimits,
+  visibleAnchor,
+  sessionLineage,
+  type SessionBranchOrigin,
+} from './session-tree.ts';

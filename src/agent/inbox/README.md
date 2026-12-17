@@ -65,3 +65,9 @@ Consumer 冷启动或终态对账遇到旧进程持有、尚未到期的 Steer L
 保持原消费事务和租约语义，避免重新 Claim 或追加重复的 accepted。
 
 Follow-up 与 Steer 的 CREATED 保存提交时的 loop 标记。转交和消费都沿用该快照，写入 execution/created。旧快照缺少标记时不推断默认策略。
+
+## Phase 3.6 会话分支
+
+分支从空 Inbox 开始。父会话提前排队的 Follow-up、未接收的 Steer、Claim 和 Lease 仍归父会话。只有已进入锚点完整上下文的控制文本对新会话可见，祖先记录不参与消费。
+
+[核查、专项测试与限制](../../../docs/phase-3.6-acceptance.md)

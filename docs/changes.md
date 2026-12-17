@@ -748,3 +748,15 @@
 
 - 前次修正验证了 Handler 执行期间的活动归属，遗漏了 Handler 返回到联合事务提交之间的时间。此时提前释放锁会使其他 Session 的审批误报中断。
 - [Tool](../src/runtime/tool/changes.md) 将写工具结果钩子移到锁内，覆盖 [MCP](../src/runtime/mcp/changes.md) 和 [Skill](../src/runtime/skill/changes.md)。[Workspace](../src/runtime/workspace/changes.md) 继续要求写锁和活动 ID 匹配。两条并发测试在修复前重现误判，修复后均通过，详见[复验](phase-3.5-acceptance.md)。
+
+### 2026-12-16 — Phase 3.6 Session Tree
+
+此前 Session 只有自身最新已提交上下文。为支持历史分支，[Persistence](../src/runtime/persistence/changes.md) 用完成事件 ID 保留不可变引用，[Agent](../src/agent/changes.md) 分开处理直接血缘与可见历史。在父会话生命周期内提交子会话，阻止悬挂引用。[Application](../src/application/changes.md)、[CLI](../src/application/cli/changes.md) 和 [Composition](../src/composition/changes.md) 增加创建、查询、切换和停机排空。共享同一 Workspace，保留原有 FIFO、审批和恢复边界。见[核查与验收](phase-3.6-acceptance.md)。
+
+### 2026-12-16 — Phase 3.6 审查修正
+
+仅核对完成事件会遗漏配置损坏和子会话日志缺失。[Persistence](../src/runtime/persistence/changes.md) 在严格重放时比对全部固定操作，保留原事务协议。[Runtime](../src/runtime/changes.md) 和 [Skill](../src/runtime/skill/changes.md) 提供实际绑定与条件工具信息，[Agent](../src/agent/changes.md) 保留显式限制，避免并发选择漂移。[Application](../src/application/changes.md) 和 [CLI](../src/application/cli/changes.md) 可追溯旧增量来源。专项 23/23，全量 598/598，见[复验及兼容限制](phase-3.6-acceptance.md)。
+
+### 2026-12-16 — Phase 3.6 普通刷新与冷启动校验
+
+普通刷新和冷启动曾接受借用已提交事务 ID 的未登记删除。[Runtime](../src/runtime/changes.md) 与 [Persistence](../src/runtime/persistence/changes.md) 统一重放校验，异常时保留原投影或拒绝启动。原提交协议与未决事务隔离规则保持不变。[联合专项 42/42，全量 600/600](phase-3.6-acceptance.md)。

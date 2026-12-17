@@ -22,6 +22,14 @@ export async function rollForward(
   layout: PersistenceLayout,
   journal: TransactionJournal,
 ): Promise<RecoveryResult> {
+  return (await rollForwardWithIndex(layout, journal)).result;
+}
+
+/** Reuse the fixed operations for cold replay without exposing payloads in RecoveryResult. */
+export async function rollForwardWithIndex(
+  layout: PersistenceLayout,
+  journal: TransactionJournal,
+) {
   const { records, truncatedTail } = await journal.readAll();
   const { prepared, committed } = indexJournal(records);
   const rolledForward: string[] = [];
@@ -54,9 +62,12 @@ export async function rollForward(
   }
 
   return {
-    committedTransactionIds: committed,
-    rolledForward,
-    truncatedJournalTail: truncatedTail,
+    prepared,
+    result: {
+      committedTransactionIds: committed,
+      rolledForward,
+      truncatedJournalTail: truncatedTail,
+    },
   };
 }
 

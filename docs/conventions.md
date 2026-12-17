@@ -1,6 +1,6 @@
 # Easy Agent 技术栈、工程与文档规范
 
-> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer 已完成工作基线**，详见 [Phase 2 总验收](phase-2.md)、[Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；[Phase 3.4 显式恢复](phase-3.4-acceptance.md) 已落地，[Phase 3.5 Approval / HITL](phase-3.5-acceptance.md) 已完成，Phase 3.6 仍需明确授权。
+> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer 已完成工作基线**，详见 [Phase 2 总验收](phase-2.md)、[Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；[Phase 3.4 显式恢复](phase-3.4-acceptance.md) 已落地，[Phase 3.5 Approval / HITL](phase-3.5-acceptance.md) 已完成，[Phase 3.6 会话分支](phase-3.6-acceptance.md) 已完成，后续阶段仍需明确授权。
 
 ## 1. 技术基线
 
@@ -114,6 +114,8 @@
 - Agent 模块通过 PersistenceBridge 管理 Phase 3.1～3.3 Inbox 业务 Projection、Claim/Lease、Follow-up Consumer 与 Steer Step Boundary 协作；物理 JSONL、Journal、Roll Forward 和 Session 生命周期协调仍属于 Runtime Persistence。Agent 在原 Session 槽位协调显式恢复，不实现 Runtime 广播或 CLI；实际语义由 [Agent 模块](../src/agent/README.md)、[Inbox](../src/agent/inbox/README.md)、[Phase 3.1](phase-3.1.md) 与 [Phase 3.3](phase-3.3.md) 维护。
 
 ### 3.6 Application Service、Bootstrap 与 CLI 规范
+
+会话分支采用可选 SessionTreeApplicationService。必须核对锚点的已提交完整事件和可见范围，禁止用最新上下文补造历史。冷启动与每次投影刷新都核验 Journal 已提交操作与目标日志的一一对应关系。分支与删除前还须确认无未决事务。旧增量仅可作历史来源。保留显式工具限制，临时隐藏的 Skill 工具不能固化为永久禁用。成功执行记录实际绑定的 Skill ID。跨会话来源查询只读，操作仍验证真实归属。变更创建或删除时运行 `node --test tests/phase-3.6-session-tree.test.ts`，包含四个独立进程退出窗口。
 
 - AgentApplicationService 只依赖既有 AgentManager / SessionAgent 公共能力，统一应用级验证与稳定错误；不保存第二份 Session 上下文、队列或事件缓存，不绑定终端/HTTP。
 - Bootstrap 接收有效配置，统一创建、复用和连接默认组件，允许简单注入 ModelClient 或自定义 Loop；不增加大型 DI、反射容器或平行契约。

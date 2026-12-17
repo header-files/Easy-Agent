@@ -90,3 +90,11 @@ node dist/application/cli/bin.js chat --config easy-agent.config.example.json
 readline 按到达顺序匹配提示及审批 ID。仅提示出现后收到的回答有效，提前或重复输入的 y/n 不能授权后续调用。管道脚本也需等待提示。决定、取消或到期会关闭对应提示。活动执行和恢复交接期间的 /cancel execution 与空闲路径共用详细回执。
 
 [审批验收与限制](../../../docs/phase-3.5-acceptance.md)
+
+## Phase 3.6 会话分支
+
+配置 persistence.dataDir 后，使用 `/session history [sessionId]` 查看来源和完整提交标记，`/session branch <executionId>` 从当前会话创建分支，`/session tree [sessionId]` 查看来源路径与直接子分支。创建成功保留当前会话，用 `/session switch <id或唯一前缀>` 或原 `/session <id或唯一前缀>` 切换。共享实时 Workspace，文件不会回滚。命令只调用应用服务。
+
+[核查、专项测试与限制](../../../docs/phase-3.6-acceptance.md)
+
+历史中 `inherited` 表示继承自其他会话，`context=false` 表示没有可供分支的完整上下文。旧格式增量记录可以同时带这两个标记。

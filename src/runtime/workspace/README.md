@@ -53,3 +53,9 @@ node --test tests/workspace.test.ts
 - 允许通过符号链接路径注册，但身份固定到 `realpath` 物理目录；若解析后仍是链接则拒绝。工具路径组件级链接规则见 PathResolver。
 
 在线复核只接受本进程持有写锁、协调器 NORMAL、全部开放 Intent 都有对应活动且没有显式 UNSAFE 的情况。其他 Session 可在此期间批准请求，实际访问仍按读写锁排队。重启不会恢复活动登记。
+
+## Phase 3.6 会话分支
+
+父子会话分别引用同一 Workspace ID。创建持有共享生命周期锁，每个存活分支单独计入 sessionRefs。共享目录的即时内容、操作锁、路径限制和 UNSAFE 状态，审批仍绑定具体调用。删除叶子仅释放该会话引用。
+
+[核查、专项测试与限制](../../../docs/phase-3.6-acceptance.md)

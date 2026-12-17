@@ -67,3 +67,7 @@ Phase 3.5 保留 Staging 的审批和 UNSAFE 边界。`tests/skill-runtime.test.
 prepare_skill_script 的审批展示 Skill ID、脚本相对路径和附加资源路径。展示不包含文件正文。写入 Intent 前登记暂存活动，结果提交或失败时清理。执行脚本仍需独立 Terminal 审批。
 
 脚本暂存通过通用写工具结果钩子结算。写锁持续到 tool/result 与 workspace/skill_stage_settled 提交并清理活动，提交失败先阻断访问。
+
+## Phase 3.6 会话分支
+
+`SkillExecutionRuntime` 从实际取得的 Lease 提供只读 `boundSkillIds`，由 Agent 写入成功完成事件。分支仅继承注册 ID，继续按当前信任、启用状态与 Workspace 重新绑定。运行时通过 `conditionalToolNames` 声明无绑定时暂时隐藏的三个控制工具。后续选择 Skill 时仍受显式 `allowedNames` 限制。

@@ -1,5 +1,6 @@
 import type { RecoveryStart } from '../agent/index.ts';
 import type {
+  SessionBranchOrigin,
   RecoveryRecord,
   AttemptProjection,
 } from '../runtime/persistence/index.ts';
@@ -460,4 +461,34 @@ export function hasRecovery(
   return ['recoverExecution', 'getRecovery', 'cancelRecovery'].every(
     (name) => typeof Reflect.get(service, name) === 'function',
   );
+}
+
+export interface SessionTreeNode extends SessionInfo {
+  readonly origin?: SessionBranchOrigin;
+}
+export interface SessionHistoryEntry {
+  readonly originSessionId: string;
+  readonly executionId: string;
+  readonly status: string;
+  readonly inherited: boolean;
+  readonly contextCommitted: boolean;
+}
+export interface SessionTreeApplicationService extends AgentApplicationService {
+  branchSession(
+    sourceSessionId: string,
+    anchorExecutionId: string,
+  ): Promise<SessionInfo>;
+  getSessionLineage(sessionId: string): readonly SessionTreeNode[];
+  listSessionBranches(sessionId: string): readonly SessionTreeNode[];
+  getSessionHistory(sessionId: string): readonly SessionHistoryEntry[];
+}
+export function hasSessionTree(
+  service: AgentApplicationService,
+): service is SessionTreeApplicationService {
+  return [
+    'branchSession',
+    'getSessionLineage',
+    'listSessionBranches',
+    'getSessionHistory',
+  ].every((key) => typeof Reflect.get(service, key) === 'function');
 }

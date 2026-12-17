@@ -4,7 +4,7 @@ import type { ArtifactReference } from '../../harness/contracts/artifact/index.t
 import { normalizeToolResultData } from '../tool/tool-result-data.ts';
 import { ArtifactStore, ArtifactStoreError } from '../artifact/index.ts';
 import { ensureDir, type DurableFsHooks } from './durable-fs.ts';
-import { TransactionJournal } from './journal.ts';
+import { indexJournal, TransactionJournal } from './journal.ts';
 import {
   SessionLifecycleCoordinator,
   WorkspaceLifecycleCoordinator,
@@ -23,8 +23,12 @@ import {
   sessionInboxPath,
   type PersistenceLayout,
 } from './paths.ts';
-import { replayProjections, type ProjectionState } from './projections.ts';
-import { rollForward } from './recovery.ts';
+import {
+  replayIndexedProjections,
+  type ReplayProjectionsOptions,
+  type ProjectionState,
+} from './projections.ts';
+import { rollForwardWithIndex } from './recovery.ts';
 import { SessionWriteCoordinator } from './session-write-coordinator.ts';
 import { acquireWriteLock, type WriteLock } from './write-lock.ts';
 import type {
@@ -78,7 +82,10 @@ export interface PersistenceRuntime {
     workspaceDrafts: readonly WorkspaceRecordDraft[],
     hooks?: DurableFsHooks,
   ): Promise<CommitOutcome>;
-  refreshProjections(requireSettledJournal?: boolean): Promise<ProjectionState>;
+  refreshProjections(
+    requireSettledJournal?: boolean,
+    anchor?: ReplayProjectionsOptions['anchor'],
+  ): Promise<ProjectionState>;
   listArtifactOrphans(): Promise<readonly ArtifactReference[]>;
   dispose(): Promise<void>;
 }
@@ -211,7 +218,8 @@ export async function openPersistenceRuntime(
 
   try {
     const journal = new TransactionJournal(layout);
-    const recovery = await rollForward(layout, journal);
+    const { result: recovery, prepared: initialOperations } =
+      await rollForwardWithIndex(layout, journal);
     const coordinator = new SessionWriteCoordinator(layout, journal);
     for (const id of recovery.committedTransactionIds) {
       coordinator.markCommitted(id);
@@ -219,9 +227,10 @@ export async function openPersistenceRuntime(
     await seedSequences(layout, coordinator, recovery.committedTransactionIds);
     const artifacts = new ArtifactStore(layout.artifactsDir);
     await artifacts.initialize();
-    const projections = await replayProjections(
+    const projections = await replayIndexedProjections(
       layout,
       recovery.committedTransactionIds,
+      initialOperations,
       { interruptUnfinished: true },
     );
     await verifyProjectionArtifacts(artifacts, projections);
@@ -398,27 +407,29 @@ export async function openPersistenceRuntime(
             hooks,
           ),
         ),
-      async refreshProjections(requireSettledJournal = false) {
+      async refreshProjections(requireSettledJournal = false, anchor) {
         return ioGate.withReplay(async () => {
           const latest = await journal.readAll();
-          const committed = new Set(
-            latest.records
-              .filter((item) => item.state === 'COMMITTED')
-              .map((item) => item.transactionId),
-          );
-          // Startup already rolled forward all PREPARED transactions. A new
-          // uncertain commit must stay frozen until the next exclusive open.
+          const { prepared, committed } = indexJournal(latest.records);
+          // Every replay verifies the committed operations. Only lifecycle
+          // checks also require all PREPARED transactions to be settled.
           if (
             requireSettledJournal &&
-            (coordinator.isJournalFrozen() ||
-              latest.records.some(
-                (item) =>
-                  item.state === 'PREPARED' &&
-                  !committed.has(item.transactionId),
-              ))
+            (coordinator.isJournalFrozen() || prepared.size !== committed.size)
           )
             throw new PersistenceError('commit_uncertain');
-          const next = await replayProjections(layout, committed);
+          if (!coordinator.hasSameCommits(committed))
+            throw new PersistenceError(
+              coordinator.isJournalFrozen()
+                ? 'commit_uncertain'
+                : 'corrupt_store',
+            );
+          const next = await replayIndexedProjections(
+            layout,
+            committed,
+            prepared,
+            anchor ? { anchor } : {},
+          );
           await verifyProjectionArtifacts(artifacts, next);
           reapplyColdInterrupts(next);
           applyProjectionState(next);

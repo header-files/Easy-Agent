@@ -117,3 +117,9 @@ Bootstrap 暴露恢复扩展。Lifecycle 在关闭时排空恢复请求和交接
 Bootstrap 为 ApprovalService 注入共享 Bridge，冷启动收敛已过期申请。注入工具沿用 always 默认值，可信免审工具需显式设置 approval 为 never。生命周期包装跟踪异步决定。
 
 [审批验收与限制](../../docs/phase-3.5-acceptance.md)
+
+## Phase 3.6 会话分支
+
+Bootstrap 在默认服务上提供 SessionTreeApplicationService，注入当前工具目录和契约摘要校验。manageLifecycle 按能力包装查询和创建，关闭后拒绝新操作，等待已受理的创建完成。冷启动继续依赖 Journal 校验和现有 restoreSession、bindSession，未添加新的配置项或 Agent Instance 注册表。
+
+[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)

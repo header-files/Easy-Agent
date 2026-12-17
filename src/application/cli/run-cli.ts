@@ -16,6 +16,7 @@ import {
   hasQueueControl,
   hasSteer,
   hasRecovery,
+  hasSessionTree,
   hasSkillManagement,
   type AgentApplicationService,
   type QueueCancelResult,
@@ -25,6 +26,7 @@ import {
   type SkillInfo,
   type SkillResourceInfo,
 } from '../agent-application-service.ts';
+import { SessionTreeError } from '../index.ts';
 import type { SessionExecution } from '../../harness/contracts/agent/index.ts';
 import type { SkillDiagnostic } from '../../runtime/skill/index.ts';
 import { CliArgumentError, help, parseChatArguments } from './arguments.ts';
@@ -1000,7 +1002,7 @@ export async function runCli(
         `Easy Agent — OS=${process.platform} shell=${application.service.getTerminalShell()}\n`,
       );
       output.write(
-        '命令：/approvals、/approval、/approve、/reject、/sessions、/session、/executions、/recover、/recovery、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
+        '会话分支 /session branch <executionId>、/session tree|history [sessionId]、/session switch <id>。\n命令：/approvals、/approval、/approve、/reject、/sessions、/session、/executions、/recover、/recovery、/steer、/queue、/cancel、/model、/workspace、/mcp、/skills、/skill、/tools、/new、/exit；Ctrl+C 取消当前任务。\n',
       );
       if (!state.workspaceId) {
         output.write(
@@ -1266,7 +1268,85 @@ export async function runCli(
           continue;
         }
         if (command.startsWith('/session ')) {
-          const target = command.slice('/session '.length).trim();
+          const args = command.slice('/session '.length).trim().split(/\s+/u);
+          const [action, value] = args;
+          if (
+            action === 'branch' ||
+            action === 'tree' ||
+            action === 'history'
+          ) {
+            const service = application.service;
+            if (!hasSessionTree(service)) {
+              error.write('当前服务不支持会话分支。\n');
+              continue;
+            }
+            if (args.length > 2 || (action === 'branch' && !value)) {
+              error.write(
+                '用法 /session branch <executionId> 或 /session tree|history [sessionId]\n',
+              );
+              continue;
+            }
+            try {
+              if (action === 'branch') {
+                const child = await service.branchSession(
+                  state.sessionId,
+                  value!,
+                );
+                output.write(
+                  `[已创建分支 ${child.sessionId}，当前 Session 未改变。共享实时 Workspace，不回滚文件。]\n/session switch ${child.sessionId}\n`,
+                );
+                continue;
+              }
+              const target = resolveSessionIdQuery(
+                value ?? state.sessionId,
+                service.listSessions(),
+              );
+              if (!target.ok) {
+                error.write('Session 不存在或前缀不唯一。\n');
+                continue;
+              }
+              if (action === 'tree') {
+                const path = service.getSessionLineage(target.sessionId);
+                const children = service.listSessionBranches(target.sessionId);
+                for (const node of [...path, ...children]) {
+                  const prefix =
+                    node.sessionId === target.sessionId
+                      ? '*'
+                      : children.includes(node)
+                        ? 'child'
+                        : 'ancestor';
+                  output.write(
+                    `${prefix} ${node.sessionId}${node.origin ? ` parent=${node.origin.parentSessionId} anchor=${node.origin.anchorSessionId}/${node.origin.branchFromExecutionId}` : ' root'}\n`,
+                  );
+                }
+              } else {
+                const history = service.getSessionHistory(target.sessionId);
+                if (!history.length) output.write('(无历史)\n');
+                for (const turn of history)
+                  output.write(
+                    `${turn.inherited ? 'inherited' : 'own'} ${turn.executionId} origin=${turn.originSessionId} status=${turn.status} context=${turn.contextCommitted}\n`,
+                  );
+              }
+            } catch (cause) {
+              if (cause instanceof SessionTreeError) {
+                const hint = {
+                  PERSISTENCE_REQUIRED: '请配置 persistence.dataDir。',
+                  SESSION_UNAVAILABLE: '来源会话不可用。',
+                  ANCHOR_NOT_VISIBLE: '当前会话看不到该执行。',
+                  ANCHOR_NOT_COMPLETED: '只能从成功完成的执行分支。',
+                  ANCHOR_CONTEXT_UNAVAILABLE: '缺少可验证的完整上下文。',
+                  BINDING_UNAVAILABLE:
+                    '请检查模型、工具、Skill、Workspace 或自定义 Loop 绑定。',
+                  BRANCH_COMMIT_FAILED:
+                    '无法确认分支可用，请重启后先查询分支再决定是否重试。',
+                };
+                error.write(`${cause.code} ${hint[cause.code]}\n`);
+              } else reportFailure(cause, error);
+            }
+            continue;
+          }
+          const target =
+            action === 'switch' ? args.slice(1).join(' ') : args.join(' ');
           const resolved = resolveSessionIdQuery(
             target,
             application.service.listSessions(),

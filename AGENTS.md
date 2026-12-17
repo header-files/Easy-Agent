@@ -4,7 +4,7 @@
 
 ## 开始工作前
 
-1. 先阅读 `docs/AGENT.md`、**`docs/phase-2.md`**、**`docs/phase-3.1.md`**、**`docs/phase-3.2.md`**、`docs/phase-3.3.md`、`docs/phase-3.4.md`、`docs/phase-3.5.md` 和当前任务对应的阶段文档，确认范围；Phase 0 / Logging / Phase 1 / Phase 2 与 Phase 3.1–3.5 是已完成基线（`v0.1.0` / `v0.2.0` / Phase 3 工作基线）；Phase 2.3 HTTP/SSE 经确认延期且未计入 `v0.2.0`；涉及日志时先读 `src/runtime/logging/README.md` 与 `changes.md`。
+1. 先阅读 `docs/AGENT.md`、**`docs/phase-2.md`**、**`docs/phase-3.1.md`**、**`docs/phase-3.2.md`**、`docs/phase-3.3.md`、`docs/phase-3.4.md`、`docs/phase-3.5.md`、`docs/phase-3.6.md` 和当前任务对应的阶段文档，确认范围；Phase 0 / Logging / Phase 1 / Phase 2 与 Phase 3.1–3.6 是已完成基线（`v0.1.0` / `v0.2.0` / Phase 3 工作基线）；Phase 2.3 HTTP/SSE 经确认延期且未计入 `v0.2.0`；涉及日志时先读 `src/runtime/logging/README.md` 与 `changes.md`。
 2. 阅读 `docs/architecture.md`、`docs/conventions.md`，按需参考 `docs/roadmap.md`。
 3. **定位本次变更所属模块**，先读对应 `src/<module>/README.md` 和 `src/<module>/changes.md`；如存在更深一层的能力子模块，优先读该子模块文档，并按需阅读父模块。
 4. 修改全局架构或跨模块行为时，再阅读 `docs/changes.md` 中相关决策记录。
@@ -12,7 +12,7 @@
 
 ## 必须遵守
 
-- **Phase 2（2.1、2.2、2.4、2.5、2.6）已完成并定版为第二个 MVP `v0.2.0`；Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer、Phase 3.4 显式 Execution Recovery 与 Phase 3.5 Approval / HITL 已完成工作基线；Phase 2.3 HTTP/SSE 经确认延期且未实现。未获用户明确授权前不得进入 Phase 3.6；不实现自动 Execution Recovery、Snapshot 或数据库。**
+- **Phase 2（2.1、2.2、2.4、2.5、2.6）已完成并定版为第二个 MVP `v0.2.0`；Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer、Phase 3.4 显式 Execution Recovery 与 Phase 3.5 Approval / HITL、Phase 3.6 Session Tree 已完成工作基线；Phase 2.3 HTTP/SSE 经确认延期且未实现。未获用户明确授权前不得进入 Phase 3.7；不实现自动 Execution Recovery、Snapshot 或数据库。**
 - Transaction Journal 是唯一事务提交依据；PreparedTransaction 固定 Operations/ID/Sequence；Roll Forward 仅恢复本地持久化操作；Event Replay 不重新执行 LLM/Tool；持久化失败严格 fail-closed；Workspace UNSAFE 跨重启保留；未完成 Execution 不自动恢复或重新入队。配置项 `persistence.dataDir`。
 - Easy Agent 定位为开箱即用、灵活可扩展的通用 Agent；原则为 Easy to Use / Easy to Extend。
 - 架构：Application / Agent / Execution / Runtime 四个运行职责层；Harness 横向支撑；Composition / Bootstrap 统一装配。
@@ -28,7 +28,8 @@
 - CLI 本地模式只通过统一 AgentApplicationService 使用 Agent 能力，Composition / Bootstrap 负责配置与生命周期；支持 `/model`、Workspace、审批与 `/mcp` 管理，不复制 Loop、Engine 或 FIFO。
 - Phase 2.5：正式 MCP 管理必须依赖有效 `persistence.dataDir`；两类 Transport、协议策略、Generation/Binding、Registry、UNSAFE、Artifact、Context 与 CLI 边界以 `docs/phase-2.5.md` 为准；不得自动重放 Tool Call 或把 MCP 类型耦合到通用 Tool/Artifact/Context 契约。
 - Phase 2.6：正式 Skill 管理依赖有效 `persistence.dataDir`；受限本地发现、不可变 Generation、摘要确认信任、Session Selection、Execution Binding/Lease、统一激活、Resource Reader、审批式 Staging 和受保护 Context 以 `docs/phase-2.6.md` 为准；不得实现远程安装/自动更新/依赖管理/独立 Sandbox，也不得把 `allowed-tools` 当作权限。
-- Phase 2.2 的既有语义保持：审批独立于工具超时；Workspace 锁操作粒度、写优先；Terminal 清理不确定先 UNSAFE 再解锁；文件工具禁止符号链接。Docker/OS 沙箱、HTTP Server 与 Phase 3.6 Session Tree 仍未实现；Persistence/MCP/本地 Skills/Inbox Follow-up/队列控制/Steer 已分别在 Phase 2.4/2.5/2.6/3.1/3.2/3.3 落地。
+- Phase 2.2 的既有语义保持：审批独立于工具超时；Workspace 锁操作粒度、写优先；Terminal 清理不确定先 UNSAFE 再解锁；文件工具禁止符号链接。Docker/OS 沙箱、HTTP Server 与 Workspace 文件快照 仍未实现；Persistence/MCP/本地 Skills/Inbox Follow-up/队列控制/Steer 已分别在 Phase 2.4/2.5/2.6/3.1/3.2/3.3 落地。
+- Phase 3.6 从已成功提交完整上下文的可见 Execution 分支，保留不可变完成事件引用。禁止删除有未删除子分支的父会话。共享实时 Workspace，祖先历史只读，不继承活动状态。
 - **每个一级职责模块必须有就近 `README.md` 和 `changes.md`**，目前为 `src/application`、`src/agent`、`src/execution`、`src/harness`、`src/runtime`、`src/composition`。它们是有效说明文档，不是业务功能占位实现。
 - 新增职责独立的子模块/能力域时，随着实际功能落地创建对应 `README.md` 与 `changes.md`，不要求每个文件、工具类或普通子目录都有独立文档。
 - 不为未来能力批量创建空实现、无用接口或占位类。

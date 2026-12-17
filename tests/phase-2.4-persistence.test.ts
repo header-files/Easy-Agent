@@ -1773,9 +1773,9 @@ test('审批拒绝的 approval/resolved 持久化失败须 fail-closed', async (
       { type: 'session/created', payload: { model: 'm' } },
     ]);
 
-    const pending: string[] = [];
+    const pending = Promise.withResolvers<string>();
     approval.subscribe((request) => {
-      if (request.status === 'PENDING') pending.push(request.id);
+      if (request.status === 'PENDING') pending.resolve(request.id);
     });
     const rejected = executor.execute(
       {
@@ -1788,17 +1788,19 @@ test('审批拒绝的 approval/resolved 持久化失败须 fail-closed', async (
         executionId: 'e-approval',
       },
     );
-    for (let i = 0; i < 50 && pending.length === 0; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    }
-    assert.equal(pending.length, 1);
+    // Wait for the committed request, even when concurrent fsyncs take longer
+    // than a polling window. Observe both the decision and the waiting tool.
+    const id = await Promise.race([
+      pending.promise,
+      rejected.then(() => assert.fail('Tool returned before approval')),
+    ]);
     bridge.failNextCommittedSync(1);
-    approval.decide(pending[0]!, 'reject');
-    await assert.rejects(
-      () => rejected,
-      (error: unknown) =>
-        error instanceof PersistenceError && error.code === 'commit_uncertain',
-    );
+    const uncertain = (error: unknown) =>
+      error instanceof PersistenceError && error.code === 'commit_uncertain';
+    await Promise.all([
+      assert.rejects(rejected, uncertain),
+      assert.rejects(async () => approval.decide(id, 'reject'), uncertain),
+    ]);
     await runtime.dispose();
   } finally {
     await rm(root, { recursive: true, force: true }).catch(() => undefined);

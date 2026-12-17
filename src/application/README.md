@@ -130,3 +130,11 @@ listPendingApprovals(sessionId?, executionId?)、getApproval(sessionId, id) 返�
 审批通知和详情使用相同的展示规则，过滤已知 Basic 和 Bearer 凭据，展示 Skill 暂存路径。其他 Session 的活动写锁不影响当前请求的可操作性，批准后仍需排队。
 
 [审批验收与限制](../../docs/phase-3.5-acceptance.md)
+
+## Phase 3.6 会话分支
+
+默认服务提供可选 `SessionTreeApplicationService`，可用 `hasSessionTree(service)` 检测。启用持久化后，`await branchSession(sourceId, executionId)` 返回含 sessionId 的对象。创建时检查模型、Workspace、工具及当前可信 Skill。查询用 getSessionLineage、listSessionBranches、getSessionHistory，均只返回来源与状态摘要。listSessionExecutions 和 getExecution 保持原归属。若出现 BRANCH_COMMIT_FAILED，先重启查树，避免重复发起独立创建。deleteSession 对有子分支的节点返回 false。
+
+[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)
+
+`getSessionHistory` 的 `inherited` 标识来源归属，`contextCommitted` 表示是否有完整上下文提交。祖先的旧增量消息可返回 `inherited=true` 和 `contextCommitted=false`，从这类记录创建分支会返回 `ANCHOR_CONTEXT_UNAVAILABLE`。

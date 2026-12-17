@@ -75,3 +75,9 @@ SessionAgent 作为 Engine 原始流的内部唯一消费者，外部 events 仅
 显式恢复补记已拒绝或过期且未派发的结果后，该次工具 Attempt 显示 FAILURE。Execution 仍可由模型继续并正常完成。未确认的外部派发仍阻断恢复。
 
 [审批验收与限制](../../docs/phase-3.5-acceptance.md)
+
+## Phase 3.6 会话分支
+
+分支继续使用原 Engine、Loop 与 Recovery。子会话从已提交基线开始，新 Execution 沿用本会话 FIFO，继承项无可执行副本。显式恢复仍按实际归属和 SESSION_HISTORY_ADVANCED 判定。
+
+[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)

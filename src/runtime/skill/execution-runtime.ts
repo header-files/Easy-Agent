@@ -71,6 +71,7 @@ export interface SkillExecutionPrepareInput {
 }
 
 export interface SkillExecutionPrepared {
+  readonly boundSkillIds: readonly string[];
   release(): void | Promise<void>;
 }
 
@@ -101,6 +102,7 @@ export class SkillActivationError extends Error {
 }
 
 export class SkillExecutionRuntime implements ExecutionContextProvider {
+  readonly conditionalToolNames = SKILL_CONTROL_TOOLS;
   private readonly registry: SkillRegistry;
   private readonly persistence: PersistenceBridge;
   private readonly contextManager: ContextManager;
@@ -161,6 +163,9 @@ export class SkillExecutionRuntime implements ExecutionContextProvider {
     }
     let released = false;
     return Object.freeze({
+      boundSkillIds: Object.freeze(
+        lease.bindings.map((binding) => binding.registrationId),
+      ),
       release: async () => {
         if (released) return;
         released = true;

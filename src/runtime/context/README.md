@@ -27,3 +27,9 @@ node --test tests/context-manager.test.ts tests/agent-loop-integration.test.ts \
 ```
 
 公共契约见 [`../../harness/contracts/context/README.md`](../../harness/contracts/context/README.md)，阶段依据见 [`../../../docs/phase-2.5.md`](../../../docs/phase-2.5.md)。
+
+## Phase 3.6 会话分支
+
+分支先由 Agent 加载完整已提交消息，Context Manager 按原规则派生当次请求视图。历史工具消息只读，预算裁剪和受保护贡献仍按每次请求产生。不得将某次请求的 messages 视为分支基线。
+
+[核查、专项测试与限制](../../../docs/phase-3.6-acceptance.md)

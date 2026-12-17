@@ -451,7 +451,13 @@ export class DefaultSessionAgent
     return Object.freeze({ executionId: id, events: buffer.events, result });
   }
 
-  private loopIdentity() {
+  /** Per-session Loop overrides cannot be reconstructed by Bootstrap. */
+  canBranchWith(loop: AgentLoop): boolean {
+    return !this.closed && this.loop === loop;
+  }
+
+  /** @internal Used to verify historical branch bindings. */
+  loopIdentity() {
     return this.persistence &&
       this.loop instanceof DefaultAgentLoop &&
       this.loop.constructor === DefaultAgentLoop &&
@@ -825,6 +831,7 @@ export class DefaultSessionAgent
   private async settleDurable(
     submission: Submission,
     result: ExecutionResult,
+    boundSkillIds?: readonly string[],
   ): Promise<void> {
     if (submission.state === 'SETTLED') return;
     this.durableSettling += 1;
@@ -848,7 +855,7 @@ export class DefaultSessionAgent
       if (this.persistence) {
         try {
           await this.persistence.withSessionLifecycle(this.id, () =>
-            this.persistSettled(submission.id, prepared),
+            this.persistSettled(submission.id, prepared, boundSkillIds),
           );
           if (prepared.status === 'CANCELLED') {
             submission.cancelPersisted = true;
@@ -921,6 +928,7 @@ export class DefaultSessionAgent
   private async persistSettled(
     executionId: string,
     result: ExecutionResult,
+    boundSkillIds?: readonly string[],
   ): Promise<void> {
     if (!this.persistence) return;
     // A failed refresh of cancel_requested must not lead to a second resolution.
@@ -945,6 +953,8 @@ export class DefaultSessionAgent
                   ? result.loopResult.output
                   : undefined,
             },
+            // The lease was acquired after started. Even an empty selection is authoritative.
+            ...(boundSkillIds === undefined ? {} : { boundSkillIds }),
             // Phase 1: updatedContext is an authoritative full snapshot, not a delta.
             ...(updated === undefined
               ? {}
@@ -1047,7 +1057,7 @@ export class DefaultSessionAgent
         });
         const outcome = await this.drive(submission);
         // Keep active through terminal persist so closeIfIdle cannot race settle.
-        await this.settleDurable(submission, outcome);
+        await this.settleDurable(submission, outcome, prepared?.boundSkillIds);
       } catch {
         this.diagnostic();
         await this.settleDurable(submission, internalFailure());

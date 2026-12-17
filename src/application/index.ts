@@ -45,3 +45,11 @@ export type {
   RecoveryState,
   AttemptProjection,
 } from '../runtime/persistence/index.ts';
+export {
+  hasSessionTree,
+  type SessionTreeApplicationService,
+  type SessionTreeNode,
+  type SessionHistoryEntry,
+} from './agent-application-service.ts';
+export type { SessionBranchOrigin } from '../runtime/persistence/index.ts';
+export { SessionTreeError, type SessionTreeErrorCode } from '../agent/index.ts';

@@ -117,6 +117,8 @@ Phase 3.4 在持久化投影中加入 RECOVERING。SessionRecovery 通过 Sessio
 
 Phase 3.5 的 ApprovalService 复用 Session 生命周期临界区和 Journal。请求与一次性终态分别投影，Execution 等待时仍占 RUNNING 槽。GuardedToolExecutor 在锁内复核资格，沿用派发意图与结果两道提交边界。显式恢复仅将可证明尚未派发的授权交给原 Loop 重新申请。详见[审批核查和验收](phase-3.5-acceptance.md)。
 
+Phase 3.6 的 [Session Tree](phase-3.6-acceptance.md) 由 Agent 管理。直接父节点决定血缘和删除保护，实际锚点所有者与完成事件 ID 决定可见历史和初始上下文。持久化重放完整提交，按子会话自身的成功更新整体替换。创建持有 Workspace 共享生命周期锁与父会话临界区，通过同一 Journal 提交来源及必要选择，提交和投影刷新后发布。冷启动与每次投影刷新都双向核对 Journal 已提交的固定操作和目标日志。分支与删除前还要求 Journal 已结清。祖先的旧增量可展示来源，只有完整上下文提交能作为锚点。Skill 选择依据锚点执行实际绑定的注册 ID，执行时重新取得租约。Workspace 保持实时共享。祖先执行不转移控制权。
+
 ## 5. Phase 1.6：当前工程目录与能力边界
 
 通用 Runtime 调用 Observer 在外部调用前提交 tool/invocation 阶段；结果 Outcome 与 tool/result 共同提交。持久化 Projection/Trace 按明确阶段分类，不用结果缺失推断外部副作用。MCP HTTP fetch 边界限制解压后 body/SSE 事件，结果和工具定义在复制前限制容量；这些机制不进入 Harness 的协议无关契约。

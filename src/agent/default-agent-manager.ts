@@ -1,3 +1,9 @@
+import { contextSnapshot } from './session-protocol.ts';
+import {
+  prepareBranch,
+  SessionTreeError,
+  type BranchBinding,
+} from './session-tree.ts';
 import { randomUUID } from 'node:crypto';
 import type {
   AgentManager,
@@ -41,6 +47,8 @@ export interface DefaultAgentManagerOptions {
 }
 
 export interface ExecutionPreparationProvider {
+  /** Tools hidden from individual requests until the user selects a capability. */
+  readonly conditionalToolNames?: readonly string[];
   prepare(input: {
     readonly sessionId: string;
     readonly executionId: string;
@@ -49,7 +57,10 @@ export interface ExecutionPreparationProvider {
     readonly explicitActivationId?: string;
     readonly maxInputTokens: number;
     readonly safetyMarginTokens: number;
-  }): Promise<{ release(): void | Promise<void> }>;
+  }): Promise<{
+    readonly boundSkillIds?: readonly string[];
+    release(): void | Promise<void>;
+  }>;
 }
 
 export interface RestoreSessionInput {
@@ -214,12 +225,47 @@ export class DefaultAgentManager
     return this.buildSession(id, options, false);
   }
 
+  async branchSession(
+    sourceId: string,
+    executionId: string,
+    validate: (binding: BranchBinding) => Promise<void>,
+    bindCommitted?: (sessionId: string) => void,
+  ): Promise<SessionAgent> {
+    const store = this.persistence;
+    if (!store) throw new SessionTreeError('PERSISTENCE_REQUIRED');
+    return store.withSessionLifecycle(sourceId, async () => {
+      const parent = this.sessions.get(sourceId);
+      if (!parent) throw new SessionTreeError('SESSION_UNAVAILABLE');
+      if (!parent.canBranchWith(this.defaultLoop))
+        throw new SessionTreeError('BINDING_UNAVAILABLE');
+      const drafts = await prepareBranch(
+        store,
+        sourceId,
+        executionId,
+        validate,
+        parent.loopIdentity(),
+        this.executionPreparation?.conditionalToolNames,
+      );
+      const id = this.nextId(this.sessionIdFactory, this.sessionIds);
+      if (store.projections.sessions.has(id))
+        throw new SessionTreeError('SESSION_UNAVAILABLE');
+      // Reserve the ID only. No Session or scheduler entry exists before COMMITTED.
+      await store.requireSessionEvents(id, drafts);
+      const projection = store.projections.sessions.get(id);
+      if (!projection?.origin || !projection.initialContext)
+        throw new SessionTreeError('BRANCH_COMMIT_FAILED');
+      // Publish the workspace reference and the live session in one synchronous turn.
+      bindCommitted?.(id);
+      return this.loadSession({ projection, messages: [] });
+    });
+  }
+
   /**
    * Rebuild a live Session from committed projections after cold start.
    * Does not re-emit session/created; unfinished executions stay interrupted.
    */
   restoreSession(input: RestoreSessionInput): SessionAgent {
-    const { projection, messages } = input;
+    const { projection } = input;
     if (
       !validId(projection.sessionId) ||
       this.sessionIds.has(projection.sessionId) ||
@@ -228,23 +274,31 @@ export class DefaultAgentManager
       throw new Error('Invalid or duplicate restored session id.');
     }
     this.sessionIds.add(projection.sessionId);
-    const initialRaw = (projection.initialContext?.messages ??
-      []) as readonly MessageLike[];
-    const executionMessages = mapRestoredMessages(messages);
-    // Authoritative Message Projection already includes the full committed context.
-    const contextMessages = projection.messagesAuthoritative
-      ? executionMessages
-      : [...mapRestoredMessages(initialRaw), ...executionMessages];
-    const contextData = projection.messagesAuthoritative
-      ? projection.committedContextData
-      : projection.initialContext?.data;
-    const restoredContext = {
-      messages: contextMessages,
-      ...(contextData === undefined
-        ? {}
-        : { data: structuredClone(contextData) }),
-    };
-    const session = this.buildSession(
+    return this.loadSession(input);
+  }
+
+  private loadSession({
+    projection,
+    messages,
+  }: RestoreSessionInput): SessionAgent {
+    // MessageProjectionItem is a reduced view. Prefer the original full
+    // snapshot (including system roles and rich tool inputs) on every restore.
+    const restoredContext = projection.messagesAuthoritative
+      ? contextSnapshot({
+          messages:
+            projection.committedMessages ?? mapRestoredMessages(messages),
+          ...(projection.committedContextData === undefined
+            ? {}
+            : { data: projection.committedContextData }),
+        })
+      : contextSnapshot({
+          ...projection.initialContext,
+          messages: [
+            ...(projection.initialContext?.messages ?? []),
+            ...mapRestoredMessages(messages),
+          ],
+        });
+    return this.buildSession(
       projection.sessionId,
       {
         context: restoredContext,
@@ -272,9 +326,6 @@ export class DefaultAgentManager
       },
       true,
     );
-    // Keep messages + data together; messages-only would drop context.data.
-    session.replaceCommittedContext(restoredContext);
-    return session;
   }
 
   getSession(sessionId: string): SessionAgent | undefined {
@@ -338,6 +389,19 @@ export class DefaultAgentManager
 
   private async deleteSessionLocked(sessionId: string): Promise<boolean> {
     const session = this.sessions.get(sessionId);
+    if (this.persistence) {
+      // A child write freezes the child scope, not the parent. A stale or
+      // unsettled Journal must never allow deletion of its source.
+      try {
+        await this.persistence.verifyRecoveryJournal();
+      } catch {
+        return false;
+      }
+      for (const child of this.persistence.projections.sessions.values()) {
+        if (!child.removed && child.origin?.parentSessionId === sessionId)
+          return false;
+      }
+    }
     if (this.hasOutstandingInbox(sessionId)) return false;
     if (!session || !session.closeIfIdle()) return false;
     if (this.persistence) {

@@ -1,3 +1,9 @@
+import {
+  parseOrigin,
+  resolveBranchBases,
+  type ContextBase,
+  type SessionBranchOrigin,
+} from './session-tree.ts';
 import { redactCommandForDisplay } from '../approval/display.ts';
 import type { DurableApproval } from '../approval/types.ts';
 import {
@@ -21,17 +27,22 @@ import {
   type ToolBindingProvenance,
 } from '../tool/default-tool-registry.ts';
 import { PersistenceError } from './errors.ts';
+import { indexJournal, TransactionJournal } from './journal.ts';
 import { readJsonlFile } from './jsonl-store.ts';
 import {
   parseMcpRecord,
   parseInboxRecord,
   parseSessionEvent,
+  sameRecord,
   parseSkillRecord,
   parseWorkspaceRecord,
 } from './operation-writer.ts';
 import type { PersistenceLayout } from './paths.ts';
 import type {
   McpRegistryRecord,
+  PersistOperation,
+  PreparedTransaction,
+  PersistTargetKind,
   InboxRecordEnvelope,
   SessionEventEnvelope,
   SkillRegistryRecord,
@@ -42,6 +53,7 @@ export type ExecutionTerminalStatus =
   'COMPLETED' | 'FAILED' | 'CANCELLED' | 'INTERRUPTED';
 
 export interface SessionProjection {
+  origin?: SessionBranchOrigin;
   sessionId: string;
   model?: string;
   modelParameters?: Record<string, unknown>;
@@ -73,6 +85,21 @@ export interface SessionProjection {
 }
 
 export interface ExecutionProjection {
+  /** Last actual request catalog, after selection and Execution scope. */
+  requestTools?: readonly { name: string; contract?: string }[];
+  startedSkillIds?: readonly string[];
+  /** Committed source order, including legacy deltas that cannot stand alone as anchors. */
+  historySequence?: number;
+  sessionModelAtCreation?: string;
+  loopKind?: 'custom' | 'default';
+  contextCommit?: {
+    readonly id: string;
+    readonly transactionId: string;
+    readonly sequence: number;
+    readonly skillIds: readonly string[];
+  };
+  modelParameters?: Record<string, unknown>;
+  extensions?: Record<string, unknown>;
   executionId: string;
   sessionId: string;
   createdAt: string;
@@ -239,12 +266,81 @@ export interface ReplayProjectionsOptions {
    * Must stay false for in-process refreshProjections so live executions remain accurate.
    */
   interruptUnfinished?: boolean;
+  /** Read one full commit without retaining all historical contexts after replay. */
+  anchor?: { executionId: string; capture: (base: ContextBase) => void };
 }
 
-/** Replay only events whose transactionId is in the committed set. */
+type CheckRecord = (
+  target: PersistTargetKind,
+  record: PersistOperation['record'],
+  sessionId?: string,
+) => void;
+
+// Match in both directions in one pass over each log. Looking up only the
+// records that survived on disk would miss an entirely lost child Session.
+function replayVerifier(
+  committed: ReadonlySet<string>,
+  prepared: ReadonlyMap<string, PreparedTransaction>,
+) {
+  const expected = new Map<string, PersistOperation>();
+  const key = (record: PersistOperation['record']) =>
+    JSON.stringify([record.transactionId, record.id]);
+  // A normal refresh may coexist with an unresolved PREPARED in another scope.
+  for (const transactionId of committed) {
+    const tx = prepared.get(transactionId);
+    if (!tx || tx.transactionId !== transactionId)
+      throw new PersistenceError('corrupt_store');
+    for (const op of tx.operations) {
+      const id = key(op.record);
+      if (op.record.transactionId !== tx.transactionId || expected.has(id))
+        throw new PersistenceError('corrupt_store');
+      expected.set(id, op);
+    }
+  }
+  const check: CheckRecord = (target, record, sessionId) => {
+    const id = key(record);
+    const operation = expected.get(id);
+    if (
+      operation?.target !== target ||
+      operation.sessionId !== sessionId ||
+      !sameRecord(operation.record, record)
+    )
+      throw new PersistenceError('corrupt_store');
+    expected.delete(id);
+  };
+  return {
+    check,
+    finish() {
+      if (expected.size) throw new PersistenceError('corrupt_store');
+    },
+  };
+}
+
+/** A committed ID alone never authorizes a record outside its fixed operations. */
 export async function replayProjections(
   layout: PersistenceLayout,
   committedTransactionIds: ReadonlySet<string>,
+  options: ReplayProjectionsOptions = {},
+): Promise<ProjectionState> {
+  const journal = indexJournal(
+    (await new TransactionJournal(layout).readAll()).records,
+  );
+  for (const id of committedTransactionIds) {
+    if (!journal.committed.has(id)) throw new PersistenceError('corrupt_store');
+  }
+  return replayIndexedProjections(
+    layout,
+    committedTransactionIds,
+    journal.prepared,
+    options,
+  );
+}
+
+/** Runtime-only entry point with the index from the same exclusive replay window. */
+export async function replayIndexedProjections(
+  layout: PersistenceLayout,
+  committedTransactionIds: ReadonlySet<string>,
+  prepared: ReadonlyMap<string, PreparedTransaction>,
   options: ReplayProjectionsOptions = {},
 ): Promise<ProjectionState> {
   const state: ProjectionState = {
@@ -271,10 +367,39 @@ export async function replayProjections(
     skillActivations: [],
   };
 
-  await replayWorkspaceRegistry(layout, committedTransactionIds, state);
-  await replaySkillRegistry(layout, committedTransactionIds, state);
-  await replayAllSessions(layout, committedTransactionIds, state);
-  await replayMcpRegistry(layout, committedTransactionIds, state);
+  const verifier = replayVerifier(committedTransactionIds, prepared);
+  await replayWorkspaceRegistry(
+    layout,
+    committedTransactionIds,
+    state,
+    verifier.check,
+  );
+  await replaySkillRegistry(
+    layout,
+    committedTransactionIds,
+    state,
+    verifier.check,
+  );
+  const bases = new Map<string, ContextBase>();
+  await replayAllSessions(
+    layout,
+    committedTransactionIds,
+    state,
+    bases,
+    verifier.check,
+  );
+  await replayMcpRegistry(
+    layout,
+    committedTransactionIds,
+    state,
+    verifier.check,
+  );
+  verifier.finish();
+  resolveBranchBases(state, bases);
+  if (options.anchor) {
+    const base = bases.get(options.anchor.executionId);
+    if (base) options.anchor.capture(structuredClone(base));
+  }
   deriveWorkspaceRefs(state);
   if (options.interruptUnfinished === true) {
     markInterruptedExecutions(state);
@@ -345,6 +470,7 @@ async function replaySkillRegistry(
   layout: PersistenceLayout,
   committed: ReadonlySet<string>,
   state: ProjectionState,
+  check: CheckRecord,
 ): Promise<void> {
   const { records } = await readJsonlFile(
     layout.skillRegistryFile,
@@ -353,6 +479,7 @@ async function replaySkillRegistry(
   for (const record of records
     .filter((item) => committed.has(item.transactionId))
     .sort((a, b) => a.sequence - b.sequence)) {
+    check('skill_registry', record);
     applySkillRecord(state, record);
   }
 }
@@ -452,6 +579,7 @@ async function replayMcpRegistry(
   layout: PersistenceLayout,
   committed: ReadonlySet<string>,
   state: ProjectionState,
+  check: CheckRecord,
 ): Promise<void> {
   const { records } = await readJsonlFile(
     layout.mcpRegistryFile,
@@ -460,6 +588,7 @@ async function replayMcpRegistry(
   for (const record of records
     .filter((item) => committed.has(item.transactionId))
     .sort((a, b) => a.sequence - b.sequence)) {
+    check('mcp_registry', record);
     applyMcpRecord(state, record);
   }
 }
@@ -529,6 +658,7 @@ async function replayWorkspaceRegistry(
   layout: PersistenceLayout,
   committed: ReadonlySet<string>,
   state: ProjectionState,
+  check: CheckRecord,
 ): Promise<void> {
   const { records } = await readJsonlFile(
     layout.workspaceRegistryFile,
@@ -538,6 +668,7 @@ async function replayWorkspaceRegistry(
     .filter((item) => committed.has(item.transactionId))
     .sort((a, b) => a.sequence - b.sequence);
   for (const record of ordered) {
+    check('workspace_registry', record);
     applyWorkspaceRecord(state, record);
   }
 }
@@ -546,6 +677,8 @@ async function replayAllSessions(
   layout: PersistenceLayout,
   committed: ReadonlySet<string>,
   state: ProjectionState,
+  bases: Map<string, ContextBase>,
+  check: CheckRecord,
 ): Promise<void> {
   let sessionDirs: string[];
   try {
@@ -563,6 +696,9 @@ async function replayAllSessions(
     // Detect sequence gaps / conflicts.
     let expected = 1;
     for (const event of ordered) {
+      check('session_events', event, sessionId);
+      if (event.sessionId !== sessionId)
+        throw new PersistenceError('corrupt_store');
       if (event.sequence < expected) {
         throw new PersistenceError(
           'conflict',
@@ -574,7 +710,7 @@ async function replayAllSessions(
       if (event.sequence === expected - 1) {
         throw new PersistenceError('conflict');
       }
-      applySessionEvent(state, event);
+      applySessionEvent(state, event, bases);
       expected = event.sequence + 1;
     }
 
@@ -585,6 +721,7 @@ async function replayAllSessions(
       .sort((a, b) => a.sequence - b.sequence);
     let lastInboxSequence = 0;
     for (const record of inboxOrdered) {
+      check('session_inbox', record, sessionId);
       if (
         record.sessionId !== sessionId ||
         record.sequence <= lastInboxSequence
@@ -688,6 +825,7 @@ function relatedCall(
 function applySessionEvent(
   state: ProjectionState,
   event: SessionEventEnvelope,
+  bases: Map<string, ContextBase>,
 ): void {
   const payload = asRecord(event.payload);
   if (event.type === 'session/created') {
@@ -697,7 +835,12 @@ function applySessionEvent(
     const modelParameters = asOptionalRecord(payload.modelParameters);
     const extensions = asOptionalRecord(payload.extensions);
     const initialContext = asInitialContext(payload.context);
+    if (state.sessions.has(event.sessionId))
+      throw new PersistenceError('conflict');
     state.sessions.set(event.sessionId, {
+      ...(payload.origin === undefined
+        ? {}
+        : { origin: parseOrigin(payload.origin, event.timestamp) }),
       sessionId: event.sessionId,
       createdAt: event.timestamp,
       removed: false,
@@ -785,7 +928,17 @@ function applySessionEvent(
       }
       state.executionByInboxItem.set(sourceInboxItemId, executionId);
     }
+    const modelParameters = asOptionalRecord(payload.modelParameters);
+    const extensions = asOptionalRecord(payload.extensions);
     state.executions.set(executionId, {
+      ...(payload.loop === 'custom' || payload.loop === 'default'
+        ? { loopKind: payload.loop }
+        : {}),
+      ...(session?.model && !model
+        ? { sessionModelAtCreation: session.model }
+        : {}),
+      ...(modelParameters ? { modelParameters } : {}),
+      ...(extensions ? { extensions } : {}),
       executionId,
       sessionId: event.sessionId,
       createdAt: event.timestamp,
@@ -1075,7 +1228,19 @@ function applySessionEvent(
   if (!event.executionId) return;
   const execution = state.executions.get(event.executionId);
   if (!execution) return;
+  if (event.type === 'llm/request' && Array.isArray(payload.tools)) {
+    const contracts = Array.isArray(payload.toolContracts)
+      ? payload.toolContracts
+      : [];
+    execution.requestTools = payload.tools.flatMap((tool: unknown, index) => {
+      const name = optionalString(asRecord(tool).name);
+      const contract = optionalString(contracts[index]);
+      return name ? [{ name, ...(contract ? { contract } : {}) }] : [];
+    });
+  }
   if (event.type === 'execution/started') {
+    execution.startedSkillIds =
+      state.sessionSkillSelections.get(event.sessionId) ?? [];
     execution.status = 'STARTED';
     execution.startedAt = event.timestamp;
     return;
@@ -1089,6 +1254,48 @@ function applySessionEvent(
     execution.facts = [];
   }
   if (event.type === 'execution/completed') {
+    if (
+      execution.status === 'COMPLETED' ||
+      execution.status === 'FAILED' ||
+      execution.status === 'CANCELLED'
+    )
+      throw new PersistenceError('conflict');
+    const context = asInitialContext(payload.context);
+    if (
+      session &&
+      !session.removed &&
+      context &&
+      !execution.activeRecoveryId &&
+      (asRecord(payload.context).data === undefined ||
+        context.data !== undefined)
+    ) {
+      const boundSkillIds = optionalStringArray(payload.boundSkillIds);
+      if (
+        payload.boundSkillIds !== undefined &&
+        (!Array.isArray(payload.boundSkillIds) ||
+          !boundSkillIds ||
+          boundSkillIds.length !== payload.boundSkillIds.length ||
+          new Set(boundSkillIds).size !== boundSkillIds.length ||
+          boundSkillIds.some((id) => !id))
+      )
+        throw new PersistenceError('invalid_record');
+      execution.contextCommit = {
+        id: event.id,
+        transactionId: event.transactionId,
+        sequence: event.sequence,
+        skillIds:
+          boundSkillIds ??
+          execution.startedSkillIds ??
+          state.sessionSkillSelections.get(event.sessionId) ??
+          [],
+      };
+      bases.set(execution.executionId, context);
+    }
+    if (
+      execution.contextCommit ||
+      (Array.isArray(payload.messages) && payload.messages.length > 0)
+    )
+      execution.historySequence = event.sequence;
     execution.status = 'COMPLETED';
     execution.endedAt = event.timestamp;
     execution.result = payload.result;

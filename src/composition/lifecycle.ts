@@ -6,6 +6,8 @@ import {
   hasQueueControl,
   hasSteer,
   hasRecovery,
+  hasSessionTree,
+  type SessionTreeApplicationService,
   type RecoveryApplicationService,
   type AgentApplicationService,
   type McpManagementApplicationService,
@@ -29,14 +31,16 @@ export function manageLifecycle(
     FollowUpApplicationService &
     QueueControlApplicationService &
     SteerApplicationService &
-    RecoveryApplicationService,
+    RecoveryApplicationService &
+    SessionTreeApplicationService,
 ): ManagedLifecycle<
   McpManagementApplicationService &
     SkillManagementApplicationService &
     FollowUpApplicationService &
     QueueControlApplicationService &
     SteerApplicationService &
-    RecoveryApplicationService
+    RecoveryApplicationService &
+    SessionTreeApplicationService
 >;
 export function manageLifecycle(
   delegate: McpManagementApplicationService,
@@ -320,6 +324,30 @@ export function manageLifecycle(
       },
     };
     Object.assign(service, queueControl);
+  }
+  if (hasSessionTree(delegate)) {
+    const tree: Omit<
+      SessionTreeApplicationService,
+      keyof AgentApplicationService
+    > = {
+      branchSession(source, anchor) {
+        check();
+        return track(delegate.branchSession(source, anchor));
+      },
+      getSessionLineage(id) {
+        check();
+        return delegate.getSessionLineage(id);
+      },
+      getSessionHistory(id) {
+        check();
+        return delegate.getSessionHistory(id);
+      },
+      listSessionBranches(id) {
+        check();
+        return delegate.listSessionBranches(id);
+      },
+    };
+    Object.assign(service, tree);
   }
   if (hasRecovery(delegate)) {
     const recovery: Omit<

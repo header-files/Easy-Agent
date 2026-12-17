@@ -1,3 +1,4 @@
+import { toolContract } from '../runtime/tool/tool-contract.ts';
 import {
   DefaultAgentApplicationService,
   type AgentApplicationService,
@@ -6,6 +7,7 @@ import {
   type FollowUpApplicationService,
   type QueueControlApplicationService,
   type RecoveryApplicationService,
+  type SessionTreeApplicationService,
 } from '../application/index.ts';
 import {
   DefaultAgentManager,
@@ -155,7 +157,8 @@ export async function bootstrap(
       SkillManagementApplicationService &
       FollowUpApplicationService &
       QueueControlApplicationService &
-      RecoveryApplicationService;
+      RecoveryApplicationService &
+      SessionTreeApplicationService;
   }
 > {
   const config = resolveConfig({ fileConfig: input });
@@ -410,6 +413,7 @@ export async function bootstrap(
     );
 
     let manager = options.manager;
+    let matchesTool: ((name: string, contract?: string) => boolean) | undefined;
     let mcpToolApproval:
       ((name: string) => 'always' | 'never' | undefined) | undefined;
     if (manager === undefined) {
@@ -417,6 +421,10 @@ export async function bootstrap(
       if (loop === undefined) {
         stage = 'tools';
         const registry = new DefaultToolRegistry();
+        matchesTool = (name, contract) =>
+          contract === undefined
+            ? registry.get(name) !== undefined
+            : toolContract(registry, name) === contract;
         mcpToolApproval = (name) => registry.getMeta(name)?.approval;
         registerBuiltinTools(registry, {
           manager: workspaces,
@@ -533,6 +541,7 @@ export async function bootstrap(
     }
     stage = 'application';
     const delegate = new DefaultAgentApplicationService(manager, {
+      ...(matchesTool ? { matchesTool } : {}),
       ...(mcpToolApproval === undefined ? {} : { mcpToolApproval }),
       modelCatalog: modelRegistry,
       workspaces,

@@ -96,3 +96,11 @@ ApprovalService 借助 Persistence 投影管理持久化请求，Tool Runtime �
 [审批验收与限制](../../docs/phase-3.5-acceptance.md)
 
 MCP 写入和 Skill 暂存持有 Workspace 写锁直至结果与 settled 共同提交并完成清理。审批仍在锁外，其他 Session 可在结算期间批准请求。
+
+## Phase 3.6 会话分支
+
+[Persistence](persistence/README.md) 在原有 Session Event Log 上解析来源与不可变上下文引用。Workspace、工具、Skill、审批继续由现有运行时管理，恢复分支不会重新派发模型或工具。
+
+[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)
+
+冷启动、普通刷新及分支和删除前的检查统一核验 Journal 已提交操作与目标日志是否一一匹配。未登记的记录会阻止投影发布。[Skill](skill/README.md) 提供实际绑定的注册 ID 与按条件隐藏的工具名称，供 Agent 区分历史选择和临时可见性。

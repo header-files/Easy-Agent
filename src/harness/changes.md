@@ -148,3 +148,9 @@
 - 变更后，审批沿用现有 Tool 和 Execution 契约。重发引用只在默认 Loop 和 Runtime 间传递。
 - 原因与影响为同步阶段边界，未增加 Harness 状态或公共依赖。
 - 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+
+### 2026-12-16 — Phase 3.6 会话分支
+
+此前阶段说明止于 3.5。更新工作基线，Session Tree 保留在应用扩展、Agent 与持久化层，现有 AgentManager 和 Loop 契约不增加必选方法。
+
+[专项 16 项和全量 591 项通过](../../docs/phase-3.6-acceptance.md)。

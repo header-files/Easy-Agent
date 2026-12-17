@@ -30,3 +30,9 @@
 - 变更后：以最近 user 到请求末尾为不可拆当前任务段；只裁剪其前方完整旧对话组。当前任务段加受保护消息超限时直接抛出 `ContextBudgetError`。
 - 修改原因：模型请求不得破坏 Tool Call/Result 配对，也不得删除触发当前 Execution 的用户任务。
 - 验证：`tests/context-manager.test.ts` 复现双 system contribution + activate_skill 往返的边界与 fail-closed。
+
+### 2026-12-16 — Phase 3.6 会话分支
+
+补充历史分支的输入来源，防止重复追加祖先消息或把已裁剪请求作为历史。派生与预算算法保持不变。
+
+[专项 16 项和全量 591 项通过](../../../docs/phase-3.6-acceptance.md)。

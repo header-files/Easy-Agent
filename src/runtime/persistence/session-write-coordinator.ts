@@ -102,6 +102,13 @@ export class SessionWriteCoordinator {
     return this.committedIds.has(transactionId);
   }
 
+  /** A live strict replay must not silently forget already acknowledged commits. */
+  hasSameCommits(ids: ReadonlySet<string>): boolean {
+    if (this.committedIds.size !== ids.size) return false;
+    for (const id of ids) if (!this.committedIds.has(id)) return false;
+    return true;
+  }
+
   seedSessionSequence(sessionId: string, lastSequence: number): void {
     const current = this.sessionSequences.get(sessionId) ?? 0;
     if (lastSequence > current)

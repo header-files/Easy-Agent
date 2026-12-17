@@ -13,6 +13,9 @@ import {
 } from '../harness/contracts/agent/index.ts';
 import {
   DefaultSessionAgent,
+  DefaultAgentManager,
+  sessionHistory,
+  SessionTreeError,
   type RecoveryStart,
   type FollowUpConsumer,
 } from '../agent/index.ts';
@@ -42,6 +45,8 @@ import {
   isCommitUncertain,
   isDurableCommittedFailure,
   type ExecutionProjection,
+  sessionLineage,
+  type SessionProjection,
   type PersistenceBridge,
 } from '../runtime/persistence/index.ts';
 import type {
@@ -81,10 +86,12 @@ import {
   type McpToolCallTrace,
   type McpToolInfo,
   type SessionInfo,
+  type SessionTreeApplicationService,
 } from './agent-application-service.ts';
 
 export interface DefaultAgentApplicationServiceOptions {
   modelCatalog: ModelCatalog;
+  matchesTool?: (name: string, contract?: string) => boolean;
   /** Bootstrap-owned defaults; do not mutate them during the service lifetime. */
   defaultSessionOptions?: CreateSessionOptions;
   workspaces?: WorkspaceManager;
@@ -215,10 +222,12 @@ export class DefaultAgentApplicationService
     SkillManagementApplicationService,
     FollowUpApplicationService,
     QueueControlApplicationService,
-    SteerApplicationService
+    SteerApplicationService,
+    SessionTreeApplicationService
 {
   private readonly manager: AgentManager;
   private readonly models: ModelCatalog;
+  private readonly matchesTool: DefaultAgentApplicationServiceOptions['matchesTool'];
   private readonly defaults: CreateSessionOptions;
   private readonly workspaces: WorkspaceManager | undefined;
   private readonly coordinator: WorkspaceAccessCoordinator | undefined;
@@ -270,6 +279,7 @@ export class DefaultAgentApplicationService
     }
     this.mcpRegistry = options.mcpRegistry;
     this.mcpManager = options.mcpManager;
+    this.matchesTool = options.matchesTool;
     this.mcpToolApproval = options.mcpToolApproval;
     this.skillRegistry = options.skillRegistry;
     this.skillDiscoveryRoots = Object.freeze([
@@ -328,6 +338,105 @@ export class DefaultAgentApplicationService
       if (error instanceof AgentApplicationError) throw error;
       throw new AgentApplicationError('operation_failed');
     }
+  }
+
+  async branchSession(
+    sourceId: string,
+    executionId: string,
+  ): Promise<SessionInfo> {
+    validId(executionId);
+    const parent = this.session(sourceId);
+    const manager = this.manager;
+    if (!this.persistence) throw new SessionTreeError('PERSISTENCE_REQUIRED');
+    if (!(manager instanceof DefaultAgentManager))
+      throw new SessionTreeError('BINDING_UNAVAILABLE');
+    const workspaceId = parent.getWorkspaceId?.();
+    const create = async () => {
+      const child = await manager.branchSession(
+        sourceId,
+        executionId,
+        async (binding) => {
+          const matches = this.matchesTool;
+          if (
+            binding.workspaceId !== workspaceId ||
+            (workspaceId && !this.workspaces?.get(workspaceId)) ||
+            (binding.model !== undefined && !this.models.has(binding.model)) ||
+            (matches &&
+              binding.allowedNames?.some(
+                (name) =>
+                  !matches(
+                    name,
+                    binding.requestTools?.find((tool) => tool.name === name)
+                      ?.contract,
+                  ),
+              ))
+          ) {
+            throw new SessionTreeError('BINDING_UNAVAILABLE');
+          }
+          if (binding.skillIds.length) {
+            try {
+              await this.validateSkills(
+                this.skills(),
+                workspaceId,
+                binding.skillIds,
+              );
+            } catch {
+              throw new SessionTreeError('BINDING_UNAVAILABLE');
+            }
+          }
+        },
+        (id) => {
+          if (
+            workspaceId !== undefined &&
+            !this.workspaces?.bindSession(workspaceId, id)
+          )
+            throw new SessionTreeError('BRANCH_COMMIT_FAILED');
+        },
+      );
+      return Object.freeze({ sessionId: child.sessionId });
+    };
+    try {
+      return await (workspaceId === undefined
+        ? create()
+        : this.persistence.lifecycle.withShared(workspaceId, create));
+    } catch (error) {
+      if (error instanceof SessionTreeError) throw error;
+      throw new SessionTreeError('BRANCH_COMMIT_FAILED');
+    }
+  }
+
+  private treeSession(id: string) {
+    this.session(id);
+    if (!this.persistence) throw new SessionTreeError('PERSISTENCE_REQUIRED');
+    const state = this.persistence.projections;
+    const session = state.sessions.get(id);
+    if (!session || session.removed)
+      throw new SessionTreeError('SESSION_UNAVAILABLE');
+    return { session, state };
+  }
+
+  getSessionLineage(id: string) {
+    const { state } = this.treeSession(id);
+    return Object.freeze(sessionLineage(state, id).map(treeNode));
+  }
+
+  listSessionBranches(id: string) {
+    const { state } = this.treeSession(id);
+    return Object.freeze(
+      [...state.sessions.values()]
+        .filter(
+          (child) =>
+            !child.removed &&
+            child.origin?.parentSessionId === id &&
+            this.manager.getSession(child.sessionId),
+        )
+        .map(treeNode),
+    );
+  }
+
+  getSessionHistory(id: string) {
+    const { session, state } = this.treeSession(id);
+    return sessionHistory(state, session);
   }
 
   listModels(): readonly ModelDescriptor[] {
@@ -1142,6 +1251,32 @@ export class DefaultAgentApplicationService
     }
   }
 
+  private async validateSkills(
+    registry: SkillRegistry,
+    workspaceId: string | undefined,
+    registrationIds: readonly string[],
+  ) {
+    for (const id of registrationIds) {
+      validId(id);
+      const item = registry.get(id);
+      if (
+        !item ||
+        !item.enabled ||
+        !item.trusted ||
+        (item.scope === 'workspace' && item.workspaceId !== workspaceId)
+      ) {
+        throw new AgentApplicationError('invalid_input');
+      }
+      const sourceState = await registry.sourceState(id);
+      if (
+        sourceState === 'SOURCE_MISSING' ||
+        sourceState === 'SOURCE_INVALID'
+      ) {
+        throw new AgentApplicationError('invalid_input');
+      }
+    }
+  }
+
   async setSessionSkills(
     sessionId: string,
     registrationIds: readonly string[],
@@ -1155,26 +1290,11 @@ export class DefaultAgentApplicationService
       invalid();
     }
     try {
-      const workspaceId = session.getWorkspaceId?.();
-      for (const id of registrationIds) {
-        validId(id);
-        const item = registry.get(id);
-        if (
-          !item ||
-          !item.enabled ||
-          !item.trusted ||
-          (item.scope === 'workspace' && item.workspaceId !== workspaceId)
-        ) {
-          throw new AgentApplicationError('invalid_input');
-        }
-        const sourceState = await registry.sourceState(id);
-        if (
-          sourceState === 'SOURCE_MISSING' ||
-          sourceState === 'SOURCE_INVALID'
-        ) {
-          throw new AgentApplicationError('invalid_input');
-        }
-      }
+      await this.validateSkills(
+        registry,
+        session.getWorkspaceId?.(),
+        registrationIds,
+      );
     } catch (error) {
       throw this.mapSkillError(error);
     }
@@ -1776,5 +1896,12 @@ function toExecutionInfo(item: ExecutionProjection): ExecutionInfo {
       : { interrupted: item.interrupted }),
     ...(item.result === undefined ? {} : { result: item.result }),
     ...(item.error === undefined ? {} : { error: item.error }),
+  });
+}
+
+function treeNode(session: SessionProjection) {
+  return Object.freeze({
+    sessionId: session.sessionId,
+    ...(session.origin ? { origin: Object.freeze({ ...session.origin }) } : {}),
   });
 }

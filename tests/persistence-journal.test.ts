@@ -9,6 +9,7 @@ import {
   indexJournal,
   openPersistenceRuntime,
   readJsonlFile,
+  replayProjections,
   resolveLayout,
   rollForward,
   sessionEventsPath,
@@ -223,7 +224,14 @@ test('同 Session FIFO 提交；未 COMMITTED 对 Projection 不可见', async (
         },
       ]);
       await writeAllOperations(layout, prepared.operations);
+      await assert.rejects(
+        replayProjections(layout, new Set([prepared.transactionId])),
+        { code: 'corrupt_store' },
+      );
       await runtime.refreshProjections();
+      await assert.rejects(runtime.refreshProjections(true), {
+        code: 'commit_uncertain',
+      });
       assert.notEqual(
         runtime.projections.sessions.get('s1')?.model,
         'should-not-see',
@@ -466,6 +474,9 @@ test('Session 目标写入不确定后仅冻结该 Session', async () => {
         { type: 'session/created', payload: { model: 'ok' } },
       ]);
       assert.equal(other.status, 'committed');
+      await runtime.refreshProjections();
+      assert.equal(runtime.projections.sessions.get('s-freeze')?.model, 'm');
+      assert.equal(runtime.projections.sessions.get('s-other')?.model, 'ok');
     } finally {
       await runtime.dispose();
     }
@@ -491,6 +502,9 @@ test('全局 Journal 故障冻结所有 Session 新事务', async () => {
       );
       assert.equal(uncertain.status, 'commit_uncertain');
       assert.equal(runtime.coordinator.isJournalFrozen(), true);
+      await assert.rejects(runtime.refreshProjections(), {
+        code: 'commit_uncertain',
+      });
 
       const s1Blocked = await runtime.commitSessionEvents('s1', [
         {

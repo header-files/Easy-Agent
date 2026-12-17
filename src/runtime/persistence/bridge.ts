@@ -1,3 +1,4 @@
+import type { ContextBase } from './session-tree.ts';
 import { isDurableCommittedFailure, PersistenceError } from './errors.ts';
 import type { DurableFsHooks } from './durable-fs.ts';
 import type { PersistenceRuntime } from './persistence-runtime.ts';
@@ -201,6 +202,17 @@ export class PersistenceBridge {
       );
     }
     await this.runtime.refreshProjections();
+  }
+
+  async readBranchBase(executionId: string): Promise<ContextBase | undefined> {
+    let context: ContextBase | undefined;
+    await this.runtime.refreshProjections(true, {
+      executionId,
+      capture: (base) => {
+        context = base;
+      },
+    });
+    return context;
   }
 
   async verifyRecoveryJournal(): Promise<void> {
