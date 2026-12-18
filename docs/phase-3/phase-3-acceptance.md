@@ -140,4 +140,10 @@ node --test tests/phase-3.7-cleanup.test.ts
 
 ### Deferred Items
 
-Phase 2.3 HTTP API / SSE 继续暂缓，不列入验收门槛。Web UI、Memory、Multi-Agent、定时任务、分布式调度和恢复、Workspace 快照及文件系统分支、自动执行恢复、高级可观测性、性能专项与其他 Phase 4 能力均未实施。未改版本，未创建标签或发布。后续阶段等待负责人确认与单独授权。
+Phase 2.3 HTTP API / SSE 继续暂缓，不列入验收门槛。Web UI、Memory、Multi-Agent、定时任务、分布式调度和恢复、Workspace 快照及文件系统分支、自动执行恢复、高级可观测性、性能专项与其他 Phase 4 能力均未实施。3.7 验收时保留原版本，未创建标签或发布。后续阶段等待单独授权。
+
+## v0.3.0 里程碑复验 · 2026-12-18
+
+在 `73b2629` 基础上同步第三个 MVP 的包版本、CLI 版本断言和 MCP 客户端标识。两项定向检查先复现了旧版本残留，修正后 2/2 通过。源码与构建产物的 `--help` 正常，`--version` 均输出 `easy-agent 0.3.0`。
+
+本机重新执行 `npm test` 通过 626/626，独立运行 `node --test tests/phase-3.*.test.ts` 通过 158/158。两次运行均无失败、取消、跳过或待办。专项包含上表全部 18 个退出位置、重启重放及稳定性测试，已计入全量。详见 [v0.3.0 Release Notes](../releases/v0.3.0.md)。本轮未创建 Git Tag 或发布 GitHub Release。

@@ -8,7 +8,7 @@
 
 Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 tool/call 保存；MCP 授权按来源/契约而非连接代次生效，并支持显式更新重新授权；Context 文本预算包含标记与 Artifact 后缀；结果复制与持久化序列化保留合法 JSON 特殊键。细节与回归证据见各能力域 README/changes。
 
-按能力域提供模型、工具、MCP、Skill、Memory、Event、Persistence、Sandbox 等实际运行能力，优先支持独立替换。Phase 2.6 已完成本地 Skill 全链路并纳入 `v0.2.0` 基线。
+Runtime 提供模型、工具、Workspace、审批、持久化、MCP 和本地 Skill 等能力。[第三个 MVP v0.3.0](../../docs/releases/v0.3.0.md) 在这些能力上完成可靠交互、显式恢复和会话分支的集成验收。Memory、Event Bus 和 OS Sandbox 仍未实现。
 
 ## 负责的内容
 
@@ -31,7 +31,7 @@ Phase 2.5 复查修复：动态工具 Binding 固定通用 provenance 并随 too
 
 ## 当前实现状态
 
-**Phase 2 / `v0.2.0` Runtime 基线保持不变；Phase 3.1/3.2 在同一 Persistence 能力域增加 Session Inbox 原子消费与取消终态，不增加数据库、消息队列或副作用重放。**
+Phase 3 沿用本地 Journal 事务协议，增加 Inbox、审批、恢复与分支所需的事实和投影。重放只重建本地状态。
 
 - [`logging/index.ts`](logging/index.ts) 提供供应商无关的 Logger 与 Pino 实现，支持四级结构化日志、错误信息、子 logger、环境级别、stderr 和脱敏，行为详见 [Logging README](logging/README.md)。
 - [`model/index.ts`](model/index.ts) 提供 `OpenAICompatibleModelClient`、`OpenAIResponsesModelClient`、`DefaultModelRegistry` 与 `ModelRouter`，行为详见 [Model README](model/README.md)。

@@ -6,6 +6,8 @@
 
 MCP Tool 经过既有 ToolRegistry、ToolExecutor、Approval、Workspace 锁、Session Tool Selection 与 DefaultAgentLoop，不存在 MCP 专用 Loop 分支。Composition 仅在有效 `persistence.dataDir` 下按 Journal 恢复/首次导入 Registry，构建 Manager、连接已启用 Server并将安全适配后的目录附加到正式 ToolRegistry，同时注入 Persistence 所有的 Artifact Store。Application Service / CLI 已开放脱敏管理与 Trace，Context Manager 按模型能力和预算派生请求视图。
 
+SDK 创建客户端时用 `easy-agent` 和项目包版本标识客户端。该版本独立于 MCP 协议协商版本。[适配器测试](../../../tests/mcp-sdk-adapter.test.ts) 对照根目录 `package.json` 检查两项标识。
+
 ## 配置模型
 
 `parseMcpConfig()` 将 JSON 数据解析为不含已解析凭据的 `McpConfig`。Server ID 限制为 1～32 位字母、数字、`_` 或 `-`。

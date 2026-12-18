@@ -1,6 +1,6 @@
 # Coding Agent 项目工作说明
 
-> Phase 1（`v0.1.0`）、Phase 2（`v0.2.0`）和 [Phase 3](phase-3/phase-3.md) 已完成。[3.7 验收](phase-3/phase-3-acceptance.md)未改变版本。Phase 2.3 HTTP/SSE 继续延期。未经明确授权不得进入 Phase 4。
+> Phase 1（`v0.1.0`）、Phase 2（`v0.2.0`）和 [Phase 3](phase-3/phase-3.md)（第三个 MVP [v0.3.0](releases/v0.3.0.md)）已完成。[3.7 验收](phase-3/phase-3-acceptance.md)覆盖本机回归与重放。Phase 2.3 HTTP/SSE 继续延期。未经明确授权不得进入 Phase 4。
 
 ## 1. 产品目标与优先级
 

@@ -64,6 +64,7 @@ function fakeBindings(
 ): {
   bindings: McpSdkAdapterBindings;
   captured: {
+    clientInfo?: Implementation;
     clientOptions?: ClientOptions;
     client?: ReturnType<McpSdkAdapterBindings['createClient']>;
     connectOptions: ConnectOptions | undefined;
@@ -72,6 +73,7 @@ function fakeBindings(
   };
 } {
   const captured: {
+    clientInfo?: Implementation;
     clientOptions?: ClientOptions;
     client?: ReturnType<McpSdkAdapterBindings['createClient']>;
     connectOptions: ConnectOptions | undefined;
@@ -93,7 +95,8 @@ function fakeBindings(
   };
   const bindings: McpSdkAdapterBindings = {
     createTransport: () => handle,
-    createClient: (_info: Implementation, sdkOptions: ClientOptions) => {
+    createClient: (info: Implementation, sdkOptions: ClientOptions) => {
+      captured.clientInfo = info;
       captured.clientOptions = sdkOptions;
       if (options.createError) throw options.createError;
       const client: ReturnType<McpSdkAdapterBindings['createClient']> = {
@@ -137,6 +140,10 @@ test('连接生命周期传递有界超时并幂等关闭Client与Transport', as
     bindings,
   );
 
+  const { name, version } = JSON.parse(
+    await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+  );
+  assert.deepEqual(captured.clientInfo, { name, version });
   assert.deepEqual(captured.clientOptions?.capabilities, {});
   assert.equal(captured.clientOptions?.inputRequired?.autoFulfill, false);
   assert.equal(captured.connectOptions?.timeout, 3210);

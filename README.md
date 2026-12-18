@@ -2,13 +2,17 @@
 
 > 一个开箱即用、灵活可扩展的通用 Agent。
 
-**[Phase 3 COMPLETE](docs/phase-3/phase-3.md)** · 已完成集成与可靠性验收。现有版本仍为 `v0.2.0`，Phase 2.3 HTTP API / SSE 继续延期。
+**[Phase 3 COMPLETE](docs/phase-3/phase-3.md) · 第三个 MVP [v0.3.0](docs/releases/v0.3.0.md)**。已完成本机集成与可靠性验收。[GitHub Release](https://github.com/header-files/Easy-Agent/releases/tag/v0.3.0)。
 
-Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理、[Phase 2.6](docs/phase-2/phase-2.6.md) 本地 Agent Skills、[Phase 3.1](docs/phase-3/phase-3.1.md) Inbox / Follow-up、[Phase 3.2](docs/phase-3/phase-3.2.md) 队列查询/取消、[Phase 3.3](docs/phase-3/phase-3.3.md) Steer 和 [Phase 3.4 显式恢复](docs/phase-3/phase-3.4-acceptance.md)、[Phase 3.5 审批](docs/phase-3/phase-3.5-acceptance.md)、[Phase 3.6 会话分支](docs/phase-3/phase-3.6-acceptance.md)。Phase 2 总验收见 [Phase 2 里程碑](docs/phase-2/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
+在 [v0.2.0](docs/releases/v0.2.0.md) 的多模型、本地工具、Workspace、持久化、MCP 和本地 Skills 基础上，Phase 3 增加了三种交互方式。
+
+- **安排后续任务和调整当前任务**。Follow-up 进入持久化队列，每条最多创建一次执行。Steer 在下一次模型决策前生效，当前模型或工具调用继续运行。
+- **审批与显式恢复**。可以查询审批、提交决定，并在重启后请求恢复原执行。系统复用已提交的工具结果，遇到无法确认的外部副作用会停止恢复。
+- **从历史对话分支**。新会话继承选定执行及之前的上下文。父子会话可并发，共享实时 Workspace 和工作区读写锁。
 
 在 macOS / Node.js 26.8.2 上，类型检查、Lint、格式检查和构建通过，**626/626 项测试通过**。见[验收矩阵、故障注入与复跑命令](docs/phase-3/phase-3-acceptance.md)。
 
-**当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、自动 Execution Recovery、会话合并、Workspace 快照、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
+**尚未实现**的能力包括 Phase 2.3 HTTP API / SSE（已延期）、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、自动 Execution Recovery、会话合并、Workspace 快照、分布式调度与恢复、定时任务、Multi-Agent、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
 
 ## 产品定位
 
@@ -26,12 +30,12 @@ Easy Agent 首先是一个能够直接使用的 Agent 产品，同时为开发�
 
 ## 使用方式与交付阶段
 
-| 使用方式 | 目标能力                                              | 预计阶段               |
-| -------- | ----------------------------------------------------- | ---------------------- |
-| CLI      | 配置/切换模型、多轮对话、流式输出、Session 切换与取消 | Phase 1.6 + 2.1 已完成 |
-| SDK      | 统一应用服务和公共契约；正式 npm SDK 尚未发布         | Phase 2 已形成内部基线 |
-| HTTP API | 远程交互及 SSE 流式输出                               | 已延期，尚未实现       |
-| Web UI   | 可视化交互                                            | 后续阶段               |
+| 使用方式 | 能力                                                  | 交付状态         |
+| -------- | ----------------------------------------------------- | ---------------- |
+| CLI      | 多模型对话、队列控制、Steer、审批、显式恢复与会话分支 | 已完成至 Phase 3 |
+| SDK      | 统一应用服务和公共契约                                | 未发布正式 SDK   |
+| HTTP API | 远程交互及 SSE 流式输出                               | 已延期，尚未实现 |
+| Web UI   | 可视化交互                                            | 后续阶段         |
 
 ## 工程使用
 
@@ -100,7 +104,24 @@ node dist/application/cli/bin.js --version
 
 [示例配置](easy-agent.config.example.json) 同时演示 Compatible 与 Responses；Provider 可用 `${ENV_NAME}` 引用进程环境变量（不自动加载 `.env`）。地址、凭据、非法重试次数等由统一配置入口安全校验；连接配置不放入多轮消息历史。
 
+### 队列与运行中控制
+
+配置 `persistence.dataDir` 后，可通过 [Application Service](src/application/README.md) 的 `submitFollowUp` 安排后续任务。CLI 可用以下命令查看或调整任务。
+
+| 命令                                 | 行为                                                                   |
+| ------------------------------------ | ---------------------------------------------------------------------- |
+| `/queue`                             | 查看当前会话的执行和待消费项。不同来源可能处于交接中，不提供全局排位。 |
+| `/cancel inbox <id>`                 | 尝试取消尚未消费的 Inbox 项。                                          |
+| `/cancel execution <id>`             | 取消排队执行或向运行中执行发送取消请求。最终状态以执行结果为准。       |
+| `/steer <executionId> <instruction>` | 向指定执行追加指令。若目标先结束，指令会转为 Follow-up。               |
+
+普通聊天输入逐轮处理。执行期间可提交 Steer、处理审批或请求取消。取消无法撤销已经发生的外部副作用。
+
+### 审批与恢复
+
 在当前会话用 `/approvals [executionId]` 查看待审列表，`/approval <id>` 查看详情。核对工具、目录、参数摘要和有效期后，用 `/approve <id>` 或 `/reject <id>` 提交决定。提示中的 y/n 只对应该条请求。脚本也需等该提示出现后再发送回答。配置 `persistence.dataDir` 后，决定先提交再通知。重启后旧请求只供查阅。显式恢复会核验工具是否可能已启动，只有确认未派发的待审或已批准调用才可重新申请。详见[验收记录](docs/phase-3/phase-3.5-acceptance.md)。
+
+配置 `persistence.dataDir` 时 Session、Workspace、MCP 与 Skill Registry 可在重启后恢复；未完成 Execution 只标记中断，不自动恢复或重新入队。可用 `/executions` 找到中断记录，`/recover <executionId>` 显式请求恢复，`/recovery <recoveryId>` 查询，`/recovery <recoveryId> cancel` 仅取消恢复。模型中断后重新请求可能再次计费。
 
 ### 从历史执行创建会话分支
 
@@ -117,7 +138,9 @@ node dist/application/cli/bin.js --version
 
 **父子共享同一实时 Workspace。** 任一方的文件改动都可能被另一方看到。历史工具结果仅供对话参考，不重跑工具，也不撤销其副作用。
 
-每轮输入等待独立最终结果后再处理下一行。`/model` 管理模型，`/workspace` 管理本地 Workspace，`/mcp` 管理持久化 MCP Server/工具/Trace，`/skills` 管理本地 Skill，`/skill` 显式激活已选 Skill，`/tools` + `/new` 选择新 Session 可见工具。配置 `persistence.dataDir` 时 Session、Workspace、MCP 与 Skill Registry 可在重启后恢复；未完成 Execution 只标记中断，不自动恢复或重新入队。可用 `/executions` 找到中断记录，`/recover <executionId>` 显式请求恢复，`/recovery <recoveryId>` 查询，`/recovery <recoveryId> cancel` 仅取消恢复。模型中断后重新请求可能再次计费。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入。
+### 其他本地命令
+
+`/model` 管理模型，`/workspace` 管理本地 Workspace，`/mcp` 管理持久化 MCP Server/工具/Trace，`/skills` 管理本地 Skill，`/skill` 显式激活已选 Skill，`/tools` + `/new` 选择新 Session 可见工具。执行期间 Ctrl+C 显式请求取消当前任务，等待实际终态后可继续输入。
 
 正文只根据 `output_delta` 实时输出，不重复打印模型事件或工具结果。最终结果是权威答案；观察流异常仍等待最终结果，必要时补足或明确替换此前预览。失败会显示清晰错误，不透传原始堆栈/敏感配置；`--no-stream` 只显示最终答案。详细交互与限制见 [CLI README](src/application/cli/README.md)。
 
@@ -364,10 +387,11 @@ easy-agent/
 │   ├── index.ts
 │   ├── application/               # 统一 AgentApplicationService
 │   │   └── cli/                   # 本地交互、输出与可执行入口
-│   ├── agent/                     # Session 管理、FIFO、上下文与观察流
+│   ├── agent/                     # Session、FIFO、Inbox 与会话分支
 │   ├── execution/
 │   │   ├── loops/                 # 已有 DefaultAgentLoop
-│   │   └── engine/                # DefaultExecutionEngine 与就近文档
+│   │   ├── engine/                # DefaultExecutionEngine 与就近文档
+│   │   └── recovery/              # 显式恢复的分析与规划
 │   ├── harness/contracts/
 │   │   ├── model/                 # 公共模型契约与就近文档
 │   │   ├── tool/                  # 公共工具契约与就近文档
@@ -423,7 +447,8 @@ easy-agent/
 - [Phase 2.5：MCP Tools](docs/phase-2/phase-2.5.md)
 - [Phase 2.6：本地 Agent Skills](docs/phase-2/phase-2.6.md)
 - [v0.2.0 Release Notes](docs/releases/v0.2.0.md)
-- [Phase 3 总览](docs/phase-3/phase-3.md) · [Phase 3.7 集成验收](docs/phase-3/phase-3-acceptance.md)
+- [Phase 3 第三个 MVP 总览](docs/phase-3/phase-3.md) · [Phase 3.7 集成验收](docs/phase-3/phase-3-acceptance.md)
+- [v0.3.0 Release Notes](docs/releases/v0.3.0.md)
 - [后续功能路线图](docs/roadmap.md)
 - [项目级变更记录](docs/changes.md)
 - 模块就近文档：[Application](src/application/README.md) · [Agent](src/agent/README.md) · [Execution](src/execution/README.md) · [Harness](src/harness/README.md) · [Runtime](src/runtime/README.md) · [Composition](src/composition/README.md)

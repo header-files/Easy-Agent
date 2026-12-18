@@ -1,30 +1,30 @@
 # Easy Agent 技术栈、工程与文档规范
 
-> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer 已完成工作基线**，详见 [Phase 2 总验收](phase-2/phase-2.md)、[Phase 3.1](phase-3/phase-3.1.md)、[Phase 3.2](phase-3/phase-3.2.md) 与 [Phase 3.3](phase-3/phase-3.3.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；[Phase 3.4 显式恢复](phase-3/phase-3.4-acceptance.md) 已落地，[Phase 3.5 Approval / HITL](phase-3/phase-3.5-acceptance.md) 已完成，[Phase 3.6 会话分支](phase-3/phase-3.6-acceptance.md) 已完成，后续阶段仍需明确授权。
+> [Phase 2](phase-2/phase-2.md)（第二个 MVP `v0.2.0`）和 [Phase 3](phase-3/phase-3.md)（第三个 MVP `v0.3.0`）已完成。见[集成验收与复跑命令](phase-3/phase-3-acceptance.md)。Phase 2.3 HTTP/SSE 继续延期，后续阶段需明确授权。
 
 ## 1. 技术基线
 
-| 项目         | 约定                                                                                                           |
-| ------------ | -------------------------------------------------------------------------------------------------------------- |
-| 主要语言     | TypeScript                                                                                                     |
-| 运行环境     | Node.js 26.x LTS；`engines.node` 为 `>=26.0.0 <27`，`.nvmrc` 为 `26`                                           |
-| 模块系统     | ESM，不混用 CommonJS                                                                                           |
-| 包管理       | npm 单包；保留 `package-lock.json`，使用 `npm ci` 复现依赖；`private: true`                                    |
-| TypeScript   | 6.0.3；`strict: true`、NodeNext、ES2024，统一配置编译和类型检查                                                |
-| 工程质量     | ESLint 10.15.0、`@eslint/js` 10.0.1、typescript-eslint 8.73.0、Prettier 3.10.1                                 |
-| Node.js 类型 | `@types/node` 26.6.6，与运行环境主版本一致                                                                     |
-| 构建         | `npm run build`，仅将 `src/` 编译到 `dist/`，输出原生 ESM JavaScript                                           |
-| 检查         | `npm run typecheck`、`npm run lint`、`npm run format:check`                                                    |
-| 格式修复     | `npm run format`；检查代码、工程配置和 Markdown 文档                                                           |
-| 测试         | `npm test`；`pretest` 自动构建，Node.js 内置 `node:test` 执行 `tests/*.test.ts`                                |
-| 交互入口     | 本阶段实现本地 CLI 与共享 Application Service；HTTP、正式 SDK、Web UI 仍属未来                                 |
-| 模型         | Phase 1.1 实现 ModelClient 与 OpenAI-compatible Chat Completions Adapter                                       |
-| 工具         | Phase 1.2 ToolRegistry/ToolExecutor，Ajv 8 的 draft-07 严格输入校验                                            |
-| Loop         | Harness 通用 AgentLoop 契约；Execution DefaultAgentLoop 的 AsyncIterable 流式策略                              |
-| Engine       | Harness Execution 契约；DefaultExecutionEngine 的内存生命周期、事件、控制与快照                                |
-| Agent        | Phase 1.5 Session 管理/FIFO/上下文；Phase 2.4 可选 PersistenceBridge 与冷启动恢复                              |
-| 日志         | Runtime Logging 统一门面，Pino 10.4.0 输出结构化 JSON 到 stderr                                                |
-| 数据存储     | 本地 Journal + Session Event Log + Workspace/MCP/Skill Registry + Artifact/Generation（`persistence.dataDir`） |
+| 项目         | 约定                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------- |
+| 主要语言     | TypeScript                                                                                                           |
+| 运行环境     | Node.js 26.x LTS；`engines.node` 为 `>=26.0.0 <27`，`.nvmrc` 为 `26`                                                 |
+| 模块系统     | ESM，不混用 CommonJS                                                                                                 |
+| 包管理       | npm 单包；保留 `package-lock.json`，使用 `npm ci` 复现依赖；`private: true`                                          |
+| TypeScript   | 6.0.3；`strict: true`、NodeNext、ES2024，统一配置编译和类型检查                                                      |
+| 工程质量     | ESLint 10.15.0、`@eslint/js` 10.0.1、typescript-eslint 8.73.0、Prettier 3.10.1                                       |
+| Node.js 类型 | `@types/node` 26.6.6，与运行环境主版本一致                                                                           |
+| 构建         | `npm run build`，仅将 `src/` 编译到 `dist/`，输出原生 ESM JavaScript                                                 |
+| 检查         | `npm run typecheck`、`npm run lint`、`npm run format:check`                                                          |
+| 格式修复     | `npm run format`；检查代码、工程配置和 Markdown 文档                                                                 |
+| 测试         | `npm test`；`pretest` 自动构建，Node.js 内置 `node:test` 执行 `tests/*.test.ts`                                      |
+| 交互入口     | 本阶段实现本地 CLI 与共享 Application Service；HTTP、正式 SDK、Web UI 仍属未来                                       |
+| 模型         | Phase 1.1 实现 ModelClient 与 OpenAI-compatible Chat Completions Adapter                                             |
+| 工具         | Phase 1.2 ToolRegistry/ToolExecutor，Ajv 8 的 draft-07 严格输入校验                                                  |
+| Loop         | Harness 通用 AgentLoop 契约；Execution DefaultAgentLoop 的 AsyncIterable 流式策略                                    |
+| Engine       | Harness Execution 契约；DefaultExecutionEngine 的内存生命周期、事件、控制与快照                                      |
+| Agent        | Session、FIFO、Inbox、显式恢复协调与会话分支                                                                         |
+| 日志         | Runtime Logging 统一门面，Pino 10.4.0 输出结构化 JSON 到 stderr                                                      |
+| 数据存储     | 本地 Journal + Session Event/Inbox Log + Workspace/MCP/Skill Registry + Artifact/Generation（`persistence.dataDir`） |
 
 本阶段不要为了未来扩展引入数据库、Redis、消息队列、分布式调度、复杂 DI 容器、微服务或 Monorepo。
 
@@ -74,7 +74,7 @@
 - 严格输入不自动填默认值、不转换类型、不移除字段；额外字段是否允许由 Schema 决定。当前方言与限制见 [Runtime Tool](../src/runtime/tool/README.md)。
 - 业务错误返回统一 ToolResult；取消/超时抛出 ToolExecutionError，不伪装成功，不自动重试含潜在副作用的工具。
 - 工具声明使用防御性复制，在途调用固定本次注册快照；实例级不保存“当前调用”可变状态，不用全局锁串行化。
-- AbortSignal 是协作机制；Executor 停止等待不代表底层操作已终止或副作用已回滚。本阶段不实现进程隔离、Sandbox、资源锁或补偿事务。
+- AbortSignal 是协作机制；Executor 停止等待不代表底层操作已终止或副作用已回滚。Workspace 读写锁按操作获取。未实现 OS Sandbox 或补偿事务。
 - Model Bridge 复用已有模型公共契约，本身不调用 ModelClient；默认 Loop 通过既有桥接函数组织工具声明与结果。
 
 审批按 Session、Execution、调用事件 ID 和工具绑定核对，参数采用冻结副本及规范化 SHA-256。配置持久化时请求和决定先提交再通知。展示使用脱敏视图，禁止从展示参数恢复执行。注入工具须显式声明 `approval: 'never'` 才能免审批。派发后结果不确定时禁止通过重新审批重试。决定已提交但投影失效时，复核 Journal 成功前不得根据旧 PENDING 写入第二个终态。CLI 回答只适用于输入到达时已经展示的审批。
@@ -86,7 +86,7 @@
 - 正常结果只在最后且唯一的 loop_end.result 中返回；完整 updatedContext 与最终 output 是权威结果，展示增量不能作为第二份正文重复累加。
 - 专属策略仅位于 extensions.defaultAgentLoop；maxModelRetries 默认 2，仅对尚未公开当前尝试事件且明确 retryable 的模型错误重试。工具不自动重试，正常往返不消耗重试次数。
 - 不添加模型调用、工具调用或迭代总次数上限，不设置默认全局执行超时；可选超时只控制单次模型/工具调用，沿用既有 Runtime 支持范围。
-- 取消和异常通过异步迭代传播，提前结束消费清理活动流并停止后续动作；多 run 状态隔离。当前 Engine 在独立机制层承接运行控制；Session 调度、Event Bus、SSE、工具并行和持久化留待后续阶段。
+- 取消和异常通过异步迭代传播，提前结束消费清理活动流并停止后续动作；多 run 状态隔离。Engine 承接运行控制，Agent 管理 Session 调度，Runtime 提供持久化。Event Bus、SSE 和工具并行仍未实现。
 - 依赖兼容性转换只作用于独立请求副本，不能改写调用方历史、最终上下文或既有公共契约。
 - 完整规则只在 [唯一阶段设计](phase-1/phase-1.3.md) 维护；默认实现的具体清理与快照边界见 [Execution Loops](../src/execution/loops/README.md)。
 
@@ -218,6 +218,6 @@
 
 - 两种工具统一使用 `AGENTS.md`、`docs/AGENT.md`、阶段文件和架构文件，不维护互相冲突的独立业务规范。
 - 接到模块级开发任务后，应**先定位模块，再读取最接近该模块的 `README.md` 和 `changes.md`**；只有跨模块需求才扩大阅读范围。
-- 开始工作前先读当前里程碑总览与任务对应阶段文档，并按需参考既有基线；Phase 2 完成后停止，只有用户明确授权才能开展后续阶段。
+- 开始工作前先读当前里程碑总览与任务对应阶段文档，并按需参考既有基线；Phase 3 完成后停止，只有用户明确授权才能开展后续阶段。
 - 一个任务只做已授权的变更，实际运行对应验证命令，不虚报结果。
 - 因真实代码问题必须改变设计时，说明原因、影响、备选方案和验证依据；确认后**同步更新模块级现行文档与本地历史记录**，全局/跨模块问题再维护项目级记录。

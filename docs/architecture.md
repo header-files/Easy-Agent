@@ -36,7 +36,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 这张图是**职责组织图，不是执行请求调用链**。Harness 不是 Execution 与 Runtime 之间的必经中间件；Composition / Bootstrap 负责装配，不负责运行用户任务。各模块通过必要的契约直接协作。
 
-**Phase 0、Logging、Phase 1 与 [Phase 2](phase-2/phase-2.md) 已完成；Phase 2 对应第二个 MVP `v0.2.0`。Phase 2.3 HTTP/SSE 经确认延期且未实现。** Phase 2.5/2.6 的本机（darwin）验收和跨平台限制见各自验收报告。
+**Phase 0、Logging、Phase 1、[Phase 2](phase-2/phase-2.md)（第二个 MVP `v0.2.0`）与 [Phase 3](phase-3/phase-3.md)（第三个 MVP `v0.3.0`）已完成。Phase 2.3 HTTP/SSE 经确认延期且未实现。** Phase 2.5/2.6 的本机（darwin）验收和跨平台限制见各自验收报告。
 
 ## 2. 核心模块职责
 
@@ -147,7 +147,7 @@ easy-agent/
 │   ├── index.ts                   # 公共契约、Logger、Runtime、Loop/Engine 组件
 │   ├── application/               # 统一 AgentApplicationService 与就近文档
 │   │   └── cli/                   # 本地终端适配与可执行入口
-│   ├── agent/                     # 内存 Session 管理与就近文档
+│   ├── agent/                     # Session、Inbox、队列与会话分支
 │   ├── execution/
 │   │   ├── recovery/              # 显式恢复分析和计划
 │   │   ├── loops/                 # 既有 DefaultAgentLoop

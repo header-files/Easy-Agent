@@ -4,7 +4,7 @@
 
 ## 开始工作前
 
-1. 先阅读 `docs/AGENT.md`、**`docs/phase-2/phase-2.md`**、**`docs/phase-3/phase-3.1.md`**、**`docs/phase-3/phase-3.2.md`**、`docs/phase-3/phase-3.3.md`、`docs/phase-3/phase-3.4.md`、`docs/phase-3/phase-3.5.md`、`docs/phase-3/phase-3.6.md`、`docs/phase-3/phase-3.md` 和当前任务对应的阶段文档，确认范围；Phase 0 / Logging / Phase 1 / Phase 2 与 Phase 3.1–3.7 是已完成基线（`v0.1.0` / `v0.2.0` / Phase 3 COMPLETE）；Phase 2.3 HTTP/SSE 经确认延期且未计入 `v0.2.0`；涉及日志时先读 `src/runtime/logging/README.md` 与 `changes.md`。
+1. 先阅读 `docs/AGENT.md`、**`docs/phase-2/phase-2.md`**、**`docs/phase-3/phase-3.1.md`**、**`docs/phase-3/phase-3.2.md`**、`docs/phase-3/phase-3.3.md`、`docs/phase-3/phase-3.4.md`、`docs/phase-3/phase-3.5.md`、`docs/phase-3/phase-3.6.md`、`docs/phase-3/phase-3.md` 和当前任务对应的阶段文档，确认范围；Phase 0 / Logging / Phase 1 / Phase 2 与 Phase 3.1–3.7 是已完成基线（`v0.1.0` / `v0.2.0` / `v0.3.0`）；Phase 2.3 HTTP/SSE 经确认延期且未计入 `v0.2.0`；涉及日志时先读 `src/runtime/logging/README.md` 与 `changes.md`。
 2. 阅读 `docs/architecture.md`、`docs/conventions.md`，按需参考 `docs/roadmap.md`。
 3. **定位本次变更所属模块**，先读对应 `src/<module>/README.md` 和 `src/<module>/changes.md`；如存在更深一层的能力子模块，优先读该子模块文档，并按需阅读父模块。
 4. 修改全局架构或跨模块行为时，再阅读 `docs/changes.md` 中相关决策记录。
@@ -12,7 +12,7 @@
 
 ## 必须遵守
 
-- **Phase 2（2.1、2.2、2.4、2.5、2.6）已完成并定版为第二个 MVP `v0.2.0`；Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer、Phase 3.4 显式 Execution Recovery 与 Phase 3.5 Approval / HITL、Phase 3.6 Session Tree 和 3.7 集成验收均已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现。未获用户明确授权前不得进入 Phase 4；不实现自动 Execution Recovery、Snapshot 或数据库。**
+- **Phase 2（2.1、2.2、2.4、2.5、2.6）已完成并定版为第二个 MVP `v0.2.0`；Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer、Phase 3.4 显式 Execution Recovery 与 Phase 3.5 Approval / HITL、Phase 3.6 Session Tree 和 3.7 集成验收均已完成，构成第三个 MVP `v0.3.0`；Phase 2.3 HTTP/SSE 经确认延期且未实现。未获用户明确授权前不得进入 Phase 4；不实现自动 Execution Recovery、Snapshot 或数据库。**
 - Transaction Journal 是唯一事务提交依据；PreparedTransaction 固定 Operations/ID/Sequence；Roll Forward 仅恢复本地持久化操作；Event Replay 不重新执行 LLM/Tool；持久化失败严格 fail-closed；Workspace UNSAFE 跨重启保留；未完成 Execution 不自动恢复或重新入队。配置项 `persistence.dataDir`。
 - Easy Agent 定位为开箱即用、灵活可扩展的通用 Agent；原则为 Easy to Use / Easy to Extend。
 - 架构：Application / Agent / Execution / Runtime 四个运行职责层；Harness 横向支撑；Composition / Bootstrap 统一装配。

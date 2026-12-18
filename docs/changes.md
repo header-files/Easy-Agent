@@ -764,3 +764,7 @@
 ### 2026-12-18 — Phase 3.7 集成验收与里程碑收尾
 
 主题 `phase-3.acceptance`。此前 3.1～3.6 分别验收，本次通过[统一矩阵](phase-3/phase-3-acceptance.md)复核跨功能交接、进程退出和重放。[Agent](../src/agent/changes.md) 修正终态通知后的取消竞争，[Runtime Tool](../src/runtime/tool/changes.md) 修正取消清理时的资源残留。保留原有架构与 Journal 语义。全量 626/626，[Phase 3 COMPLETE](phase-3/phase-3.md)。HTTP/SSE 继续延期，版本和发布状态不变。
+
+### 2026-12-18 — Phase 3 第三个 MVP 定版 v0.3.0
+
+主题 `milestone.phase-3.v0.3.0`。[Phase 3.1～3.7](phase-3/phase-3.md) 完成集成验收后，包版本从 `0.2.0` 升至 `0.3.0`，同步 CLI 冒烟断言和 [MCP 客户端标识](../src/runtime/mcp/changes.md)。[里程碑复验](phase-3/phase-3-acceptance.md)全量 626/626，含 Phase 3 专项 158/158。审批默认值、历史兼容与延期范围见 [Release Notes](releases/v0.3.0.md)。Phase 2.3 HTTP/SSE 继续延期。

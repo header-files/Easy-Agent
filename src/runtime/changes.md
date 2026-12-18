@@ -317,3 +317,7 @@ MCP、Skill 与审批联合回归通过 49/49，含结果事务暂停和提交�
 ### 2026-12-18 — Phase 3.7 取消资源回收
 
 主题 `runtime.guarded-tool-executor`。原有取消等待结束后仍可能保留计时器或退出监听。现在由各等待点在结算时回收，保留锁和 UNSAFE 安全边界。三项最小复现及 Phase 2 回归通过，详见 [Tool 记录](tool/changes.md)。
+
+### 2026-12-18 — 第三个 MVP v0.3.0
+
+更新 Runtime 能力清单，区分已验收的持久化与审批能力和仍在规划中的 Memory、Event Bus、OS Sandbox。[MCP](mcp/changes.md) 客户端版本从 `0.2.0` 同步至 `0.3.0`，无协议或存储格式变更。
