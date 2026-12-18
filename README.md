@@ -2,11 +2,11 @@
 
 > 一个开箱即用、灵活可扩展的通用 Agent。
 
-**项目状态：Phase 1（`v0.1.0`）、Phase 2 第二个 MVP（`v0.2.0`）与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消、Phase 3.3 Steer、Phase 3.4 显式 Execution Recovery、Phase 3.5 Approval / HITL、Phase 3.6 会话分支工作基线均已完成；Phase 2.3 HTTP/SSE 经确认延期且未实现。**
+**[Phase 3 COMPLETE](docs/phase-3/phase-3.md)** · 已完成集成与可靠性验收。现有版本仍为 `v0.2.0`，Phase 2.3 HTTP API / SSE 继续延期。
 
-Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理、[Phase 2.6](docs/phase-2.6.md) 本地 Agent Skills、[Phase 3.1](docs/phase-3.1.md) Inbox / Follow-up、[Phase 3.2](docs/phase-3.2.md) 队列查询/取消、[Phase 3.3](docs/phase-3.3.md) Steer 和 [Phase 3.4 显式恢复](docs/phase-3.4-acceptance.md)、[Phase 3.5 审批](docs/phase-3.5-acceptance.md)、[Phase 3.6 会话分支](docs/phase-3.6-acceptance.md)。Phase 2 总验收见 [Phase 2 里程碑](docs/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
+Easy Agent 已完成 Phase 0、统一 Logging、Phase 1.1～1.6，以及 [Phase 2.1](docs/phase-2/phase-2.1.md) 多模型、[Phase 2.2](docs/phase-2/phase-2.2.md) Workspace/Approval/本地工具、[Phase 2.4](docs/phase-2/phase-2.4.md) Journal/Event Log/冷启动重建、[Phase 2.5](docs/phase-2/phase-2.5.md) MCP Tools/Artifact/Context/CLI 管理、[Phase 2.6](docs/phase-2/phase-2.6.md) 本地 Agent Skills、[Phase 3.1](docs/phase-3/phase-3.1.md) Inbox / Follow-up、[Phase 3.2](docs/phase-3/phase-3.2.md) 队列查询/取消、[Phase 3.3](docs/phase-3/phase-3.3.md) Steer 和 [Phase 3.4 显式恢复](docs/phase-3/phase-3.4-acceptance.md)、[Phase 3.5 审批](docs/phase-3/phase-3.5-acceptance.md)、[Phase 3.6 会话分支](docs/phase-3/phase-3.6-acceptance.md)。Phase 2 总验收见 [Phase 2 里程碑](docs/phase-2/phase-2.md)，发布说明见 [v0.2.0 Release Notes](docs/releases/v0.2.0.md)。
 
-`v0.2.0` 里程碑历史验收为 459 项测试。Phase 3.6 工作基线在 darwin / Node.js 26 环境完成类型、Lint、格式、构建和端到端回归，**600 项测试通过、0 失败、0 跳过**。MCP/Skill 的故障矩阵、平台限制与剩余风险见各自验收报告。
+在 macOS / Node.js 26.8.2 上，类型检查、Lint、格式检查和构建通过，**626/626 项测试通过**。见[验收矩阵、故障注入与复跑命令](docs/phase-3/phase-3-acceptance.md)。
 
 **当前尚未实现的能力**：HTTP Server / REST / SSE、远程 CLI、Web UI、正式 npm SDK 发布、Event Bus、自动 Execution Recovery、会话合并、Workspace 快照、远程 Skill 安装/自动更新/依赖管理、Memory、OS Sandbox、复杂上下文压缩、完整多模态 Provider、MCP 高级能力与 OAuth、工具并行执行，以及日志轮转与分布式 Tracing。
 
@@ -100,7 +100,7 @@ node dist/application/cli/bin.js --version
 
 [示例配置](easy-agent.config.example.json) 同时演示 Compatible 与 Responses；Provider 可用 `${ENV_NAME}` 引用进程环境变量（不自动加载 `.env`）。地址、凭据、非法重试次数等由统一配置入口安全校验；连接配置不放入多轮消息历史。
 
-在当前会话用 `/approvals [executionId]` 查看待审列表，`/approval <id>` 查看详情。核对工具、目录、参数摘要和有效期后，用 `/approve <id>` 或 `/reject <id>` 提交决定。提示中的 y/n 只对应该条请求。脚本也需等该提示出现后再发送回答。配置 `persistence.dataDir` 后，决定先提交再通知。重启后旧请求只供查阅。显式恢复会核验工具是否可能已启动，只有确认未派发的待审或已批准调用才可重新申请。详见[验收记录](docs/phase-3.5-acceptance.md)。
+在当前会话用 `/approvals [executionId]` 查看待审列表，`/approval <id>` 查看详情。核对工具、目录、参数摘要和有效期后，用 `/approve <id>` 或 `/reject <id>` 提交决定。提示中的 y/n 只对应该条请求。脚本也需等该提示出现后再发送回答。配置 `persistence.dataDir` 后，决定先提交再通知。重启后旧请求只供查阅。显式恢复会核验工具是否可能已启动，只有确认未派发的待审或已批准调用才可重新申请。详见[验收记录](docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 从历史执行创建会话分支
 
@@ -272,7 +272,7 @@ for await (const event of loop.run({
 
 AgentLoopContext 的 model 配置对自定义 Loop 可选；DefaultAgentLoop 运行时才要求有效模型名。默认只用 stream()，同一批工具严格串行；业务错误回填后继续，控制异常通过迭代抛出。模型额外重试默认 2，仅允许在当前尝试尚未公开模型/展示事件且错误明确可重试时发生；工具不重试。
 
-没有总模型调用、工具调用或迭代次数上限，也没有默认全局超时；可配置单次模型/工具超时，通过 signal 取消运行。完整设计只以 [Phase 1.3 Agent Loop](docs/phase-1.3.md) 为准，具体使用、清理与错误边界见 [Execution Loops](src/execution/loops/README.md)。
+没有总模型调用、工具调用或迭代次数上限，也没有默认全局超时；可配置单次模型/工具超时，通过 signal 取消运行。完整设计只以 [Phase 1.3 Agent Loop](docs/phase-1/phase-1.3.md) 为准，具体使用、清理与错误边界见 [Execution Loops](src/execution/loops/README.md)。
 
 ## Execution Engine 使用
 
@@ -310,7 +310,7 @@ execute 是惰性、单次消费的事件流，Execution ID 由调用方分配�
 
 终态快照有界保留，默认最多 1000 条，可通过 maxRetainedSnapshots 配置为 0；RUNNING 不会被淘汰。快照隔离 Engine 自有状态与可复制数据图，外部函数/闭包/有私有状态对象保留能力引用，其内部状态不承诺隔离。具体范围和选项见 [Execution Engine](src/execution/engine/README.md)。
 
-ExecutionEvent 只是内存实时通知。Engine 组件不负责 Session 队列或调度，也不读写 Session Event Log；其既有规则以 [Phase 1.4](docs/phase-1.4.md) 为准。当前 Agent Management 按下一节所述在上层消费 Engine。
+ExecutionEvent 只是内存实时通知。Engine 组件不负责 Session 队列或调度，也不读写 Session Event Log；其既有规则以 [Phase 1.4](docs/phase-1/phase-1.4.md) 为准。当前 Agent Management 按下一节所述在上层消费 Engine。
 
 ## Agent Management 使用
 
@@ -408,26 +408,27 @@ easy-agent/
 - [技术栈、代码与文档规范](docs/conventions.md)
 - [Phase 0：已完成的工程基线与验收](docs/phase-0.md)
 - [Runtime Logging：统一日志基础设施](src/runtime/logging/README.md)
-- [Phase 1：MVP 阶段索引与整体验收（v0.1.0）](docs/phase-1.md)
-- [Phase 1.1：已完成 Model System 与历史验收](docs/phase-1.1.md)
-- [Phase 1.2：已完成 Tool Runtime 与历史验收](docs/phase-1.2.md)
-- [Phase 1.3：已完成 Agent Loop 设计与历史验收](docs/phase-1.3.md)
-- [Phase 1.4：Execution Engine 设计与历史验收](docs/phase-1.4.md)
-- [Phase 1.5：已完成 Agent Management 与历史验收](docs/phase-1.5.md)
-- [Phase 1.6：已完成 Application Service / Composition / CLI 验收](docs/phase-1.6.md)
+- [Phase 1：MVP 阶段索引与整体验收（v0.1.0）](docs/phase-1/phase-1.md)
+- [Phase 1.1：已完成 Model System 与历史验收](docs/phase-1/phase-1.1.md)
+- [Phase 1.2：已完成 Tool Runtime 与历史验收](docs/phase-1/phase-1.2.md)
+- [Phase 1.3：已完成 Agent Loop 设计与历史验收](docs/phase-1/phase-1.3.md)
+- [Phase 1.4：Execution Engine 设计与历史验收](docs/phase-1/phase-1.4.md)
+- [Phase 1.5：已完成 Agent Management 与历史验收](docs/phase-1/phase-1.5.md)
+- [Phase 1.6：已完成 Application Service / Composition / CLI 验收](docs/phase-1/phase-1.6.md)
 - [v0.1.0 Release Notes](docs/releases/v0.1.0.md)
-- [Phase 2：第二个 MVP 阶段索引与整体验收（v0.2.0）](docs/phase-2.md)
-- [Phase 2.1：多模型与 Provider](docs/phase-2.1.md)
-- [Phase 2.2：Workspace、Approval 与本地工具](docs/phase-2.2.md)
-- [Phase 2.4：Persistence、Journal 与冷启动重建](docs/phase-2.4.md)
-- [Phase 2.5：MCP Tools](docs/phase-2.5.md)
-- [Phase 2.6：本地 Agent Skills](docs/phase-2.6.md)
+- [Phase 2：第二个 MVP 阶段索引与整体验收（v0.2.0）](docs/phase-2/phase-2.md)
+- [Phase 2.1：多模型与 Provider](docs/phase-2/phase-2.1.md)
+- [Phase 2.2：Workspace、Approval 与本地工具](docs/phase-2/phase-2.2.md)
+- [Phase 2.4：Persistence、Journal 与冷启动重建](docs/phase-2/phase-2.4.md)
+- [Phase 2.5：MCP Tools](docs/phase-2/phase-2.5.md)
+- [Phase 2.6：本地 Agent Skills](docs/phase-2/phase-2.6.md)
 - [v0.2.0 Release Notes](docs/releases/v0.2.0.md)
+- [Phase 3 总览](docs/phase-3/phase-3.md) · [Phase 3.7 集成验收](docs/phase-3/phase-3-acceptance.md)
 - [后续功能路线图](docs/roadmap.md)
 - [项目级变更记录](docs/changes.md)
 - 模块就近文档：[Application](src/application/README.md) · [Agent](src/agent/README.md) · [Execution](src/execution/README.md) · [Harness](src/harness/README.md) · [Runtime](src/runtime/README.md) · [Composition](src/composition/README.md)
 
-**Phase 2 第二个 MVP `v0.2.0` 已收尾完成。** Phase 2.3 HTTP/SSE 为明确延期项，不因里程碑完成而视为已实现；任何后续阶段仍需明确授权，`docs/roadmap.md` 不作为自动接续开发清单。
+后续阶段与发布需另行确认。
 
 ## 文档维护原则
 

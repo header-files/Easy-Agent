@@ -175,7 +175,7 @@
 - 变更前，工具层自行补记审批，缺少持锁后的授权核对。
 - 变更后，GuardedToolExecutor 复核 Schema、参数摘要、有效目录、Handler、执行状态、截止时间和 Workspace。普通工具在 Handler 前提交 tool/invocation，MCP 沿用外部请求前的观察钩子。未声明版本的实现仅有当次身份。
 - 原因与影响为阻止已取消或绑定变化的调用越过启动边界。
-- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.5 审查修正
 
@@ -188,3 +188,7 @@ Terminal 跨 Session 写锁与 MCP 受审写入回归通过。macOS 全量 `npm 
 原先先释放写锁再调用结果钩子，导致尚未结算的 Intent 失去持锁证明。结算和失败清理现移入写锁，区分获取锁失败与已进入执行后的异常，避免重复提交结果。
 
 MCP、Skill 与审批联合回归通过 49/49，含结果事务暂停和提交失败两个跨 Session 用例。
+
+### 2026-12-18 — Phase 3.7 清除取消后的等待资源
+
+主题 `runtime.guarded-tool-executor`。原有 Promise.race 在 Handler 协作结束、Terminal 提前退出时留下宽限或退出计时器，Terminal 退出等待超时后还保留 exit 和 error 监听。现在在 finally 清除两个计时器，超时通过 AbortSignal 移除本次退出监听。宽限期和 UNSAFE 裁决不变，未改动工具调用或绑定契约。三项[最小复现](../../../tests/phase-3.7-cleanup.test.ts)修复前均失败，修复后活动计时器回到基线，超时仍报 unsafe 且无残留监听。

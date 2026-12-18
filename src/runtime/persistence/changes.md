@@ -115,7 +115,7 @@
 - 主题 ID：`runtime.persistence.phase-2.4`
 - 变更前：无本地事务与 Session Event Log；Workspace UNSAFE 仅进程内。
 - 变更后：实现 Transaction Journal、Session Write Coordinator、JSONL 存储、Roll Forward、Projection 重放、Workspace Lifecycle Coordinator、PersistenceBridge；支持 `persistence.dataDir`。
-- 修改原因：按 `docs/phase-2.4.md` 十项设计决策补齐可靠持久化与冷启动重建。
+- 修改原因：按 `docs/phase-2/phase-2.4.md` 十项设计决策补齐可靠持久化与冷启动重建。
 - 影响范围：Composition Bootstrap、Agent Session、Loop/Tool/Terminal、Application Workspace 管理。
 - 依据/验证：`tests/persistence-journal.test.ts`、`tests/phase-2.4-persistence.test.ts`（darwin）。
 - 现行说明：[README.md](README.md)
@@ -277,7 +277,7 @@
 - 变更前，审批投影只保存历史事件摘要。
 - 变更后，保留审批事件数组供 Trace，并按 ID 重建 approvalById。approvalVersion=1 通过 invocationId 关联调用事件 ID。Session 单日志写入在分配 Sequence 前检查可选条件，条件不进入固定 Operations。旧格式只作历史证据。
 - 原因与影响为使审批可查询且截止校验覆盖排队时间，保留 Journal 提交语义。
-- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.5 审查修正
 
@@ -289,12 +289,12 @@
 
 原投影只保留最新消息与 contextSequence。增加完整提交的事件、事务、序号和绑定证据，允许按历史时点解析。使用原 Journal 提交创建及可选 Skill 选择，Workspace 引用从存活会话派生，损坏关系拒绝重建。
 
-[专项 16 项和全量 591 项通过](../../../docs/phase-3.6-acceptance.md)。
+[专项 16 项和全量 591 项通过](../../../docs/phase-3/phase-3.6-acceptance.md)。
 
 ### 2026-12-16 — Phase 3.6 审查修正
 
-只比对完成事件无法发现子日志丢失或配置被改写。严格重放改为双向核对全部固定操作，避免错误删除或创建。投影区分历史顺序和锚点资格，读取实际绑定并兼容旧事件。审批拒绝的故障测试改为等待真实通知，检查裁决和工具两端的失败。见[复验记录](../../../docs/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。
+只比对完成事件无法发现子日志丢失或配置被改写。严格重放改为双向核对全部固定操作，避免错误删除或创建。投影区分历史顺序和锚点资格，读取实际绑定并兼容旧事件。审批拒绝的故障测试改为等待真实通知，检查裁决和工具两端的失败。见[复验记录](../../../docs/phase-3/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。
 
 ### 2026-12-16 — Phase 3.6 普通刷新与冷启动校验
 
-先前冷启动仅从 Journal 检查目标操作是否存在，普通刷新按提交 ID 过滤，两者均可引入借用已提交 ID 的额外删除。现统一双向核验已提交操作，冷启动复用 Roll Forward 索引，刷新在替换投影前检查已确认的提交集合。普通刷新仍过滤未决 PREPARED，生命周期复核仍要求结清。两个复现用例修复前失败，修复后均拒绝损坏记录。见[复验](../../../docs/phase-3.6-acceptance.md)，联合专项 42/42，全量 600/600。
+先前冷启动仅从 Journal 检查目标操作是否存在，普通刷新按提交 ID 过滤，两者均可引入借用已提交 ID 的额外删除。现统一双向核验已提交操作，冷启动复用 Roll Forward 索引，刷新在替换投影前检查已确认的提交集合。普通刷新仍过滤未决 PREPARED，生命周期复核仍要求结清。两个复现用例修复前失败，修复后均拒绝损坏记录。见[复验](../../../docs/phase-3/phase-3.6-acceptance.md)，联合专项 42/42，全量 600/600。

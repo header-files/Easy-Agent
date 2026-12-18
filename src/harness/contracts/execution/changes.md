@@ -13,4 +13,4 @@
 - 兼容边界：直接引用既有 AgentLoop/Context/Event/Result，model/tools 对自定义 Loop 仍非必需，不修改 Phase 1.1–1.3 契约；stopped 到 FAILED 仅是 Engine 结果映射。
 - 影响范围：本模块类型、统一导出、独立契约测试和 Harness 父模块文档；不引入 DefaultExecutionEngine 专属选项、Session 调度、持久化或事件文件接口。
 - 验证：独立严格类型检查通过，`node --test tests/execution-contracts.test.ts` 5 项通过，定向 ESLint 和格式检查通过；之后由 Execution 模块实现具体行为。
-- 关联：[Harness 时间线](../../changes.md)、[唯一阶段设计](../../../../docs/phase-1.4.md)、[项目级记录](../../../../docs/changes.md)。
+- 关联：[Harness 时间线](../../changes.md)、[唯一阶段设计](../../../../docs/phase-1/phase-1.4.md)、[项目级记录](../../../../docs/changes.md)。

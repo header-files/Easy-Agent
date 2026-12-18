@@ -161,7 +161,7 @@ HTTP 接收层检查 Content-Length 并逐块统计解压后数据，SSE 同时�
 
 HTTP Fixture 只监听本机随机端口；Tool Adapter 闭环使用 SDK `InMemoryTransport`，测试不访问公网、无需模型或 MCP 凭据。分页循环测试明确断言不发布半成品；重连测试对旧 Tool Call 计数保持 0；审批拒绝测试断言 Server 调用计数保持 0。完整工程检查仍使用 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build` 和 `npm test`。
 
-相关资料：[Phase 2.5](../../../docs/phase-2.5.md)、[Runtime](../README.md)、[Composition](../../composition/README.md)、[本模块时间线](changes.md)。
+相关资料：[Phase 2.5](../../../docs/phase-2/phase-2.5.md)、[Runtime](../README.md)、[Composition](../../composition/README.md)、[本模块时间线](changes.md)。
 
 需要审批的 Workspace 写工具在持锁期间先登记活动再提交 Intent。派发核查允许该活动自己的 Intent，外部调用前仍提交派发事实。失联、结果未确认或遗留 Intent 仍按 UNSAFE 处理。
 

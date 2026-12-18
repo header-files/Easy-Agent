@@ -1,6 +1,6 @@
 # Phase 3.4 显式 Execution Recovery 核查与验收
 
-2026-12-15 · darwin · Node.js 26.8.2 · [设计](phase-3.4.md) · [实现说明](../src/execution/recovery/README.md)
+2026-12-15 · darwin · Node.js 26.8.2 · [设计](phase-3.4.md) · [实现说明](../../src/execution/recovery/README.md)
 
 ## 3.4.0 基线核查
 
@@ -44,7 +44,7 @@
 | `node --test tests/phase-3.1-inbox.test.ts tests/phase-3.2-queue-cancel.test.ts tests/phase-3.3-steer.test.ts` | 40/40                           |
 | `npm test`（含构建、单元、集成和故障注入）                                                                     | 544/544，失败、取消、跳过均为 0 |
 
-[专项测试](../tests/phase-3.4-recovery.test.ts) 使用临时目录和离线模型。[独立子进程](../tests/fixtures/recovery-crash.ts) 在响应、调用、审批、结果、Steer 接受、取消及恢复交接处退出。另以真实 PREPARED、投影刷新异常和 COMMITTED 同步失败验证恢复门槛。MCP 未知调用使用含 Binding 的持久化事实。全量 MCP HTTP 测试需要允许本机回环监听。
+[专项测试](../../tests/phase-3.4-recovery.test.ts) 使用临时目录和离线模型。[独立子进程](../../tests/fixtures/recovery-crash.ts) 在响应、调用、审批、结果、Steer 接受、取消及恢复交接处退出。另以真实 PREPARED、投影刷新异常和 COMMITTED 同步失败验证恢复门槛。MCP 未知调用使用含 Binding 的持久化事实。全量 MCP HTTP 测试需要允许本机回环监听。
 
 审查后新增 14 项正式测试。Phase 3.1–3.4 四个测试文件联合运行通过 83/83。首次全量运行通过 543/544，Skill 脚本暂存超时用例在断言 UNSAFE 时读到 NORMAL。该用例的 100 ms 超时包含派发事实写入，注入慢读发生在其后。单独运行和原命令全量复跑均通过，未修改用例、超时或安全规则。首次失败发生在哪个计时边界尚未确认。
 

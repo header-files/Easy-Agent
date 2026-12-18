@@ -115,7 +115,7 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 修改原因：贯通首个实际交互入口，验证 Service 可供终端和未来 HTTP 共享，并保持运行与观察生命周期独立。
 - 边界决定：每轮等待最终结果后处理下一输入；管道行/EOF 不提前丢弃。活动取消等待实际收尾，空闲 Ctrl+C 退出，初始化中退出也等待装配再清理。只以 output_delta 输出正文，按模型响应边界避免工具往返的最终回答重印；观察异常后仍获取权威 result。
 - 影响范围：Application 父模块、CLI 子模块、CLI 单元和集成入口；原 Service 的传输中立性与 Phase 1.1～1.5 公共契约保持不变，无 HTTP 或持久化实现。
-- 验证：CLI 定向 12/12 项通过，npm run typecheck、定向 ESLint/Prettier 通过；整体实测由 [Phase 1.6](../../docs/phase-1.6.md) 验收记录维护。
+- 验证：CLI 定向 12/12 项通过，npm run typecheck、定向 ESLint/Prettier 通过；整体实测由 [Phase 1.6](../../docs/phase-1/phase-1.6.md) 验收记录维护。
 - 详细记录：[CLI changes](cli/changes.md)，现行说明：[CLI README](cli/README.md)、[Application README](README.md)。
 
 ### 2026-11-24 — Application 模型目录与 Session 切换
@@ -259,7 +259,7 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 变更后：增加 Server 注册/更新/启停/卸载/重连/刷新、Server/Tool 脱敏查询和安全 Tool Call Trace；新增稳定错误码 `mcp_server_not_found`，生命周期包装跟踪全部异步管理操作。
 - 修改原因：复用现有 Application Service/CLI 完成 Phase 2.5 管理闭环，不提前实现 Phase 2.3 HTTP API。
 - 影响与兼容性：公共 Service 为向后兼容扩展；视图不返回 command/args/url/header/env/凭据，Trace 不保存参数或结果正文。
-- 验证：`tests/mcp-application.test.ts`、`tests/mcp-cli.test.ts`；完整结果见 [Phase 2.5 验收](../../docs/phase-2.5-acceptance.md)。
+- 验证：`tests/mcp-application.test.ts`、`tests/mcp-cli.test.ts`；完整结果见 [Phase 2.5 验收](../../docs/phase-2/phase-2.5-acceptance.md)。
 - 现行说明：[README.md](README.md)。
 
 ### 2026-12-02 — Phase 2.5 复查：公共兼容性、实际审批与版本视图
@@ -308,7 +308,7 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 变更前，仅提供全局待审列表和同步决定。
 - 变更后，listPendingApprovals(sessionId?, executionId?)、getApproval(sessionId, id) 返回脱敏视图。await decideApproval(sessionId, id, decision) 获取最终决定。保留可信本地订阅者的双参数调用形式，返回值同样改为 Promise。错误会拒绝 Promise。
 - 原因与影响为让调用方能按会话验证归属并等待提交回执。
-- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.5 审查修正
 
@@ -320,8 +320,8 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 
 此前只能查询本地执行。新增可选分支能力，分离来源与执行控制，以免子会话获得祖先的取消、审批或恢复权限。旧服务实现仍可用。
 
-[专项 16 项和全量 591 项通过](../../docs/phase-3.6-acceptance.md)。
+[专项 16 项和全量 591 项通过](../../docs/phase-3/phase-3.6-acceptance.md)。
 
 ### 2026-12-16 — Phase 3.6 审查修正
 
-原查询遗漏已继承的旧增量来源。现在区分祖先记录可见性与完整上下文提交，调用方可展示这些记录，分支锚点条件保持不变。见[复验记录](../../docs/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。
+原查询遗漏已继承的旧增量来源。现在区分祖先记录可见性与完整上下文提交，调用方可展示这些记录，分支锚点条件保持不变。见[复验记录](../../docs/phase-3/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。

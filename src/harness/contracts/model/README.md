@@ -67,6 +67,6 @@ Runtime 的调用、流式组装与并发测试见 [Runtime Model](../../../runt
 ## 相关文档
 
 - [Harness](../../README.md)
-- [阶段范围](../../../../docs/phase-1.1.md)
+- [阶段范围](../../../../docs/phase-1/phase-1.1.md)
 - [架构](../../../../docs/architecture.md)
 - [本模块变更记录](changes.md)

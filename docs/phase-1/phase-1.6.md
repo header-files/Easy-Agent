@@ -547,7 +547,7 @@ Coding Agent 应在修改代码前，检查：
 >
 > 请先阅读根目录 `AGENTS.md`、项目架构/规范文档，以及 Application、Agent、Execution、Harness、Runtime 等相关模块的 `README.md`、`changes.md`。
 >
-> 本阶段以 `docs/phase-1.6.md` 为**唯一阶段级开发依据**。必须复用 Phase 1.1～1.5 已实现的契约，先核查实际导出与构造签名，再进行适配和开发。
+> 本阶段以 `docs/phase-1/phase-1.6.md` 为**唯一阶段级开发依据**。必须复用 Phase 1.1～1.5 已实现的契约，先核查实际导出与构造签名，再进行适配和开发。
 >
 > 请按 1.6-A → 1.6-B → 1.6-C → 1.6-D → 1.6-E 顺序完成：
 >
@@ -582,7 +582,7 @@ Coding Agent 应在修改代码前，检查：
 
 ### 17.1 实际入口及实施取舍
 
-真实使用入口、配置和示例见 [项目 README](../README.md#本地-cli)、[Application](../src/application/README.md)、[Composition](../src/composition/README.md) 与 [CLI](../src/application/cli/README.md)。仓库源码启动命令为 `npm run chat -- --model <name>`，构建入口为 `node dist/application/cli/bin.js chat --model <name>`，包的 bin 名称为 `easy-agent`。本阶段未把 `npm link` 作为前置条件或已验证安装方式。
+真实使用入口、配置和示例见 [项目 README](../../README.md#本地-cli)、[Application](../../src/application/README.md)、[Composition](../../src/composition/README.md) 与 [CLI](../../src/application/cli/README.md)。仓库源码启动命令为 `npm run chat -- --model <name>`，构建入口为 `node dist/application/cli/bin.js chat --model <name>`，包的 bin 名称为 `easy-agent`。本阶段未把 `npm link` 作为前置条件或已验证安装方式。
 
 - 统一 `AgentApplicationService` 位于 Application，复用 Harness 的 Manager/Session/Execution 类型；只委托应用操作，不维护第二份上下文、FIFO 或观察缓存。
 - `loadConfig` 在初始化边界读取环境和显式 JSON，`resolveConfig` 纯合并；不自动查找文件或加载 `.env`。优先级保持 CLI > 环境 > 文件 > 默认值。模型名必填且无内置真实模型；默认 provider 为 openai-compatible、额外重试 2、流式输出 true。新增 `logging.level` 在同一边界解析后显式注入 Logger，不改变独立 Logging 的既有接口。
@@ -595,28 +595,28 @@ Coding Agent 应在修改代码前，检查：
 
 AC-01～AC-18 均已由下表关联的实际离线测试覆盖并通过；完整工程命令和测试构成见 §17.3。
 
-| 验收  | 实际证据                                                                                   | 测试文件                                                                                                                                                 |
-| ----- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AC-01 | 合法模型配置与内置默认值完成装配，暴露 service/dispose                                     | [bootstrap.test.ts](../tests/bootstrap.test.ts)                                                                                                          |
-| AC-02 | 缺模型、非法重试/URL 等安全拒绝，错误不回显密钥和原始配置                                  | [composition-config.test.ts](../tests/composition-config.test.ts)                                                                                        |
-| AC-03 | CLI 显式项 > 环境 > 文件 > 默认值，参数按键合并                                            | [composition-config.test.ts](../tests/composition-config.test.ts)、[cli.test.ts](../tests/cli.test.ts)                                                   |
-| AC-04 | 创建身份、列表、忙碌删除 false、空闲删除与缺失 Session 稳定错误                            | [agent-application-service.test.ts](../tests/agent-application-service.test.ts)                                                                          |
-| AC-05 | 无事件观察者也执行；同 Session 连续输入 FIFO、继承成功历史                                 | [agent-application-service.test.ts](../tests/agent-application-service.test.ts)、[phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts) |
-| AC-06 | 真实装配下跨 Session 并发，历史和取消相互隔离                                              | [phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)                                                                                  |
-| AC-07 | CLI 在模型结束前已展示增量，最终 COMPLETED                                                 | [phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)                                                                                  |
-| AC-08 | Mock Model → 真实默认 add 工具 → Mock Model，调用 ID/上下文完整                            | [phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)                                                                                  |
-| AC-09 | 两个 ToolCall 由真实 Runtime 串行处理，按 ID 和顺序回填                                    | [phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)                                                                                  |
-| AC-10 | model_event 与 output_delta 同时出现时正文只打印一次；多次模型往返不重复最终答案           | [cli.test.ts](../tests/cli.test.ts)、[phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)                                             |
-| AC-11 | 观察提前退出或缓冲溢出不取消执行，独立 result 与上下文提交继续                             | [phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)、[cli.test.ts](../tests/cli.test.ts)                                             |
-| AC-12 | Ctrl+C 经 Service 显式取消，重复信号去重，等待模型清理并显示真实 CANCELLED                 | [cli.test.ts](../tests/cli.test.ts)、[phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)                                             |
-| AC-13 | 模型失败显示 FAILED 且不提交部分历史；工具业务错误安全回填，模型可继续；释放不泄露原始错误 | [phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)、[bootstrap.test.ts](../tests/bootstrap.test.ts)                                 |
-| AC-14 | /new 产生空历史 Session，保留旧 Session，后续输入不串历史                                  | [cli.test.ts](../tests/cli.test.ts)、[phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)                                             |
-| AC-15 | /exit、EOF、重复/重入 dispose 等待收尾，资源只释放一次，移除监听                           | [cli.test.ts](../tests/cli.test.ts)、[bootstrap.test.ts](../tests/bootstrap.test.ts)                                                                     |
-| AC-16 | 初始化中途失败回滚自有模型，不释放外部共享资源，错误固定安全分类                           | [bootstrap.test.ts](../tests/bootstrap.test.ts)                                                                                                          |
-| AC-17 | 所有模型行为均由注入 Mock 提供，真实 Loop/Engine/Agent/Tool 参与，不依赖网络或 API Key     | [phase-1.6-integration.test.ts](../tests/phase-1.6-integration.test.ts)、[bootstrap.test.ts](../tests/bootstrap.test.ts)                                 |
-| AC-18 | 模拟非 CLI 适配器直接共享同一 Service，句柄透传、无终端/HTTP 依赖                          | [agent-application-service.test.ts](../tests/agent-application-service.test.ts)                                                                          |
+| 验收  | 实际证据                                                                                   | 测试文件                                                                                                                                                       |
+| ----- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC-01 | 合法模型配置与内置默认值完成装配，暴露 service/dispose                                     | [bootstrap.test.ts](../../tests/bootstrap.test.ts)                                                                                                             |
+| AC-02 | 缺模型、非法重试/URL 等安全拒绝，错误不回显密钥和原始配置                                  | [composition-config.test.ts](../../tests/composition-config.test.ts)                                                                                           |
+| AC-03 | CLI 显式项 > 环境 > 文件 > 默认值，参数按键合并                                            | [composition-config.test.ts](../../tests/composition-config.test.ts)、[cli.test.ts](../../tests/cli.test.ts)                                                   |
+| AC-04 | 创建身份、列表、忙碌删除 false、空闲删除与缺失 Session 稳定错误                            | [agent-application-service.test.ts](../../tests/agent-application-service.test.ts)                                                                             |
+| AC-05 | 无事件观察者也执行；同 Session 连续输入 FIFO、继承成功历史                                 | [agent-application-service.test.ts](../../tests/agent-application-service.test.ts)、[phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts) |
+| AC-06 | 真实装配下跨 Session 并发，历史和取消相互隔离                                              | [phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)                                                                                     |
+| AC-07 | CLI 在模型结束前已展示增量，最终 COMPLETED                                                 | [phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)                                                                                     |
+| AC-08 | Mock Model → 真实默认 add 工具 → Mock Model，调用 ID/上下文完整                            | [phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)                                                                                     |
+| AC-09 | 两个 ToolCall 由真实 Runtime 串行处理，按 ID 和顺序回填                                    | [phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)                                                                                     |
+| AC-10 | model_event 与 output_delta 同时出现时正文只打印一次；多次模型往返不重复最终答案           | [cli.test.ts](../../tests/cli.test.ts)、[phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)                                             |
+| AC-11 | 观察提前退出或缓冲溢出不取消执行，独立 result 与上下文提交继续                             | [phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)、[cli.test.ts](../../tests/cli.test.ts)                                             |
+| AC-12 | Ctrl+C 经 Service 显式取消，重复信号去重，等待模型清理并显示真实 CANCELLED                 | [cli.test.ts](../../tests/cli.test.ts)、[phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)                                             |
+| AC-13 | 模型失败显示 FAILED 且不提交部分历史；工具业务错误安全回填，模型可继续；释放不泄露原始错误 | [phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)、[bootstrap.test.ts](../../tests/bootstrap.test.ts)                                 |
+| AC-14 | /new 产生空历史 Session，保留旧 Session，后续输入不串历史                                  | [cli.test.ts](../../tests/cli.test.ts)、[phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)                                             |
+| AC-15 | /exit、EOF、重复/重入 dispose 等待收尾，资源只释放一次，移除监听                           | [cli.test.ts](../../tests/cli.test.ts)、[bootstrap.test.ts](../../tests/bootstrap.test.ts)                                                                     |
+| AC-16 | 初始化中途失败回滚自有模型，不释放外部共享资源，错误固定安全分类                           | [bootstrap.test.ts](../../tests/bootstrap.test.ts)                                                                                                             |
+| AC-17 | 所有模型行为均由注入 Mock 提供，真实 Loop/Engine/Agent/Tool 参与，不依赖网络或 API Key     | [phase-1.6-integration.test.ts](../../tests/phase-1.6-integration.test.ts)、[bootstrap.test.ts](../../tests/bootstrap.test.ts)                                 |
+| AC-18 | 模拟非 CLI 适配器直接共享同一 Service，句柄透传、无终端/HTTP 依赖                          | [agent-application-service.test.ts](../../tests/agent-application-service.test.ts)                                                                             |
 
-源码/构建 ESM 导入以及编译后 CLI 的帮助、版本和导入无副作用另由 [smoke.test.ts](../tests/smoke.test.ts) 验证。上述 Mock 是离线依赖替身，不能解读为真实 Provider 或模型 API 的烟测结果。
+源码/构建 ESM 导入以及编译后 CLI 的帮助、版本和导入无副作用另由 [smoke.test.ts](../../tests/smoke.test.ts) 验证。上述 Mock 是离线依赖替身，不能解读为真实 Provider 或模型 API 的烟测结果。
 
 ### 17.3 工程验收记录
 
@@ -634,7 +634,7 @@ AC-01～AC-18 均已由下表关联的实际离线测试覆盖并通过；完整
 
 另外实际运行 `npm run chat -- --help`，以及构建后 bin 的帮助、版本、无副作用 ESM 导入。未执行 `npm link`，未用真实 Provider/API 凭据烟测。差异检查确认 `src/harness`、`src/agent`、`src/execution`、`src/runtime` 下既有 TypeScript 契约及实现均未修改；本阶段仅通过 Application/Composition 适配和复用。
 
-模块 README 与 changes.md 已同步，跨模块决定见 [项目变更记录](changes.md)。Phase 1.5 的 216 项及此前 146/147/151/187 等历史验收保留，均未替换为本阶段数据。
+模块 README 与 changes.md 已同步，跨模块决定见 [项目变更记录](../changes.md)。Phase 1.5 的 216 项及此前 146/147/151/187 等历史验收保留，均未替换为本阶段数据。
 
 ### 17.4 边界与停止点
 

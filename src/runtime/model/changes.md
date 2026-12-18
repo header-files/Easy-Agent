@@ -19,8 +19,8 @@
 - 实现取舍：使用 Node.js 内置 fetch；最小配置增加可选 fetch 注入和 maxTokensField，以支持离线集成与旧兼容服务。统一 maxOutputTokens 默认映射 max_completion_tokens；原生扩展参数保留 JSON 名称和值，冲突明确拒绝。ToolResult 错误使用明确文本标记。可注入 Logger；缺省建立模块 Logger，开始/完成/取消/失败各按统一等级输出，日志异常不改变模型调用结果。
 - 流式基线：必须收到 finish_reason 与 [DONE] 后正常结束，允许尾部 Usage 块；id/name 不按片段猜测修复，参数保留原文；正常结束先释放资源并记录成功再交付 message_end；未消费的流不发请求或日志，提前 return 只记录取消终态。
 - 影响范围：本能力域、Runtime 父模块、Harness Model 契约、公开入口和模型与生命周期日志离线测试；不改变 Logging 契约，不引入 Agent、Session 或工具执行。
-- 验证：类型检查、Lint、格式检查、构建及完整离线测试全部通过，整仓 75 项通过、0 失败、0 跳过；其中模型单元/协议 19 项、模型集成/并发 15 项、模型生命周期日志 16 项。覆盖参数映射/冲突、四类消息、工具增量、资源释放、请求快照、独立日志关联、安全元数据与日志后端故障隔离；完整构成见 [Phase 1.1 验收](../../../docs/phase-1.1.md)。
-- 关联：[Harness Model](../../harness/contracts/model/changes.md)、[项目级记录](../../../docs/changes.md)、[Phase 1.1](../../../docs/phase-1.1.md)。
+- 验证：类型检查、Lint、格式检查、构建及完整离线测试全部通过，整仓 75 项通过、0 失败、0 跳过；其中模型单元/协议 19 项、模型集成/并发 15 项、模型生命周期日志 16 项。覆盖参数映射/冲突、四类消息、工具增量、资源释放、请求快照、独立日志关联、安全元数据与日志后端故障隔离；完整构成见 [Phase 1.1 验收](../../../docs/phase-1/phase-1.1.md)。
+- 关联：[Harness Model](../../harness/contracts/model/changes.md)、[项目级记录](../../../docs/changes.md)、[Phase 1.1](../../../docs/phase-1/phase-1.1.md)。
 
 ## 2026-11-22 — 流式工具片段的空白标识不构成协议错误
 
@@ -29,7 +29,7 @@
 - 变更后：这类空白标识视为该片段尚未提供字段，不写入增量事件，也不覆盖同一 index 上已确定的 id/name。非空白冲突、结束时缺少有效 id/name/arguments，以及重复调用 ID 仍返回 `invalid_response`。
 - 修改原因：兼容服务在后续工具片段中重复 `id: ""` 和 `name: ""`，真实 `qwen-max` 流式工具调用因此在参数拼接前失败。
 - 影响范围：`stream-state.ts` 的单请求工具组装、模型流式测试和模块说明；Harness Model 公共契约、非流式响应映射和日志字段不变。
-- 现行说明：[README.md](README.md)、[Phase 1.1 流式协议](../../../docs/phase-1.1.md)。
+- 现行说明：[README.md](README.md)、[Phase 1.1 流式协议](../../../docs/phase-1/phase-1.1.md)。
 
 - 审查验证（2026-11-22）：修复后全仓 `npm test` 147 项通过；此前 Phase 1.3 交付时的 146 项验收继续作为独立历史保留。
 
@@ -49,7 +49,7 @@
 - 修改原因：通义兼容流在工具调用过程中用 `null` 表示“本段没有该字段”。真实 `qwen-max` 因此在进入 `add` 工具执行前被判为非法响应。
 - 影响范围：OpenAI-compatible 的流式组装和非流式消息映射、模型离线测试及现行说明；Harness Model 公共契约不变。
 - 验证（2026-11-24）：`node --test tests/model-runtime.test.ts` 25 项通过；全仓五项工程检查通过，`npm test` 256 项通过、0 失败、0 跳过（Phase 1.6 交付基线 254 项 + 本次新增 2 项）。
-- 现行说明：[README.md](README.md)、[Phase 1.1 流式协议](../../../docs/phase-1.1.md)。
+- 现行说明：[README.md](README.md)、[Phase 1.1 流式协议](../../../docs/phase-1/phase-1.1.md)。
 
 ## 2026-11-24 — Phase 2.1 多模型 Registry/Router 与 Responses Provider
 
@@ -59,7 +59,7 @@
 - 修改原因：落实 Phase 2.1，在不改动 Loop/Engine 公共契约的前提下支持多模型与原生 Responses。
 - 影响范围：本模块、Composition 装配、Harness Model Catalog、离线 routing/responses 测试；不引入热更新、Fallback、Alias 或服务端会话状态。
 - 验证：定向 `tests/model-routing.test.ts`、`tests/openai-responses.test.ts` 与全仓 `npm test` 266 项通过；真实 API 待手动验证。
-- 关联：[Composition](../../composition/changes.md)、[项目级记录](../../../docs/changes.md)、[Phase 2.1](../../../docs/phase-2.1.md)。
+- 关联：[Composition](../../composition/changes.md)、[项目级记录](../../../docs/changes.md)、[Phase 2.1](../../../docs/phase-2/phase-2.1.md)。
 
 ### 2026-11-24 — Responses input 对齐官方 message item 形态
 

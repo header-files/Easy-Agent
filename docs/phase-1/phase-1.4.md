@@ -373,7 +373,7 @@ src/
 
 ### 开发前检查
 
-1. 阅读 `AGENTS.md`、`docs/AGENT.md`、`docs/architecture.md`、`docs/conventions.md`、`docs/phase-1.md`、`docs/roadmap.md`，以及 Harness、Execution、Runtime 的 README/changes.md。
+1. 阅读 `AGENTS.md`、`docs/AGENT.md`、`docs/architecture.md`、`docs/conventions.md`、`docs/phase-1/phase-1.md`、`docs/roadmap.md`，以及 Harness、Execution、Runtime 的 README/changes.md。
 2. **核对仓库中 Phase 1.3 已编码的真实接口**：`AgentLoop.run()`、`AgentLoopContext`、`AgentLoopEvent`、`AgentLoopResult`，不要依据记忆重写类型。
 3. 确认 Node.js / TypeScript 版本、项目现有错误类型、测试框架、导出路径和工程脚本。
 4. 本文是 Phase 1.4 唯一有效的开发基线；若与已完成的 1.1–1.3 代码存在重大不兼容，先说明实际差异与最小兼容方案，**不得擅自重构已完成模块**。
@@ -456,7 +456,7 @@ src/
 - [x] TypeScript 类型检查、Lint、格式检查、构建和测试通过。
 - [x] 不修改 Phase 1.1/1.2/1.3 既定公共协议，除非先报告阻断并得到批准。
 - [x] 新模块及受影响父模块 README/changes.md 保持与当前实现一致。
-- [x] `docs/phase-1.md` / roadmap 正确标记 Phase 1.4 当前范围与后续 Persistence、Phase 1.5 的分工。
+- [x] `docs/phase-1/phase-1.md` / roadmap 正确标记 Phase 1.4 当前范围与后续 Persistence、Phase 1.5 的分工。
 
 ## 9. 交付报告模板
 
@@ -480,7 +480,7 @@ Phase 1.3 的 data/details/custom_event.data 可包含外部能力值，本阶�
 
 Engine 对自身状态和可复制数据图提供强隔离：普通对象、数组及循环引用，以及 Date、Map、Set、RegExp、buffer 等受支持数据值，通过必要的复制保持独立。函数/闭包/带私有状态的外部对象，以及未知 native slots、accessor 与 Proxy 保留能力引用；不调用未知 getter 或 Proxy traps，不冻结或改造外部对象，**不承诺隔离这些能力的内部状态**。这部分限制需在模块 README 对调用方明确说明，不能将“不透明引用原样保留”描述为整个对象图完全隔离。
 
-快照不包含 Engine 的 AbortController、Iterator 或原始 Error 对象；内部生命周期记录与公开可复制数据保持独立。具体类型支持和处理边界以 [Execution Engine README](../src/execution/engine/README.md) 为准。
+快照不包含 Engine 的 AbortController、Iterator 或原始 Error 对象；内部生命周期记录与公开可复制数据保持独立。具体类型支持和处理边界以 [Execution Engine README](../../src/execution/engine/README.md) 为准。
 
 ### 10.2 公开清理边界与终态保留
 

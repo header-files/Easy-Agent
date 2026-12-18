@@ -10,7 +10,7 @@
 - 设计取舍：`isError: true` 是确认业务错误；SDK 默认关闭 `input_required` 自动履行并映射稳定错误。通用 Tool 契约不含 MCP 类型，只给 Runtime 元数据增加通用固定 Workspace；Artifact 与 tool/result+settled 原子结果边界留到 2.5.7。
 - 影响范围：MCP Adapter/Manager/Error、Tool/Workspace/Persistence、Composition 与恢复测试。
 - 验证：`tests/mcp-call-safety.test.ts`、`tests/mcp-sdk-adapter.test.ts` 及 MCP/Tool/Persistence 回归。
-- 依据：[Phase 2.5 §8、§12.6](../../../docs/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
+- 依据：[Phase 2.5 §8、§12.6](../../../docs/phase-2/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
 
 ## 2026-12-02 — Phase 2.5.9 动态配置发布与管理诊断
 
@@ -20,7 +20,7 @@
 - 修改原因：动态注册/更新必须使用持久化真相，不能沿用过期静态配置或默认放行。
 - 影响与兼容性：静态 Adapter 调用方保持兼容；正式 Composition 使用动态 provider。
 - 验证：`tests/mcp-application.test.ts`、`tests/mcp-cli.test.ts` 与完整 416 项回归。
-- 依据：[Phase 2.5 验收](../../../docs/phase-2.5-acceptance.md)。
+- 依据：[Phase 2.5 验收](../../../docs/phase-2/phase-2.5-acceptance.md)。
 
 ## 2026-12-01 — Phase 2.5.7 多类型 ToolResult 与 Artifact
 
@@ -30,7 +30,7 @@
 - 设计取舍：链接不抓取，Base64 不进入 Event/模型文本；现有 `content` 只做最小安全投影，Capabilities/预算适配留到 2.5.8。通用 Tool/Artifact 类型不包含 MCP SDK 字段。
 - 影响范围：MCP Adapter/Result、Runtime Tool/Persistence/Artifact、Composition 与恢复测试。
 - 验证：`tests/artifact-store.test.ts` 及 MCP/Tool/Persistence 回归。
-- 依据：[Phase 2.5 §9.2、§12.7](../../../docs/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
+- 依据：[Phase 2.5 §9.2、§12.7](../../../docs/phase-2/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
 
 ## 2026-12-01 — Phase 2.5.5 MCP Registry 与 Workspace 引用协调
 
@@ -40,7 +40,7 @@
 - 设计取舍：首次空配置也初始化 Registry，之后启动 JSON 不覆盖动态事实；DISABLED 保留 Workspace 引用；管理与删除共享 Workspace lifecycle 锁，DRAINING Generation 另持长生命周期 Lease 防止 remove/改绑后误删 Workspace。Composition 恢复后构建/启动 Manager，但在 2.5.6 前不向正式 ToolRegistry 发布。
 - 影响范围：Runtime MCP/Persistence、Workspace 删除检查、Composition 启动顺序和测试；未实现 MCP 写 intent/UNSAFE、Artifact、Application/CLI 管理。
 - 验证：`tests/mcp-registry.test.ts` 覆盖重启、初始 JSON 不覆盖、未提交不可见、COMMITTED 故障、禁用引用、注册/删除竞争及 DRAINING Generation 引用。
-- 依据：[Phase 2.5 §5、§12.5](../../../docs/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
+- 依据：[Phase 2.5 §5、§12.5](../../../docs/phase-2/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
 
 ## 2026-12-01 — Phase 2.5.4 Execution Binding 与 Server Generation
 
@@ -50,7 +50,7 @@
 - 设计取舍：Tools Changed 在同连接内更新 tool revision，不强制重建连接；配置 update/reconnect 新建 Generation。旧远端不兼容显式返回 `tool_contract_changed`，不迁移参数、不重试。显式免审批不跨 generation/revision 自动继承。
 - 影响范围：Runtime MCP/Tool、Execution Loop、Harness Tool 契约和测试；未实现 2.5.5 持久化 Registry、Workspace 活动、Artifact、正式 Composition/Application/CLI 入口。
 - 验证：disable 后旧绑定可完成且新绑定不可见；update 新旧代隔离；引用归零关闭；SDK Method Not Found/Invalid Params 稳定映射且单次调用。
-- 依据：[Phase 2.5 §9、§12.4](../../../docs/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
+- 依据：[Phase 2.5 §9、§12.4](../../../docs/phase-2/phase-2.5.md)、[项目记录](../../../docs/changes.md)。
 
 ## 2026-11-30 — Phase 2.5.3 Tool Adapter 与通用执行链
 
@@ -60,7 +60,7 @@
 - 设计取舍：未修改通用 ToolSpec/ToolHandler/ToolResult 契约；一次性目录发布只服务本阶段验证，Generation/Lease/热插拔留到 2.5.4；富结果保留在 SDK 无关调用结果边界，但非文本块明确失败，等待 2.5.7～2.5.8 的 Artifact/Context 能力。
 - 影响范围：仅 Runtime MCP、公共 MCP 导出、架构说明和测试；正式 Composition/Application/CLI 入口仍关闭，未实现 Registry、Workspace 活动或动态刷新。
 - 验证：覆盖特殊/大小写/超长 Unicode 名称、摘要及 Registry 碰撞、Schema 整体失败、默认审批拒绝零调用、显式 `never`、`isError`/富结果，以及真实 SDK `tools/call` → 通用 Loop → 第二轮模型请求。
-- 依据：[Phase 2.5 §7、§8、§12.3](../../../docs/phase-2.5.md)、[Runtime 记录](../changes.md)。
+- 依据：[Phase 2.5 §7、§8、§12.3](../../../docs/phase-2/phase-2.5.md)、[Runtime 记录](../changes.md)。
 
 ## 2026-11-30 — Phase 2.5.2 Client Manager 与工具发现
 
@@ -70,7 +70,7 @@
 - 设计取舍：分页委托 SDK v2.4.0 的官方全量聚合并配置硬页数上限，Runtime 再校验工具数量/重复名称/Schema；SDK 通知关闭自动刷新以避免绕过原子发布；401/403 与清理失败不自动重试；Manager 不暴露 Tool Call，从结构上禁止重连重放。
 - 影响范围：仅 `src/runtime/mcp`、Runtime/架构说明、根既有 MCP 导出和 MCP 测试；未进入 ToolRegistry、Binding/Generation、MCP Registry、Bootstrap、Application 或 CLI。
 - 验证：三 Server 故障隔离、并发限制、通知原子替换、旧快照稳定、断连撤目录、重连零调用重放、重试耗尽、清理失败停重连，以及真实 HTTP SDK 多页/游标循环无半成品目录。
-- 依据：[Phase 2.5 §6、§12.2](../../../docs/phase-2.5.md)、[Runtime 记录](../changes.md)。
+- 依据：[Phase 2.5 §6、§12.2](../../../docs/phase-2/phase-2.5.md)、[Runtime 记录](../changes.md)。
 
 ## 2026-11-30 — Phase 2.5.1 SDK、Transport 与协议适配
 
@@ -80,7 +80,7 @@
 - 设计取舍：SDK 类型限制在 MCP 适配层；stdio 只继承 SDK 安全环境集合并忽略原始 stderr；HTTP 默认 HTTPS、loopback 可用明文、重定向同源；凭据只保存环境引用。Transport 重连关闭，等待 2.5.2 由 Client Manager 统一负责。
 - 影响范围：`src/runtime/mcp`、Composition 配置模型、根公共导出、依赖和 MCP 离线/loopback 测试；未接入 ToolRegistry、Bootstrap、Application 或持久化。
 - 验证：真实 SDK Fixture 覆盖 stdio Legacy/Modern、HTTP Legacy/Auto/Modern、子进程回收、401 分类和跨源凭据保护；完整结果见本次交付。
-- 依据：[Phase 2.5 §4、§12](../../../docs/phase-2.5.md)、[Runtime 记录](../changes.md)、[Composition 记录](../../composition/changes.md)。
+- 依据：[Phase 2.5 §4、§12](../../../docs/phase-2/phase-2.5.md)、[Runtime 记录](../changes.md)、[Composition 记录](../../composition/changes.md)。
 
 ## 2026-12-02 — 复查：审批生命周期、版本追溯与 JSON 保真
 

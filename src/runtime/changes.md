@@ -74,7 +74,7 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更后：新增独立 Skill 能力域，安全读取精确 `SKILL.md`，解析受限 YAML Frontmatter 和 Markdown，验证公开规范字段、目录同名、资源目录入口并返回结构化诊断。
 - 修改原因：为 Discovery、不可变 Generation 和注册流程建立无副作用、可复用的确定性入口，同时明确 `allowed-tools` 不改变 Easy Agent 权限。
 - 影响范围：Runtime Skill、根公共导出、生产依赖和离线测试；未修改 Tool/Execution/Context/Persistence/Workspace/Application/CLI，也未进入 2.6.2。
-- 依据/验证：[Phase 2.6 §11.2](../../docs/phase-2.6.md)、[Skill 时间线](skill/changes.md)；最终命令结果见本次任务交付。
+- 依据/验证：[Phase 2.6 §11.2](../../docs/phase-2/phase-2.6.md)、[Skill 时间线](skill/changes.md)；最终命令结果见本次任务交付。
 - 现行说明：[Skill README](skill/README.md)。
 
 ### 2026-12-01 — Phase 2.5.8 最小 Context Manager
@@ -247,7 +247,7 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更后：完成动态 durable 配置发布、Application/CLI 管理、安全 Trace、故障注入与全量回归；正式能力继续要求 `persistence.dataDir`。
 - 修改原因：完成 Phase 2.5.9～2.5.11，同时保留通用 Tool/Artifact/Context 契约与 MCP SDK 隔离。
 - 影响范围：Runtime MCP/Persistence、Application、Composition 与文档；未实现 Phase 2.3 或后续阶段。
-- 首次验收历史快照：darwin 完整 416/416；最新回归见 [验收报告](../../docs/phase-2.5-acceptance.md)；Linux/Windows 未实测。
+- 首次验收历史快照：darwin 完整 416/416；最新回归见 [验收报告](../../docs/phase-2/phase-2.5-acceptance.md)；Linux/Windows 未实测。
 - 现行说明：[README.md](README.md)、[MCP README](mcp/README.md)。
 
 ### 2026-12-02 — Phase 2.5 五项复查修复
@@ -256,7 +256,7 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更前：豁免无法重新授权、调用版本未持久化、投影突破预算、JSON 特殊键丢失。
 - 变更后：按来源/契约维护豁免并支持显式更新；通用 Binding provenance 写入调用；正文/标记/后缀共享预算；复制与持久化保留特殊键。
 - 修改原因：落实已确认的授权、快照、完整事实与预算设计。
-- 第一轮复查历史快照：完整 420 项通过；最新结果见 [验收报告](../../docs/phase-2.5-acceptance.md)。详细记录见 [MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Context](context/changes.md)、[Persistence](persistence/changes.md)。
+- 第一轮复查历史快照：完整 420 项通过；最新结果见 [验收报告](../../docs/phase-2/phase-2.5-acceptance.md)。详细记录见 [MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Context](context/changes.md)、[Persistence](persistence/changes.md)。
 
 ### 2026-12-02 — 第二轮 Phase 2.5 加固验收
 
@@ -265,7 +265,7 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更后：字典只使用自有属性；明确调用阶段/Outcome；接收、复制和解码前限制容量；完整定义限制与控制字符防护。
 - 原因：落实可靠调用与有限资源边界，不改变十三项决策。
 - 最新验证：typecheck/lint/build 与 426/426 测试通过；416/420 已明确标注历史快照。
-- 模块记录：[MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Persistence](persistence/changes.md)；现行结论见 [验收报告](../../docs/phase-2.5-acceptance.md)。
+- 模块记录：[MCP](mcp/changes.md)、[Tool](tool/changes.md)、[Persistence](persistence/changes.md)；现行结论见 [验收报告](../../docs/phase-2/phase-2.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.4 Execution Recovery
 
@@ -286,7 +286,7 @@ Phase 0 创建说明文档建立了职责基线；实际能力变更按时间追
 - 变更前，原审批依赖进程内通知。
 - 变更后，ApprovalService 借助 Persistence 投影管理持久化请求，Tool Runtime 仍负责派发和结果。
 - 原因与影响为使重启查询与既有 Workspace 安全机制协作。
-- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.5 审查修正
 
@@ -304,12 +304,16 @@ MCP、Skill 与审批联合回归通过 49/49，含结果事务暂停和提交�
 
 此前只投影最新会话上下文。为可验证地恢复分支，补充完成事件引用和来源校验，保留原事务及运行时安全边界。
 
-[专项 16 项和全量 591 项通过](../../docs/phase-3.6-acceptance.md)。
+[专项 16 项和全量 591 项通过](../../docs/phase-3/phase-3.6-acceptance.md)。
 
 ### 2026-12-16 — Phase 3.6 审查修正
 
-此前分支只核验完成事件，工具目录也无法区分临时隐藏。现在联用 [Persistence](persistence/changes.md) 的严格重放和 [Skill](skill/changes.md) 的绑定信息，避免缺失事实和动态配置影响分支。见[复验记录](../../docs/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。
+此前分支只核验完成事件，工具目录也无法区分临时隐藏。现在联用 [Persistence](persistence/changes.md) 的严格重放和 [Skill](skill/changes.md) 的绑定信息，避免缺失事实和动态配置影响分支。见[复验记录](../../docs/phase-3/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。
 
 ### 2026-12-16 — Phase 3.6 普通刷新与冷启动校验
 
 冷启动与普通刷新此前可能应用未在 Journal 登记的删除。[Persistence](persistence/changes.md) 将固定操作校验覆盖所有投影重放，防止无效删除改变子分支和 Workspace 引用。联合专项 42/42，全量 600/600。
+
+### 2026-12-18 — Phase 3.7 取消资源回收
+
+主题 `runtime.guarded-tool-executor`。原有取消等待结束后仍可能保留计时器或退出监听。现在由各等待点在结算时回收，保留锁和 UNSAFE 安全边界。三项最小复现及 Phase 2 回归通过，详见 [Tool 记录](tool/changes.md)。

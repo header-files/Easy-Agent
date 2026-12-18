@@ -113,7 +113,7 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 生命周期决定：只跟踪经 Service 提交的未结算句柄；先关闭入口、取消并等待结果，再逆序释放自有资源。无新通用 dispose 契约，借入组件不释放；自有模型工厂显式移交一次释放函数，初始化失败回滚。幂等 Promise 在调用外部取消前建立，防止重入重复收尾。
 - 配置与安全：模型名必填，默认重试 2、流式 true、日志 info；连接字段只传 Adapter，重试放既有 defaultAgentLoop 命名空间。不读 .env，不回显配置原文、原始第三方错误或密钥。
 - 影响范围：Composition、Application Service 生命周期包装、根公共导出、CLI 装配和离线测试；Phase 1.1～1.5 公共契约和实现保持原状，无 HTTP/持久化能力。
-- 验证：配置 3 项、Bootstrap 6 项定向离线测试通过；全仓 typecheck、Lint、格式检查、构建和测试均通过，254/254 项成功（既有 216 + 本期 38）。完整结果见 [Phase 1.6](../../docs/phase-1.6.md)，跨模块记录见 [项目变更](../../docs/changes.md)。
+- 验证：配置 3 项、Bootstrap 6 项定向离线测试通过；全仓 typecheck、Lint、格式检查、构建和测试均通过，254/254 项成功（既有 216 + 本期 38）。完整结果见 [Phase 1.6](../../docs/phase-1/phase-1.6.md)，跨模块记录见 [项目变更](../../docs/changes.md)。
 - 现行说明：[README.md](README.md)。
 
 ### 2026-12-02 — Phase 2.6 默认 Skill 装配
@@ -311,10 +311,10 @@ Phase 0 创建说明文档建立初始基线；以下随实际功能落地追加
 - 变更前，原注入工具强制免审，审批服务没有持久化依赖。
 - 变更后，Bootstrap 为 ApprovalService 注入共享 Bridge，冷启动收敛已过期申请。注入工具沿用 always 默认值，可信免审工具需显式设置 approval 为 never。生命周期包装跟踪异步决定。
 - 原因与影响为避免未配置工具绕过审批及关闭时遗漏写入。
-- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-16 — Phase 3.6 会话分支
 
 原生命周期包装未包含分支。增加能力检测、工具绑定校验和创建排空，保证旧服务可用并避免关闭时打断事务。
 
-[专项 16 项和全量 591 项通过](../../docs/phase-3.6-acceptance.md)。
+[专项 16 项和全量 591 项通过](../../docs/phase-3/phase-3.6-acceptance.md)。

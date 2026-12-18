@@ -36,7 +36,7 @@ Phase 3.3 为通用 Loop Context 增加可选 `control.acceptSteers()`，并要�
 
 当前 Engine 统一运行与内存生命周期，当前 Agent Layer 负责 ID/Session 关联和调度；Loop 依赖 Harness 的模型/工具公共契约使用 Runtime，不直接创建 Provider、Registry 或 Executor，不强制调用穿过 Harness。每次 run 的配置与控制来自 Context，实例可复用并发。
 
-SessionAgent 作为 Engine 原始流的内部唯一消费者，外部 events 仅为 Agent 层有界观察流：退出原始 Engine 流会请求取消，退出 Agent 观察流不取消执行。后者的缓存溢出与 result 独立结算按 [Phase 1.5](../../docs/phase-1.5.md) 及 [Agent 模块](../agent/README.md) 处理，不修改 Engine/Loop 公共协议。
+SessionAgent 作为 Engine 原始流的内部唯一消费者，外部 events 仅为 Agent 层有界观察流：退出原始 Engine 流会请求取消，退出 Agent 观察流不取消执行。后者的缓存溢出与 result 独立结算按 [Phase 1.5](../../docs/phase-1/phase-1.5.md) 及 [Agent 模块](../agent/README.md) 处理，不修改 Engine/Loop 公共协议。
 
 ## Coding Agent 开发须知
 
@@ -49,8 +49,8 @@ SessionAgent 作为 Engine 原始流的内部唯一消费者，外部 events 仅
 
 - [全局架构](../../docs/architecture.md)
 - [工程与文档规范](../../docs/conventions.md)
-- [当前应用装配与 CLI 阶段](../../docs/phase-1.6.md)
-- [既有 Engine 设计与验收](../../docs/phase-1.4.md)
+- [当前应用装配与 CLI 阶段](../../docs/phase-1/phase-1.6.md)
+- [既有 Engine 设计与验收](../../docs/phase-1/phase-1.4.md)
 - [本模块变更时间线](changes.md)
 
 ## 入口与验证
@@ -74,10 +74,10 @@ SessionAgent 作为 Engine 原始流的内部唯一消费者，外部 events 仅
 
 显式恢复补记已拒绝或过期且未派发的结果后，该次工具 Attempt 显示 FAILURE。Execution 仍可由模型继续并正常完成。未确认的外部派发仍阻断恢复。
 
-[审批验收与限制](../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../docs/phase-3/phase-3.5-acceptance.md)
 
 ## Phase 3.6 会话分支
 
 分支继续使用原 Engine、Loop 与 Recovery。子会话从已提交基线开始，新 Execution 沿用本会话 FIFO，继承项无可执行副本。显式恢复仍按实际归属和 SESSION_HISTORY_ADVANCED 判定。
 
-[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)
+[核查、专项测试与限制](../../docs/phase-3/phase-3.6-acceptance.md)

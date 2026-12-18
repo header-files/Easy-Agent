@@ -111,7 +111,7 @@ Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 - 变更前，审批中断只能保守阻断。
 - 变更后，恢复分析和默认 Loop 传递一次性重发引用。Recovery COMPLETED 表示已交接，等待人工决定的原 Execution 保持 RUNNING，Engine 契约不变。
 - 原因与影响为区分恢复交接、工具启动与执行完成。
-- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.5 审查修正
 
@@ -123,4 +123,4 @@ Phase 0 创建职责文档建立基线；实际实现按时间追加如下。
 
 补充历史分支与显式恢复的分界。新会话不挂载祖先执行，不改变 Engine 状态和 Recovery 判定。
 
-[专项 16 项和全量 591 项通过](../../docs/phase-3.6-acceptance.md)。
+[专项 16 项和全量 591 项通过](../../docs/phase-3/phase-3.6-acceptance.md)。

@@ -1,6 +1,6 @@
 # Phase 1 — 最小 Agent MVP 阶段索引与总验收（v0.1.0）
 
-> **Phase 1（Phase 1.1～1.6）已全部完成，对应首个 MVP 里程碑版本 `v0.1.0`**，发布说明见 [v0.1.0 Release Notes](releases/v0.1.0.md)。后续 Phase 2 及以上功能尚未启动，需经用户明确授权。
+> **Phase 1（Phase 1.1～1.6）已全部完成，对应首个 MVP 里程碑版本 `v0.1.0`**，发布说明见 [v0.1.0 Release Notes](../releases/v0.1.0.md)。后续 Phase 2 及以上功能尚未启动，需经用户明确授权。
 
 Phase 0 工程与统一 Logging 基线完成后，Phase 1 按独立能力逐步交付最小可运行 Agent：
 
@@ -40,4 +40,4 @@ Phase 0 工程与统一 Logging 基线完成后，Phase 1 按独立能力逐步�
 - Runtime Event Bus、持久化 Inbox、Steer / Follow-up、Approval / HITL、完整 Turn / Step / Attempt 状态机。
 - MCP、Skill、Memory、上下文压缩与 Token 预算、Workspace、Sandbox、多 Agent、工具并行执行，以及日志轮转与分布式 Tracing。
 
-当前实现细节以各模块就近 README 为准，各子阶段验收保留于对应阶段文件。未来能力规划见 [路线图](roadmap.md)，历史决策见 [项目变更记录](changes.md)，全局架构约束见 [架构](architecture.md)。
+当前实现细节以各模块就近 README 为准，各子阶段验收保留于对应阶段文件。未来能力规划见 [路线图](../roadmap.md)，历史决策见 [项目变更记录](../changes.md)，全局架构约束见 [架构](../architecture.md)。

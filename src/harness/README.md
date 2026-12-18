@@ -54,7 +54,7 @@ Agent 实现 Inbox、Session 生命周期、FIFO、上下文与结果收敛，�
 
 - [全局架构](../../docs/architecture.md)
 - [工程与文档规范](../../docs/conventions.md)
-- [Phase 3.3](../../docs/phase-3.3.md)
+- [Phase 3.3](../../docs/phase-3/phase-3.3.md)
 - [Model Contracts](contracts/model/README.md)
 - [Tool Contracts](contracts/tool/README.md)
 - [AgentLoop Contracts](contracts/agent-loop/README.md)

@@ -49,7 +49,7 @@ execute 只获取一次当前注册信息，固定本次 spec 与 Handler。注�
 - 解析结果必须是非 null、非数组的对象，不能仅凭 JSON.parse 成功执行 Handler。
 - 无效 JSON、缺少必填字段、类型错误或 Schema 拒绝的额外字段返回 invalid_arguments，Handler 不执行。
 - **不填默认值、不强制转换类型、不删除未知字段**；是否允许额外字段由工具 Schema 决定。
-- 当前采用 Ajv 8 / JSON Schema draft-07，同步、严格校验，不加载远端 Schema。支持范围与拒绝策略以 [Runtime Tool](../src/runtime/tool/README.md) 为准；不承诺所有 JSON Schema 方言或异步校验。
+- 当前采用 Ajv 8 / JSON Schema draft-07，同步、严格校验，不加载远端 Schema。支持范围与拒绝策略以 [Runtime Tool](../../src/runtime/tool/README.md) 为准；不承诺所有 JSON Schema 方言或异步校验。
 - Schema 和参数数据不通过校验器静默修改；每次调用解析出独立参数对象。
 
 ### 结果与失败
@@ -104,7 +104,7 @@ const result = await executor.execute({
 const message = toToolResultMessage(result);
 ```
 
-入口、完整 import、Logger 注入与使用示例以 [Runtime Tool README](../src/runtime/tool/README.md) 为准。该示例只做一次工具调用及结果转换，没有 Agent Loop。
+入口、完整 import、Logger 注入与使用示例以 [Runtime Tool README](../../src/runtime/tool/README.md) 为准。该示例只做一次工具调用及结果转换，没有 Agent Loop。
 
 ## 6. 非目标与实现取舍
 
@@ -143,7 +143,7 @@ const message = toToolResultMessage(result);
 
 ## 8. 关联文档
 
-- [Tool Contracts](../src/harness/contracts/tool/README.md) / [契约时间线](../src/harness/contracts/tool/changes.md)
-- [Runtime Tool](../src/runtime/tool/README.md) / [实现时间线](../src/runtime/tool/changes.md)
-- [Model System 历史验收](phase-1.1.md)、[Phase 1 索引](phase-1.md)、[路线图](roadmap.md)
-- [架构](architecture.md)、[工程规范](conventions.md)、[项目决策](changes.md)
+- [Tool Contracts](../../src/harness/contracts/tool/README.md) / [契约时间线](../../src/harness/contracts/tool/changes.md)
+- [Runtime Tool](../../src/runtime/tool/README.md) / [实现时间线](../../src/runtime/tool/changes.md)
+- [Model System 历史验收](phase-1.1.md)、[Phase 1 索引](phase-1.md)、[路线图](../roadmap.md)
+- [架构](../architecture.md)、[工程规范](../conventions.md)、[项目决策](../changes.md)

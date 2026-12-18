@@ -57,7 +57,7 @@ node --test tests/skill-parser.test.ts tests/skill-runtime.test.ts
 
 ## 相关资料
 
-- [Phase 2.6 设计](../../../docs/phase-2.6.md)
+- [Phase 2.6 设计](../../../docs/phase-2/phase-2.6.md)
 - [Runtime 说明](../README.md)
 - [变更记录](changes.md)
 - [Agent Skills Specification](https://agentskills.io/specification)

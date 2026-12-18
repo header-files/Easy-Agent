@@ -408,7 +408,7 @@ src/
 文档规则：
 
 - 新的 Harness AgentLoop 模块及 Execution Loop 模块各自维护 `README.md`、`changes.md`。
-- 根据实际调整更新 `src/harness/README.md`、`src/execution/README.md`，以及 `docs/phase-1.md`、`docs/roadmap.md` 等当前设计文档。
+- 根据实际调整更新 `src/harness/README.md`、`src/execution/README.md`，以及 `docs/phase-1/phase-1.md`、`docs/roadmap.md` 等当前设计文档。
 - `changes.md` 真实记录有意义变更的**日期、变更前后、原因、影响范围及验证依据**；对同一能力的多次调整追加时间线，不覆盖旧记录。
 - 对跨模块契约或阶段安排变更，按现有项目规范同步 `docs/changes.md`；不虚构实际编码历史。
 - 若旧 Phase 1.3 文档仍写有 `BasicLoop`、非流式模式、次数上限等内容，更新现行基线并记载变更原因；不保留相互矛盾的有效规范。
@@ -419,7 +419,7 @@ src/
 
 ### 8.1 开发前检查
 
-1. 阅读根目录 `AGENTS.md`、`docs/AGENT.md`、`docs/architecture.md`、`docs/conventions.md`、当前 `docs/phase-1.md` 和 `docs/roadmap.md`。
+1. 阅读根目录 `AGENTS.md`、`docs/AGENT.md`、`docs/architecture.md`、`docs/conventions.md`、当前 `docs/phase-1/phase-1.md` 和 `docs/roadmap.md`。
 2. 阅读 Harness、Execution、Runtime 模块现有 `README.md`、`changes.md`。
 3. 核对 Phase 1.1 的 ModelClient、ModelRequest、ModelResponse、ModelStreamEvent、ModelError，以及 Phase 1.2 的 ToolRegistry、ToolExecutor、ToolResult、Model Bridge 实际代码和导出方式。
 4. 本文为 Phase 1.3 **唯一实现依据**；历史草案不再作为同等有效的阶段规范。若发现本方案与已有稳定公共契约存在不兼容，先提交具体差异、影响和最小兼容方案，**不得静默修改 Phase 1.1/1.2 公共契约**。
@@ -521,7 +521,7 @@ Coding Agent 完成后请按以下顺序汇报：
 
 **2026-11-22 Phase 1.3 已完成实现与离线工程验收。** 已交付 Harness AgentLoop 契约与 Execution DefaultAgentLoop，使用既有 Model/Tool 能力完成流式模型、串行工具、结果回填、完整历史、Context 策略、重试及运行级清理。自定义 Loop 无须使用模型或工具；DefaultAgentLoop 运行时才要求有效模型配置。Execution Engine、Session 调度、Event Bus/SSE、工具并行、审批、持久化及 CLI 仍未实现，不进入 Phase 1.4。
 
-实现边界与既有依赖兼容性如下，详细说明见 [Execution Loops](../src/execution/loops/README.md)：
+实现边界与既有依赖兼容性如下，详细说明见 [Execution Loops](../../src/execution/loops/README.md)：
 
 - 单次 modelTimeoutMs/toolTimeoutMs 沿用既有 Runtime 的 `1..2147483647` 整数范围，启动前校验；未增加全局超时或任何模型/工具/迭代总次数上限。
 - 两个依赖使用同一个本次运行有效 signal，它同步调用方取消；提前 return 取消内部控制而不修改调用方 signal。异常或提前停止仅尽力请求底层 return 并接管迟到拒绝，不无限等待不合作的 finalizer；不强制终止任意依赖或承诺副作用回滚。正常模型成功仍要求完整 EOF 确认。
@@ -544,4 +544,4 @@ Coding Agent 完成后请按以下顺序汇报：
 
 文档交付包括两个新能力域各自的 README/changes 共 **4 份**、Harness/Execution 父模块 README/changes 共 **4 份**，以及项目入口、架构、规范和阶段索引的同步更新。阶段设计与历史验收由本文件 `phase-1.3.md` 维护；Phase 1.1/1.2 历史验收分别保留。
 
-集成验证使用真实 Model/Tool 实现及注入的 fetch、Response/ReadableStream，不访问真实模型/API、公网服务或密钥；不将离线成功当作真实服务互通验收。模块和项目记录见 [Harness AgentLoop](../src/harness/contracts/agent-loop/changes.md)、[Execution Loops](../src/execution/loops/changes.md)、[项目变更记录](changes.md)。
+集成验证使用真实 Model/Tool 实现及注入的 fetch、Response/ReadableStream，不访问真实模型/API、公网服务或密钥；不将离线成功当作真实服务互通验收。模块和项目记录见 [Harness AgentLoop](../../src/harness/contracts/agent-loop/changes.md)、[Execution Loops](../../src/execution/loops/changes.md)、[项目变更记录](../changes.md)。

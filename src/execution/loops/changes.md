@@ -115,4 +115,4 @@
 - 变更前，恢复游标只有批次位置和重试信息。
 - 变更后，仅将 reissueApprovalId 传给已核验租约的下一次 GuardedToolExecutor 调用。普通与恢复路径共用有效工具目录和相同契约摘要。
 - 原因与影响为避免跨 Step 或重复 toolCallId 继承授权。
-- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3/phase-3.5-acceptance.md)。

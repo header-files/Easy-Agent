@@ -1,6 +1,6 @@
 # Agent — 会话与任务管理层
 
-> 模块级现行说明。Session/FIFO 基线见 [`docs/phase-1.5.md`](../../docs/phase-1.5.md)，持久化 Follow-up 见 [`docs/phase-3.1.md`](../../docs/phase-3.1.md)。
+> 模块级现行说明。Session/FIFO 基线见 [`docs/phase-1/phase-1.5.md`](../../docs/phase-1/phase-1.5.md)，持久化 Follow-up 见 [`docs/phase-3/phase-3.1.md`](../../docs/phase-3/phase-3.1.md)。
 
 ## 职责与入口
 
@@ -117,12 +117,16 @@ SessionRecovery 在 Session Lifecycle 临界区内预留原 FIFO 活动槽，按
 
 Session 生命周期在审批提交后投影失效时先重新核实 Journal。复核失败时无法使用旧 PENDING 作出相反决定或写入冲突的关闭事件。
 
-[审批验收与限制](../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../docs/phase-3/phase-3.5-acceptance.md)
 
 ## Phase 3.6 会话分支
 
 [session-tree.ts](session-tree.ts) 负责锚点校验和历史来源。DefaultAgentManager 在来源生命周期锁内预留 ID，等待提交和刷新，绑定 Workspace 后同步发布独立 Session。分支使用 Manager 的同一 Loop，单会话覆盖无法可靠重建时拒绝。首次使用 initialContext，后续成功提交按原规则整体替换。恢复优先使用完整 committedMessages，保留 system、工具数据及 context.data。直接子分支未删、仍有活动、Inbox 未清或日志未结清时拒绝删除。
 
-[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)
+[核查、专项测试与限制](../../docs/phase-3/phase-3.6-acceptance.md)
 
 分支工具范围优先取执行显式的 `allowedNames`，与直接父限制相交。无显式限制时按请求目录和运行时的条件工具恢复，未选择 Skill 时临时隐藏的控制工具可在后续选择后使用。SessionAgent 在成功完成事件中保存准备阶段返回的实际 Skill 注册 ID。来源查询按祖先的历史提交序号截断，旧格式增量可见但没有独立锚点。
+
+## Phase 3.7 终态与取消
+
+Session 校验到 Engine 的 `execution_end` 后，在通知观察者之前记住终态。此后首次发起的取消不再追加 `execution/cancel_requested`。若取消在途，分配固定操作前仍会复核 Engine 终态。Session 必须等到自然 EOF 和终态持久化完成才能提交 Context。应用查询在该窗口可返回 `TRANSITIONING_RETRY`，成功落盘后返回 `ALREADY_TERMINAL`。见[迟到取消复现](../../tests/phase-3.7-cleanup.test.ts)与[集成验收](../../docs/phase-3/phase-3-acceptance.md)。

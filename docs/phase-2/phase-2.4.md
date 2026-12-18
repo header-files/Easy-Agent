@@ -2,7 +2,7 @@
 
 > **状态**：本机（darwin）实现与离线验收已完成；十项核心设计决策已落地。Windows / Linux 原生持久化验收未在本机执行。  
 > **日期**：2026-11-26  
-> **仓库目标路径**：`docs/phase-2.4.md`  
+> **仓库目标路径**：`docs/phase-2/phase-2.4.md`\
 > **前置基线**：Phase 1、Phase 2.1、Phase 2.2 已由项目负责人确认完成；**Phase 2.3（HTTP API / SSE）已明确暂缓**，本阶段不依赖 HTTP。  
 > **实现入口**：`src/runtime/persistence/`；配置 `persistence.dataDir`；Bootstrap 冷启动恢复。
 

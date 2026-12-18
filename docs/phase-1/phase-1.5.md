@@ -370,7 +370,7 @@ src/
 
 ### 9.1 编码前检查（必须先做）
 
-1. 阅读根目录 `AGENTS.md`，以及 `docs/AGENT.md`、`docs/architecture.md`、`docs/conventions.md`、`docs/phase-1.md` 和相关模块 README/changes.md（若路径存在，遵循仓库实际结构）。
+1. 阅读根目录 `AGENTS.md`，以及 `docs/AGENT.md`、`docs/architecture.md`、`docs/conventions.md`、`docs/phase-1/phase-1.md` 和相关模块 README/changes.md（若路径存在，遵循仓库实际结构）。
 2. 检查 Phase 1.3 `AgentLoopContext` / `AgentLoopResult` 及 Phase 1.4 `ExecutionEngine` / `ExecutionEvent` / `ExecutionResult` 的真实导出路径、类型和运行语义。
 3. 确定 Harness 与 Agent 模块现有组织方式、工程脚本和测试框架；复用已有工程基础设施。
 4. 如发现与本阶段目标存在阻断性的接口冲突，先给出差异、最小修改方案和影响范围，**不要自行修改之前阶段已确认契约**。
@@ -485,7 +485,7 @@ Coding Agent 完成后，应按以下结构报告：
 请先阅读根目录 AGENTS.md、项目架构和工程规范、相关模块 README.md / changes.md，
 以及 Phase 1.3 Agent Loop 和 Phase 1.4 Execution Engine 的实际代码及公共契约。
 
-本阶段以 docs/phase-1.5.md 为唯一有效的 Phase 1.5 技术设计和开发任务依据。
+本阶段以 docs/phase-1/phase-1.5.md 为唯一有效的 Phase 1.5 技术设计和开发任务依据。
 此前阶段已确定、已实现的 Harness 公共契约仍然有效，不得静默改变。
 
 按 1.5-A → 1.5-B → 1.5-C → 1.5-D → 1.5-E 实施：
@@ -516,13 +516,13 @@ Coding Agent 完成后，应按以下结构报告：
 
 ### 13.1 实际交付与兼容边界
 
-Phase 1.5-A～E 已依次完成：Harness Agent Management 六个公共接口、默认 Manager 的 Session 生命周期、上下文/配置快照与成功提交、FIFO/取消/独立观察流及结果、离线测试和项目/模块文档。使用方式见 [项目 README](../README.md#agent-management-使用)；准确 API、默认选项及内部边界见 [Agent README](../src/agent/README.md)，契约见 [Harness Agent](../src/harness/contracts/agent/README.md)。
+Phase 1.5-A～E 已依次完成：Harness Agent Management 六个公共接口、默认 Manager 的 Session 生命周期、上下文/配置快照与成功提交、FIFO/取消/独立观察流及结果、离线测试和项目/模块文档。使用方式见 [项目 README](../../README.md#agent-management-使用)；准确 API、默认选项及内部边界见 [Agent README](../../src/agent/README.md)，契约见 [Harness Agent](../../src/harness/contracts/agent/README.md)。
 
 差异检查确认 Phase 1.1～1.4 公共契约 TypeScript 文件均未修改。自定义 Loop 可以完全省略模型；仅提交 parameters 却无可继承或显式提供的 model name 时同步安全拒绝，不制造不符合既有 Context 的配置。
 
 快照沿用已确认的数据图/opaque 能力边界：普通可复制数据、循环和别名隔离保存，函数/闭包/未知私有状态、Proxy 和未知 accessor 保留外部能力引用或描述符，其内部状态不属于强隔离承诺，不主动调用未知 getter。结果根仅物化 ExecutionResult 已有 union 字段，避免额外 then 接管结果 Promise，嵌套 data/details 保持原语义。
 
-整链路回归发现并修复原生二进制 view 的私有快照读取：Agent 与 Engine 均通过内建原型 getter 读取 typed array、DataView、Buffer 的原生槽，不执行实例覆盖的同名属性访问器。回归验证四个 shadow 属性 getter 调用次数仍为 0。此项是 Engine 私有辅助函数的最小内部修复，不是旧公共契约改动；详情见 [Engine 2026-11-24 记录](../src/execution/engine/changes.md)。
+整链路回归发现并修复原生二进制 view 的私有快照读取：Agent 与 Engine 均通过内建原型 getter 读取 typed array、DataView、Buffer 的原生槽，不执行实例覆盖的同名属性访问器。回归验证四个 shadow 属性 getter 调用次数仍为 0。此项是 Engine 私有辅助函数的最小内部修复，不是旧公共契约改动；详情见 [Engine 2026-11-24 记录](../../src/execution/engine/changes.md)。
 
 ### 13.2 实际工程检查
 
@@ -540,7 +540,7 @@ Phase 1.5-A～E 已依次完成：Harness Agent Management 六个公共接口、
 
 测试覆盖无人读取事件的连续 FIFO 与高频提交、跨 Session 并发、最新上下文和配置覆盖、成功提交及失败/取消回退、观察流退出和溢出、排队取消零 Engine 事件、运行取消/启动竞态、异常清理与无 return 钩子时的真正 EOF。采用 Fake Engine/Loop 及真实 DefaultExecutionEngine 的离线协作，不依赖真实 Provider、模型 API Key 或网络服务；未以真实外部模型 API 验收本阶段。
 
-Harness Agent 和 Agent 模块 README/changes.md、父模块及项目现行规范已同步，跨模块摘要见 [项目变更记录](changes.md)。
+Harness Agent 和 Agent 模块 README/changes.md、父模块及项目现行规范已同步，跨模块摘要见 [项目变更记录](../changes.md)。
 
 ### 13.3 已知限制与阶段停止点
 

@@ -87,7 +87,7 @@ Phase 2.6 增加可选 `SkillManagementApplicationService` 与 `hasSkillManageme
 
 `node --test tests/cli.test.ts` 覆盖参数映射、帮助/版本、`/model`、顺序输入、新 Session、实时输出与模型往返去重、权威结果补足、观察错误、最终结果拒绝、Ctrl+C、初始化退出和清理。
 
-`node --test tests/phase-2.2-application.test.ts` 覆盖 Workspace 绑定、写文件批准/拒绝与 CLI `/workspace` + 审批交互。完整工程与端到端实测见 [Phase 2.2](../../docs/phase-2.2.md)。
+`node --test tests/phase-2.2-application.test.ts` 覆盖 Workspace 绑定、写文件批准/拒绝与 CLI `/workspace` + 审批交互。完整工程与端到端实测见 [Phase 2.2](../../docs/phase-2/phase-2.2.md)。
 
 `tests/mcp-application.test.ts` 覆盖脱敏管理视图、全部动态操作、工具目录、错误分类与不保存参数/正文的 Trace；`tests/mcp-cli.test.ts` 覆盖纯 CLI 动态注册 → 选择 → 审批 → 调用 → Trace → 重启 → 再调用。
 
@@ -104,7 +104,7 @@ HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。
 ## Coding Agent 开发须知
 
 1. 开发前先阅读仓库根目录 `AGENTS.md`、[`docs/AGENT.md`](../../docs/AGENT.md)、本文件及本目录 [`changes.md`](changes.md)，并按需查阅相邻模块说明。
-2. 仅在用户授权的阶段实现功能。当前 MCP 基线见 [`docs/phase-2.5.md`](../../docs/phase-2.5.md)；Phase 2.3 HTTP/SSE 仍暂缓。
+2. 仅在用户授权的阶段实现功能。当前 MCP 基线见 [`docs/phase-2/phase-2.5.md`](../../docs/phase-2/phase-2.5.md)；Phase 2.3 HTTP/SSE 仍暂缓。
 3. 功能落地时，更新本文件的真实实现状态、入口/关键文件、使用及测试方式；不猜测未来接口签名。
 4. 本模块发生实质性设计或实现变化时，先更新本文件，再追加本目录 `changes.md`；跨模块/全局变化同时更新受影响模块及 [`docs/changes.md`](../../docs/changes.md)（如涉及全局决策）。
 
@@ -112,7 +112,7 @@ HTTP API、SDK、SSE、Web UI 不属于本阶段，后续需单独授权。
 
 - [全局架构](../../docs/architecture.md)
 - [工程与文档规范](../../docs/conventions.md)
-- [当前阶段范围](../../docs/phase-2.5.md)
+- [当前阶段范围](../../docs/phase-2/phase-2.5.md)
 - [本模块变更时间线](changes.md)
 
 ## Phase 3.4 显式恢复
@@ -129,12 +129,12 @@ listPendingApprovals(sessionId?, executionId?)、getApproval(sessionId, id) 返�
 
 审批通知和详情使用相同的展示规则，过滤已知 Basic 和 Bearer 凭据，展示 Skill 暂存路径。其他 Session 的活动写锁不影响当前请求的可操作性，批准后仍需排队。
 
-[审批验收与限制](../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../docs/phase-3/phase-3.5-acceptance.md)
 
 ## Phase 3.6 会话分支
 
 默认服务提供可选 `SessionTreeApplicationService`，可用 `hasSessionTree(service)` 检测。启用持久化后，`await branchSession(sourceId, executionId)` 返回含 sessionId 的对象。创建时检查模型、Workspace、工具及当前可信 Skill。查询用 getSessionLineage、listSessionBranches、getSessionHistory，均只返回来源与状态摘要。listSessionExecutions 和 getExecution 保持原归属。若出现 BRANCH_COMMIT_FAILED，先重启查树，避免重复发起独立创建。deleteSession 对有子分支的节点返回 false。
 
-[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)
+[核查、专项测试与限制](../../docs/phase-3/phase-3.6-acceptance.md)
 
 `getSessionHistory` 的 `inherited` 标识来源归属，`contextCommitted` 表示是否有完整上下文提交。祖先的旧增量消息可返回 `inherited=true` 和 `contextCommitted=false`，从这类记录创建分支会返回 `ANCHOR_CONTEXT_UNAVAILABLE`。

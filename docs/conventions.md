@@ -1,6 +1,6 @@
 # Easy Agent 技术栈、工程与文档规范
 
-> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer 已完成工作基线**，详见 [Phase 2 总验收](phase-2.md)、[Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；[Phase 3.4 显式恢复](phase-3.4-acceptance.md) 已落地，[Phase 3.5 Approval / HITL](phase-3.5-acceptance.md) 已完成，[Phase 3.6 会话分支](phase-3.6-acceptance.md) 已完成，后续阶段仍需明确授权。
+> 当前基线：**Phase 2 已完成并定版为第二个 MVP `v0.2.0`，Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消与 Phase 3.3 Steer 已完成工作基线**，详见 [Phase 2 总验收](phase-2/phase-2.md)、[Phase 3.1](phase-3/phase-3.1.md)、[Phase 3.2](phase-3/phase-3.2.md) 与 [Phase 3.3](phase-3/phase-3.3.md)。Phase 2.3 HTTP/SSE 经确认延期且未实现；[Phase 3.4 显式恢复](phase-3/phase-3.4-acceptance.md) 已落地，[Phase 3.5 Approval / HITL](phase-3/phase-3.5-acceptance.md) 已完成，[Phase 3.6 会话分支](phase-3/phase-3.6-acceptance.md) 已完成，后续阶段仍需明确授权。
 
 ## 1. 技术基线
 
@@ -88,7 +88,7 @@
 - 不添加模型调用、工具调用或迭代总次数上限，不设置默认全局执行超时；可选超时只控制单次模型/工具调用，沿用既有 Runtime 支持范围。
 - 取消和异常通过异步迭代传播，提前结束消费清理活动流并停止后续动作；多 run 状态隔离。当前 Engine 在独立机制层承接运行控制；Session 调度、Event Bus、SSE、工具并行和持久化留待后续阶段。
 - 依赖兼容性转换只作用于独立请求副本，不能改写调用方历史、最终上下文或既有公共契约。
-- 完整规则只在 [唯一阶段设计](phase-1.3.md) 维护；默认实现的具体清理与快照边界见 [Execution Loops](../src/execution/loops/README.md)。
+- 完整规则只在 [唯一阶段设计](phase-1/phase-1.3.md) 维护；默认实现的具体清理与快照边界见 [Execution Loops](../src/execution/loops/README.md)。
 
 ### 3.4 Execution Engine 规范
 
@@ -100,7 +100,7 @@
 - 终态快照有界保留，运行中记录不能被淘汰；DefaultExecutionEngine 的 maxRetainedSnapshots 默认 1000、可为 0。这不是 Loop 次数上限或 Session 队列。
 - Engine 自有状态与可复制数据图提供快照隔离。函数/闭包/有私有状态的外部对象保留能力引用，其内部状态不承诺强隔离；不收窄既有 Loop 数据类型。具体支持范围见 [Engine 模块](../src/execution/engine/README.md)。
 - ExecutionEvent 是内存实时通知，不是持久化事实。Engine 不读写 Session Event Log JSONL，不创建事务日志、历史读取/回放/恢复、Session 调度或 Event Bus/SSE；Session FIFO 由本阶段 Agent 层负责。
-- 完整阶段规则以 [唯一设计](phase-1.4.md) 为准，不通过工程规范暗加 Session/持久化接口或重写 Loop 策略。
+- 完整阶段规则以 [唯一设计](phase-1/phase-1.4.md) 为准，不通过工程规范暗加 Session/持久化接口或重写 Loop 策略。
 
 ### 3.5 Agent Management 规范
 
@@ -111,7 +111,7 @@
 - SessionExecution.events 单消费者、单次遍历且缓存有界。观察者退出只关闭观察流；溢出明确抛可识别错误并停止缓存，均不阻塞/取消 Engine，不妨碍 result 和后续队列。
 - result 独立且只结算一次，始终 resolve 标准 ExecutionResult；先确认底层迭代收尾、提交上下文，再 resolve，之后放行下一项。异常、缺少/重复终态均安全归一失败，不伪造 Engine 事件。
 - 排队取消不调用 Engine；运行取消通过独立 signal 覆盖惰性启动竞态，等待协作收尾。活跃/排队或存在未消费 Inbox Item 时不能删除 Session；Follow-up 接收/Claim/Consume 与删除必须共享覆盖“读取、校验、提交、入队”的 Session 生命周期临界区。删除后的旧引用不能继续提交。
-- Agent 模块通过 PersistenceBridge 管理 Phase 3.1～3.3 Inbox 业务 Projection、Claim/Lease、Follow-up Consumer 与 Steer Step Boundary 协作；物理 JSONL、Journal、Roll Forward 和 Session 生命周期协调仍属于 Runtime Persistence。Agent 在原 Session 槽位协调显式恢复，不实现 Runtime 广播或 CLI；实际语义由 [Agent 模块](../src/agent/README.md)、[Inbox](../src/agent/inbox/README.md)、[Phase 3.1](phase-3.1.md) 与 [Phase 3.3](phase-3.3.md) 维护。
+- Agent 模块通过 PersistenceBridge 管理 Phase 3.1～3.3 Inbox 业务 Projection、Claim/Lease、Follow-up Consumer 与 Steer Step Boundary 协作；物理 JSONL、Journal、Roll Forward 和 Session 生命周期协调仍属于 Runtime Persistence。Agent 在原 Session 槽位协调显式恢复，不实现 Runtime 广播或 CLI；实际语义由 [Agent 模块](../src/agent/README.md)、[Inbox](../src/agent/inbox/README.md)、[Phase 3.1](phase-3/phase-3.1.md) 与 [Phase 3.3](phase-3/phase-3.3.md) 维护。
 
 ### 3.6 Application Service、Bootstrap 与 CLI 规范
 
@@ -123,7 +123,7 @@
 - CLI 本地模式从 Bootstrap 取得 Service，终端适配器不直接创建或调用 ModelClient、ToolExecutor、DefaultAgentLoop 或 Engine，也不复制 FIFO。
 - 用户正文依据 output_delta 展示，不重复渲染 model_event.text_delta；最终 ExecutionResult 是权威结果。观察流关闭/溢出不自动取消 Execution，仍须独立处理 result。
 - Ctrl+C 通过 Service 显式发起取消，不能把退出观察等同于取消。/new 创建新 Session，原 Session 保留内存；/exit 等待必要收尾，不能伪装强制终止或回滚副作用。
-- 当前不实现 HTTP Server 或自动恢复；Session Event Log 与冷启动恢复见 [Phase 2.4](phase-2.4.md)，Inbox / Follow-up、队列控制与 Steer 分别见 [Phase 3.1](phase-3.1.md)、[Phase 3.2](phase-3.2.md) 与 [Phase 3.3](phase-3.3.md)。具体 API/配置及行为由 [Application](../src/application/README.md)、[Composition](../src/composition/README.md) 与阶段文档维护。
+- 当前不实现 HTTP Server 或自动恢复；Session Event Log 与冷启动恢复见 [Phase 2.4](phase-2/phase-2.4.md)，Inbox / Follow-up、队列控制与 Steer 分别见 [Phase 3.1](phase-3/phase-3.1.md)、[Phase 3.2](phase-3/phase-3.2.md) 与 [Phase 3.3](phase-3/phase-3.3.md)。具体 API/配置及行为由 [Application](../src/application/README.md)、[Composition](../src/composition/README.md) 与阶段文档维护。
 
 ## 4. 测试与验收规范
 
@@ -159,13 +159,13 @@
 | `docs/architecture.md`          | **现行有效**架构、职责、目录组织                         |
 | `docs/conventions.md`           | 技术栈、测试、安全、文档与变更规范                       |
 | `docs/phase-0.md`               | 已完成的工程初始化基线与历史验收                         |
-| `docs/phase-1.1.md`             | 已完成 Model System 基线与历史验收                       |
-| `docs/phase-1.2.md`             | 已完成 Tool Runtime 基线与历史验收                       |
-| `docs/phase-1.3.md`             | 已完成 Agent Loop 设计与历史验收                         |
-| `docs/phase-1.4.md`             | 已完成 Execution Engine 设计与历史验收                   |
-| `docs/phase-1.5.md`             | 已完成 Agent Management 设计与历史验收                   |
-| `docs/phase-1.6.md`             | **当前唯一** Application Service、Composition、CLI 依据  |
-| `docs/phase-1.md`               | Phase 1 阶段顺序索引                                     |
+| `docs/phase-1/phase-1.1.md`     | 已完成 Model System 基线与历史验收                       |
+| `docs/phase-1/phase-1.2.md`     | 已完成 Tool Runtime 基线与历史验收                       |
+| `docs/phase-1/phase-1.3.md`     | 已完成 Agent Loop 设计与历史验收                         |
+| `docs/phase-1/phase-1.4.md`     | 已完成 Execution Engine 设计与历史验收                   |
+| `docs/phase-1/phase-1.5.md`     | 已完成 Agent Management 设计与历史验收                   |
+| `docs/phase-1/phase-1.6.md`     | **当前唯一** Application Service、Composition、CLI 依据  |
+| `docs/phase-1/phase-1.md`       | Phase 1 阶段顺序索引                                     |
 | `src/runtime/logging/README.md` | 已完成 Logging 接口、配置与安全边界                      |
 | `docs/roadmap.md`               | 后续扩展目标，非当前任务清单                             |
 | `docs/changes.md`               | **项目级**历史：整体架构、共享约定与跨模块决定           |

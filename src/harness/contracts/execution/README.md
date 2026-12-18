@@ -2,7 +2,7 @@
 
 ## 定位与当前状态
 
-**Phase 1.4 已定义公共契约。** 本模块规范执行请求、内存事件流、取消请求和运行快照；实际驱动由 Execution Engine 实现。唯一阶段设计是 [`docs/phase-1.4.md`](../../../../docs/phase-1.4.md)。
+**Phase 1.4 已定义公共契约。** 本模块规范执行请求、内存事件流、取消请求和运行快照；实际驱动由 Execution Engine 实现。唯一阶段设计是 [`docs/phase-1/phase-1.4.md`](../../../../docs/phase-1/phase-1.4.md)。
 
 公共入口为 [`index.ts`](index.ts)。本模块直接引用 Phase 1.3 AgentLoop、AgentLoopContext、AgentLoopEvent 和 AgentLoopResult，不依赖 DefaultAgentLoop、ModelClient、ToolExecutor、Provider SDK、日志后端或持久化技术，不修改 Phase 1.1–1.3 公共契约。
 
@@ -117,4 +117,4 @@ node --test tests/execution-contracts.test.ts
 
 本阶段不定义 Session Event Log、JSONL 读写、Transaction Journal、Event Bus/SSE、历史重放或恢复接口，也不实现 Session 队列、Steer、审批或 Phase 1.5。Runtime/Persistence 是未来持久化物理读写的唯一归属，Engine 不直接写事件文件。
 
-相关资料：[Harness](../../README.md)、[既有 AgentLoop](../agent-loop/README.md)、[唯一阶段设计](../../../../docs/phase-1.4.md)、[本模块时间线](changes.md)。
+相关资料：[Harness](../../README.md)、[既有 AgentLoop](../agent-loop/README.md)、[唯一阶段设计](../../../../docs/phase-1/phase-1.4.md)、[本模块时间线](changes.md)。

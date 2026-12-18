@@ -2,7 +2,7 @@
 
 > **日期**：2026-12-02
 > **实现状态**：2.6.1～2.6.12 已完成并通过本机验收；项目负责人于 2026-12-03 确认纳入 Phase 2 / `v0.2.0` 里程碑。
-> **仓库目标路径**：`docs/phase-2.6.md`
+> **仓库目标路径**：`docs/phase-2/phase-2.6.md`
 > **前置基线**：项目负责人已确认 Phase 2.5 完成；Phase 2.3 HTTP API 仍暂缓，Phase 3 Follow-up / Steer / 自动任务恢复等不提前开发。
 > **核验边界**：Coding Agent 必须先完成 2.6.0 核查，按照真实代码调整实现位置，并记录理由。
 > **顶层原则**：**Harness 定义统一契约；Runtime 实现 Skill Registry、Generation、Activation、Resource Reader 和 Staging；Context Manager 负责模型可见上下文；Agent Loop 不实现 Skill 专用策略；所有实际执行操作继续经过既有 ToolExecutor / Approval / Workspace / Persistence。**
@@ -644,6 +644,6 @@ src/application/cli/                 # 按实际模块约定
 
 - Agent Skills Specification：<https://agentskills.io/specification>
 - Agent Skills — How to add skills support to your agent：<https://agentskills.io/client-implementation/adding-skills-support>
-- 仓库内 Phase 2.4 / Phase 2.5 的持久化、Workspace 和 Tool Binding 实现与 `docs/phase-2.5.md`（**实际编码以最新仓库代码为准**）。
+- 仓库内 Phase 2.4 / Phase 2.5 的持久化、Workspace 和 Tool Binding 实现与 `docs/phase-2/phase-2.5.md`（**实际编码以最新仓库代码为准**）。
 
 **最终原则：Phase 2.6 负责把 Skill 内容组织成可发现、可信、版本固定、逐步加载的能力；任何文件副作用、命令执行、审批及持久化都复用 Easy Agent 已经建立的 Runtime 基础设施。**

@@ -67,7 +67,7 @@ Model 与 Tool 分别通过 Harness 的 ModelClient / ToolRegistry / ToolExecuto
 `npm test` 执行 Logging、Model/Tool 公共契约、Adapter、Schema、工具执行、并发隔离、生命周期日志及工程 smoke 离线测试，不需要真实密钥或外部服务。完整质量命令见 [工程规范](../../docs/conventions.md)。
 
 - [全局架构](../../docs/architecture.md)
-- [当前阶段范围](../../docs/phase-2.5.md)
+- [当前阶段范围](../../docs/phase-2/phase-2.5.md)
 - [Logging 说明](logging/README.md) / [时间线](logging/changes.md)
 - [Model 说明](model/README.md) / [时间线](model/changes.md)
 - [Tool 说明](tool/README.md) / [时间线](tool/changes.md)
@@ -93,7 +93,7 @@ ApprovalService 借助 Persistence 投影管理持久化请求，Tool Runtime �
 
 在线审批和冷启动都使用持久化事实。在线额外核对当前写锁与活动 ID，重启不会沿用活动登记。审批提交后投影失效的会话必须先重新核实 Journal。
 
-[审批验收与限制](../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../docs/phase-3/phase-3.5-acceptance.md)
 
 MCP 写入和 Skill 暂存持有 Workspace 写锁直至结果与 settled 共同提交并完成清理。审批仍在锁外，其他 Session 可在结算期间批准请求。
 
@@ -101,6 +101,10 @@ MCP 写入和 Skill 暂存持有 Workspace 写锁直至结果与 settled 共同�
 
 [Persistence](persistence/README.md) 在原有 Session Event Log 上解析来源与不可变上下文引用。Workspace、工具、Skill、审批继续由现有运行时管理，恢复分支不会重新派发模型或工具。
 
-[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)
+[核查、专项测试与限制](../../docs/phase-3/phase-3.6-acceptance.md)
 
 冷启动、普通刷新及分支和删除前的检查统一核验 Journal 已提交操作与目标日志是否一一匹配。未登记的记录会阻止投影发布。[Skill](skill/README.md) 提供实际绑定的注册 ID 与按条件隐藏的工具名称，供 Agent 区分历史选择和临时可见性。
+
+## Phase 3.7 集成验收
+
+[Tool](tool/README.md) 在取消清理结束时释放计时器和等待子进程退出的监听。Workspace 清理不确定时仍先标记 UNSAFE。Journal 的提交协议与冷启动规则保持不变。见[故障注入与重放验收](../../docs/phase-3/phase-3-acceptance.md)。

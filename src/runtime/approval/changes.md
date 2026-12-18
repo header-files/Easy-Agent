@@ -29,7 +29,7 @@
 - 变更前，原服务先唤醒等待者，由 Tool 补写决定。
 - 变更后，配置 dataDir 后，require 在 requested 提交后才发布，decide 在 resolved 提交并刷新后才唤醒。截止时间在 Session 裁决和分配事务操作前复核。相同决定幂等，反向决定报 not_pending。无通道时拒绝，未配置持久化时保留内存模式。
 - 原因与影响为防止迟到决定和未提交批准触发工具。
-- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.5 审查修正
 

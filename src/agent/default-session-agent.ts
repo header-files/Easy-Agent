@@ -68,6 +68,8 @@ interface Submission {
   settle: (result: ExecutionResult) => void;
   result: Promise<ExecutionResult>;
   state: 'PENDING_PERSIST' | 'QUEUED' | 'RUNNING' | 'SETTLED';
+  /** The Engine has chosen a result, even while Session still awaits EOF and persistence. */
+  engineTerminal?: ExecutionResult['status'];
   /** Set when cancel arrives before durable create finishes. */
   cancelRequested: boolean;
   /** Synchronous latch preventing duplicate queued-cancel terminal commits. */
@@ -663,6 +665,7 @@ export class DefaultSessionAgent
   cancel(executionId: string): boolean {
     const submission = this.submissions.get(executionId);
     if (!submission || submission.state === 'SETTLED') return false;
+    if (submission.engineTerminal && !submission.cancelRequested) return false;
     if (submission.state === 'PENDING_PERSIST') {
       // Do not settle yet — persistThenQueue must observe cancel and skip/create+cancel.
       submission.cancelRequested = true;
@@ -698,6 +701,10 @@ export class DefaultSessionAgent
               {
                 executionId,
                 type: 'execution/cancel_requested',
+                // The Engine may have finalized just before its event reached us.
+                beforePrepare: () =>
+                  !submission.engineTerminal ||
+                  submission.engineTerminal === 'CANCELLED',
                 payload: { executionId },
               },
             ]);
@@ -1130,7 +1137,10 @@ export class DefaultSessionAgent
           done = true;
           break;
         }
-        submission.buffer.publish(protocol.accept(step.value));
+        const event = protocol.accept(step.value);
+        if (event.type === 'execution_end')
+          submission.engineTerminal = event.result.status;
+        submission.buffer.publish(event);
       }
       return protocol.result();
     } catch {

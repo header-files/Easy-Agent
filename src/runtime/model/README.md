@@ -56,7 +56,7 @@ const client = new OpenAICompatibleModelClient({
 | `fetch?`          | 默认可注入；便于离线测试                        |
 | `maxTokensField?` | 默认 `max_completion_tokens`，可选 `max_tokens` |
 
-请求映射、流式 SSE、工具增量、Usage、取消/超时与生命周期日志规则与 Phase 1.1 保持一致；详见本文件历史说明与 [Phase 1.1](../../../docs/phase-1.1.md)。
+请求映射、流式 SSE、工具增量、Usage、取消/超时与生命周期日志规则与 Phase 1.1 保持一致；详见本文件历史说明与 [Phase 1.1](../../../docs/phase-1/phase-1.1.md)。
 
 ## OpenAI Responses
 
@@ -102,4 +102,4 @@ node --test tests/model-routing.test.ts tests/openai-responses.test.ts \
   tests/model-runtime.test.ts tests/model-integration.test.ts tests/model-logging.test.ts
 ```
 
-真实远程 API 调用不是自动验收前置条件。阶段依据见 [Phase 2.1](../../../docs/phase-2.1.md)，历史见 [changes.md](changes.md)。
+真实远程 API 调用不是自动验收前置条件。阶段依据见 [Phase 2.1](../../../docs/phase-2/phase-2.1.md)，历史见 [changes.md](changes.md)。

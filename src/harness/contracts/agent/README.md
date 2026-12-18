@@ -2,7 +2,7 @@
 
 ## 定位与当前状态
 
-**Phase 1.5 已定义公共契约。** 本模块定义 AgentManager、SessionAgent 及单次提交句柄，不实现队列、模型调用或事件缓存。唯一阶段设计见 [`docs/phase-1.5.md`](../../../../docs/phase-1.5.md)。公共入口为 [`index.ts`](index.ts)。
+**Phase 1.5 已定义公共契约。** 本模块定义 AgentManager、SessionAgent 及单次提交句柄，不实现队列、模型调用或事件缓存。唯一阶段设计见 [`docs/phase-1/phase-1.5.md`](../../../../docs/phase-1/phase-1.5.md)。公共入口为 [`index.ts`](index.ts)。
 
 | 文件                                                   | 公共接口                                                                |
 | ------------------------------------------------------ | ----------------------------------------------------------------------- |
@@ -102,4 +102,4 @@ node --test tests/agent-management-contracts.test.ts
 
 Harness 不实现 Session Event/Inbox Log、Transaction Journal、Session Write Coordinator、Memory、压缩、Recovery、Steer、审批或 Session Tree。Phase 3.1/3.2 仅增加可选 Scheduler 协作/查询控制契约，物理存储和业务裁决位于 Runtime/Agent；不增加 HTTP/SSE/Web UI。
 
-相关资料：[Harness](../../README.md)、[AgentLoop](../agent-loop/README.md)、[Execution](../execution/README.md)、[唯一阶段设计](../../../../docs/phase-1.5.md)、[本模块时间线](changes.md)。
+相关资料：[Harness](../../README.md)、[AgentLoop](../agent-loop/README.md)、[Execution](../execution/README.md)、[唯一阶段设计](../../../../docs/phase-1/phase-1.5.md)、[本模块时间线](changes.md)。

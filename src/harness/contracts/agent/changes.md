@@ -41,7 +41,7 @@
 - 影响范围：本模块类型和导出、独立契约测试、Harness 父模块文档；事件缓存上限、ID/时间注入等默认实现配置不提升为 Harness 必需能力。
 - 验证：独立严格类型检查、6 项契约测试、定向 ESLint 和格式检查通过，之后交接 Agent 实现阶段。
 - 非目标：不引入持久化、Session Event Log、Inbox/Recovery 或 Phase 1.6 装配接口。
-- 关联：[Harness 时间线](../../changes.md)、[唯一阶段设计](../../../../docs/phase-1.5.md)、[项目级记录](../../../../docs/changes.md)。
+- 关联：[Harness 时间线](../../changes.md)、[唯一阶段设计](../../../../docs/phase-1/phase-1.5.md)、[项目级记录](../../../../docs/changes.md)。
 
 ### 2026-11-24 — SessionAgent 增加模型读写
 

@@ -1,6 +1,6 @@
 # Agent Inbox — 持久化 Follow-up / Steer 生命周期与取消
 
-> Phase 3.1 建立可靠 Follow-up，Phase 3.2 增加 `CANCELLED` 与统一取消，Phase 3.3 增加指定目标的 Steer。阶段依据为 [`docs/phase-3.1.md`](../../../docs/phase-3.1.md) / [`docs/phase-3.2.md`](../../../docs/phase-3.2.md) / [`docs/phase-3.3.md`](../../../docs/phase-3.3.md)，物理可靠性复用 [Runtime Persistence](../../runtime/persistence/README.md)。
+> Phase 3.1 建立可靠 Follow-up，Phase 3.2 增加 `CANCELLED` 与统一取消，Phase 3.3 增加指定目标的 Steer。阶段依据为 [`docs/phase-3/phase-3.1.md`](../../../docs/phase-3/phase-3.1.md) / [`docs/phase-3/phase-3.2.md`](../../../docs/phase-3/phase-3.2.md) / [`docs/phase-3/phase-3.3.md`](../../../docs/phase-3/phase-3.3.md)，物理可靠性复用 [Runtime Persistence](../../runtime/persistence/README.md)。
 
 ## 职责与边界
 
@@ -70,4 +70,4 @@ Follow-up 与 Steer 的 CREATED 保存提交时的 loop 标记。转交和消费
 
 分支从空 Inbox 开始。父会话提前排队的 Follow-up、未接收的 Steer、Claim 和 Lease 仍归父会话。只有已进入锚点完整上下文的控制文本对新会话可见，祖先记录不参与消费。
 
-[核查、专项测试与限制](../../../docs/phase-3.6-acceptance.md)
+[核查、专项测试与限制](../../../docs/phase-3/phase-3.6-acceptance.md)

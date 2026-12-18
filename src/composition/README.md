@@ -100,7 +100,7 @@ bootstrap(config, {
 - [bootstrap.ts](bootstrap.ts)：工厂映射、Registry/Router 装配与所有权；[lifecycle.ts](lifecycle.ts)：Service 关闭门及活跃句柄收尾。
 - [配置测试](../../tests/composition-config.test.ts)、[装配测试](../../tests/bootstrap.test.ts)：离线优先级、装配、失败回滚、自有资源、幂等/重入及协作清理。
 
-执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.5](../../docs/phase-2.5.md) §17 与 [验收报告](../../docs/phase-2.5-acceptance.md)，历史决策见 [changes.md](changes.md)。
+执行 `npm run typecheck`、`npm run lint`、`npm run format:check`、`npm run build`、`npm test`。已完成基线见 [Phase 2.5](../../docs/phase-2/phase-2.5.md) §17 与 [验收报告](../../docs/phase-2/phase-2.5-acceptance.md)，历史决策见 [changes.md](changes.md)。
 
 配置 `persistence.dataDir` 时，Bootstrap 打开 Journal/Artifact Store、**先**完成 Roll Forward 与已提交 Artifact 完整性校验并落盘冷启动 `interrupted_detected`，再登记 Workspace、恢复 Session、MCP/Skill 以及 Inbox Projection。Session 恢复完成后才启动 Inbox Consumer，避免把旧 Context 冻结到 Inbox Item；Phase 3.3 同时对账旧终态目标的待处理 Steer，幂等转成 Follow-up。HTTP Server、Provider 热更新与复杂上下文压缩未实现；未完成 Execution 仍不会自动重新入队。
 
@@ -116,10 +116,10 @@ Bootstrap 暴露恢复扩展。Lifecycle 在关闭时排空恢复请求和交接
 
 Bootstrap 为 ApprovalService 注入共享 Bridge，冷启动收敛已过期申请。注入工具沿用 always 默认值，可信免审工具需显式设置 approval 为 never。生命周期包装跟踪异步决定。
 
-[审批验收与限制](../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../docs/phase-3/phase-3.5-acceptance.md)
 
 ## Phase 3.6 会话分支
 
 Bootstrap 在默认服务上提供 SessionTreeApplicationService，注入当前工具目录和契约摘要校验。manageLifecycle 按能力包装查询和创建，关闭后拒绝新操作，等待已受理的创建完成。冷启动继续依赖 Journal 校验和现有 restoreSession、bindSession，未添加新的配置项或 Agent Instance 注册表。
 
-[核查、专项测试与限制](../../docs/phase-3.6-acceptance.md)
+[核查、专项测试与限制](../../docs/phase-3/phase-3.6-acceptance.md)

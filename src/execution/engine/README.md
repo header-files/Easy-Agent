@@ -2,7 +2,7 @@
 
 ## 定位与当前实现
 
-Phase 1.4 的唯一设计依据是 [Execution Engine 技术方案](../../../docs/phase-1.4.md)。`DefaultExecutionEngine` 实现 [Harness ExecutionEngine](../../harness/contracts/execution/README.md)，通过任意 AgentLoop 的 `run(context)` 驱动执行，负责生命周期、事件包装、结果映射、内存快照和取消。
+Phase 1.4 的唯一设计依据是 [Execution Engine 技术方案](../../../docs/phase-1/phase-1.4.md)。`DefaultExecutionEngine` 实现 [Harness ExecutionEngine](../../harness/contracts/execution/README.md)，通过任意 AgentLoop 的 `run(context)` 驱动执行，负责生命周期、事件包装、结果映射、内存快照和取消。
 
 Engine 不依赖 DefaultAgentLoop 的算法或配置，不解析工具 JSON、不重组模型输出、不决定何时调用工具。Phase 1.1–1.3 的源码和公共契约保持原状。
 

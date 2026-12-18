@@ -2,7 +2,7 @@
 
 > **状态**：**Phase 2.5.0～2.5.11 已于 2026-12-02 完成 darwin 验收**；十三项设计决策保持不变。完整证据与未验证平台见 [`phase-2.5-acceptance.md`](phase-2.5-acceptance.md)。
 > **日期**：2026-11-30  
-> **仓库目标路径**：`docs/phase-2.5.md`  
+> **仓库目标路径**：`docs/phase-2/phase-2.5.md`\
 > **前置基线**：项目负责人确认 Phase 1、Phase 2.1、Phase 2.2、Phase 2.4 已开发完成；**Phase 2.3 HTTP API / SSE 仍暂缓**。本阶段通过现有 CLI / Application Service 验收，不要求 HTTP 服务端。  
 > **核验边界**：本文依据已确认的设计与此前 Phase 2.1 / 2.2 / 2.4 方案编写，**没有直接审查当前仓库源码**。目录名、接口、枚举、CLI 命令、依赖版本与测试脚本应由 Coding Agent 先对照实际代码核查。本文的类型与配置均为**逻辑示例，不是强制新增同名公共接口**。  
 > **设计准则**：Harness 提供通用契约与协作边界；Runtime 提供 MCP Client、适配与生命周期实现；Agent Loop 只使用既有 Tool 契约；Composition / Bootstrap 负责装配。**不为 MCP 重建第二套 ToolExecutor / Approval / Event Log / Context Manager**。

@@ -3,7 +3,7 @@ description: Easy Agent project-wide architecture, Phase 2.5 complete, change hi
 alwaysApply: true
 ---
 
-这是 Easy Agent 项目。开始工作先阅读 `AGENTS.md`、`docs/AGENT.md` 和 **`docs/phase-2.5.md`**（含 §17 与验收报告），需要时阅读 `docs/architecture.md`、`docs/conventions.md`、`docs/changes.md`；**开发某模块时先读其 `src/<module>/README.md` 与 `changes.md`**，必要时读其子模块文档。
+这是 Easy Agent 项目。开始工作先阅读 `AGENTS.md`、`docs/AGENT.md` 和 **`docs/phase-2/phase-2.5.md`**（含 §17 与验收报告），需要时阅读 `docs/architecture.md`、`docs/conventions.md`、`docs/changes.md`；**开发某模块时先读其 `src/<module>/README.md` 与 `changes.md`**，必要时读其子模块文档。
 
 **Phase 2.5 已在本机（darwin）完成：MCP SDK/Transport、Generation、Registry、UNSAFE、Artifact、Context 与 Application/CLI 管理。** Phase 2.2/2.4 为已完成基线。未获用户明确授权前不要进入下一阶段；Phase 2.3 HTTP/SSE 仍暂缓。Windows/Linux MCP 原生验收标为未验证。Transaction Journal 是唯一提交依据；Roll Forward 不重跑 LLM/Tool；未完成 Execution 不自动恢复；配置 `persistence.dataDir`。MCP 调用不自动重放，通用 Tool/Artifact/Context 契约不耦合 MCP；不新增 Tool Permission ACL。
 

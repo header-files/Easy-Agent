@@ -60,9 +60,9 @@ ToolResult 通过 toolCallId 关联调用；isError 表示工具执行错误。C
 
 ### 统一生命周期日志
 
-ModelClient 从实现基线起依赖 [Runtime Logging](../src/runtime/logging/README.md) 门面，默认使用 createLogger，也可通过固定配置 `logger` 注入自定义实现。日志使用 stderr 和结构化字段；调用开始、正常完成、归一失败与提前结束按真实生命周期记录，不把失败或未完整消费记成成功。
+ModelClient 从实现基线起依赖 [Runtime Logging](../../src/runtime/logging/README.md) 门面，默认使用 createLogger，也可通过固定配置 `logger` 注入自定义实现。日志使用 stderr 和结构化字段；调用开始、正常完成、归一失败与提前结束按真实生命周期记录，不把失败或未完整消费记成成功。
 
-只记录诊断元数据，避免将消息、工具定义/参数、请求/响应正文、认证头、URL、密钥或原始底层异常传入日志。并发请求的日志关联与状态跟随各自调用，不能污染其他请求；日志事件也不进入 ModelStreamEvent 或消息历史。默认模块为 `runtime.model.openai-compatible`，每次实际调用使用独立 requestId。开始使用 debug、完成使用 info；取消/超时或调用方提前结束使用 warn，其他归一失败使用 error。日志初始化或写入故障不能改变模型调用的结果。具体事件、字段与测试以 [Runtime Model README](../src/runtime/model/README.md) 为准。
+只记录诊断元数据，避免将消息、工具定义/参数、请求/响应正文、认证头、URL、密钥或原始底层异常传入日志。并发请求的日志关联与状态跟随各自调用，不能污染其他请求；日志事件也不进入 ModelStreamEvent 或消息历史。默认模块为 `runtime.model.openai-compatible`，每次实际调用使用独立 requestId。开始使用 debug、完成使用 info；取消/超时或调用方提前结束使用 warn，其他归一失败使用 error。日志初始化或写入故障不能改变模型调用的结果。具体事件、字段与测试以 [Runtime Model README](../../src/runtime/model/README.md) 为准。
 
 ## 3. 实现取舍与方案差异
 
@@ -72,7 +72,7 @@ ModelClient 从实现基线起依赖 [Runtime Logging](../src/runtime/logging/RE
 - 不引入自动环境变量读取、配置热更新、自动重试或 fallback；错误的 retryable 只表示可重试性质。
 - 不承诺兼容所有非标准 OpenAI-compatible 扩展；明确不支持的输入或响应形态不能被当作完整文本响应接受。
 
-具体配置、字段限制、SSE 完成条件和错误映射以 [Runtime Model README](../src/runtime/model/README.md) 为准。
+具体配置、字段限制、SSE 完成条件和错误映射以 [Runtime Model README](../../src/runtime/model/README.md) 为准。
 
 ## 4. 非目标
 
@@ -95,7 +95,7 @@ ModelClient 从实现基线起依赖 [Runtime Logging](../src/runtime/logging/RE
 
 ### 实际验收记录
 
-**2026-11-21** 实际验收环境：Node.js `v26.8.2`、npm `11.19.1`。Phase 0 与统一 Logging 基线继续适用；Logging 的独立 20 项历史验收保留在 [项目级时间线](changes.md)。以下结果覆盖当前完整工程、Model System 及生命周期日志。
+**2026-11-21** 实际验收环境：Node.js `v26.8.2`、npm `11.19.1`。Phase 0 与统一 Logging 基线继续适用；Logging 的独立 20 项历史验收保留在 [项目级时间线](../changes.md)。以下结果覆盖当前完整工程、Model System 及生命周期日志。
 
 | 命令                   | 结果                                          |
 | ---------------------- | --------------------------------------------- |
@@ -111,9 +111,9 @@ ModelClient 从实现基线起依赖 [Runtime Logging](../src/runtime/logging/RE
 
 ## 6. 文档与关联记录
 
-- [公共契约与行为语义](../src/harness/contracts/model/README.md) / [契约时间线](../src/harness/contracts/model/changes.md)
-- [Adapter 使用与实现](../src/runtime/model/README.md) / [Runtime Model 时间线](../src/runtime/model/changes.md)
-- [Harness 模块](../src/harness/README.md) / [Harness 时间线](../src/harness/changes.md)
-- [Logging 基础设施](../src/runtime/logging/README.md) / [Logging 时间线](../src/runtime/logging/changes.md)
-- [Runtime 模块](../src/runtime/README.md) / [Runtime 时间线](../src/runtime/changes.md)
-- [全局架构](architecture.md)、[工程规范](conventions.md)、[项目级决策](changes.md)、[路线图](roadmap.md)
+- [公共契约与行为语义](../../src/harness/contracts/model/README.md) / [契约时间线](../../src/harness/contracts/model/changes.md)
+- [Adapter 使用与实现](../../src/runtime/model/README.md) / [Runtime Model 时间线](../../src/runtime/model/changes.md)
+- [Harness 模块](../../src/harness/README.md) / [Harness 时间线](../../src/harness/changes.md)
+- [Logging 基础设施](../../src/runtime/logging/README.md) / [Logging 时间线](../../src/runtime/logging/changes.md)
+- [Runtime 模块](../../src/runtime/README.md) / [Runtime 时间线](../../src/runtime/changes.md)
+- [全局架构](../architecture.md)、[工程规范](../conventions.md)、[项目级决策](../changes.md)、[路线图](../roadmap.md)

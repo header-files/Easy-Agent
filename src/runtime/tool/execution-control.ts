@@ -156,14 +156,21 @@ export class ExecutionControl {
       const interruption = this.interruption();
       if (!interruption) throw error;
       const graceMs = options.graceMs ?? 5_000;
-      const settled = await Promise.race([
-        pending.then(
-          () => true,
-          () => true,
-        ),
-        delay(graceMs).then(() => false),
-      ]);
-      if (!settled) options.onAbandoned?.();
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        const settled = await Promise.race([
+          pending.then(
+            () => true,
+            () => true,
+          ),
+          new Promise<boolean>((resolve) => {
+            timer = setTimeout(() => resolve(false), graceMs);
+          }),
+        ]);
+        if (!settled) options.onAbandoned?.();
+      } finally {
+        clearTimeout(timer);
+      }
       throw interruption;
     }
   }
@@ -172,8 +179,4 @@ export class ExecutionControl {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.external?.removeEventListener('abort', this.onAbort);
   }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

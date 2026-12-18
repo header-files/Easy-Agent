@@ -106,7 +106,7 @@
 - 修改原因：按用户确认的唯一 Phase 1.3 方案建立默认策略及第三方 Loop 共用的最小边界，保留策略与 Execution Engine 机制分离。
 - 影响范围：AgentLoop 类型、公共导出、契约测试和 Harness 父模块说明；直接引用已有 Model/Tool 类型，不修改 Phase 1.1/1.2 契约；不引入旧版 BasicLoop、loop_result、getResult 或总调用上限。
 - 依据/验证：独立严格类型检查通过，`node --test tests/agent-loop-contracts.test.ts` 6 项通过；基础契约验收完成后通知 Execution 实现阶段开始。
-- 现行说明：[AgentLoop Contracts](contracts/agent-loop/README.md)、[唯一阶段方案](../../docs/phase-1.3.md)；跨模块摘要见 [项目变更记录](../../docs/changes.md)。
+- 现行说明：[AgentLoop Contracts](contracts/agent-loop/README.md)、[唯一阶段方案](../../docs/phase-1/phase-1.3.md)；跨模块摘要见 [项目变更记录](../../docs/changes.md)。
 
 ### 2026-11-23 — 引入 Phase 1.4 Execution 运行契约
 
@@ -116,7 +116,7 @@
 - 修改原因：按用户确认的 Phase 1.4 方案提供执行机制边界，保持 Loop 策略、Engine 内存生命周期、未来 Session 调度和 Persistence 的职责分离。
 - 影响范围：Execution 公共类型、统一导出、契约测试和 Harness 父模块说明；不修改 Phase 1.1–1.3 公共协议，不新增持久化或后续阶段占位接口。
 - 依据/验证：独立严格类型检查通过，`node --test tests/execution-contracts.test.ts` 5 项通过，定向 ESLint 与格式检查通过；契约基础验证完成后向 Engine 实现阶段交接。
-- 现行说明：[Execution Contracts](contracts/execution/README.md)、[唯一阶段方案](../../docs/phase-1.4.md)；跨模块摘要见 [项目变更记录](../../docs/changes.md)。
+- 现行说明：[Execution Contracts](contracts/execution/README.md)、[唯一阶段方案](../../docs/phase-1/phase-1.4.md)；跨模块摘要见 [项目变更记录](../../docs/changes.md)。
 
 ### 2026-11-24 — 引入 Phase 1.5 Agent Management 契约
 
@@ -126,7 +126,7 @@
 - 修改原因：用户授权将现有 Loop/Engine 组织为多轮 Session Agent，保证外部不消费事件也能执行，并保持同 Session FIFO 与跨 Session 并发。
 - 影响范围：Agent 公共接口、契约测试、新模块及 Harness 父文档；复用现有 AgentLoopContext、ExecutionEvent/Result 和 ModelParameters，不修改 Phase 1.1–1.4 公共接口。
 - 依据/验证：独立严格类型检查通过，`node --test tests/agent-management-contracts.test.ts` 6 项通过，定向 ESLint 与格式检查通过；基础契约验证完成后交接 Agent 实现阶段。
-- 现行说明：[Agent Contracts](contracts/agent/README.md)、[唯一阶段方案](../../docs/phase-1.5.md)；跨模块摘要见 [项目变更记录](../../docs/changes.md)。
+- 现行说明：[Agent Contracts](contracts/agent/README.md)、[唯一阶段方案](../../docs/phase-1/phase-1.5.md)；跨模块摘要见 [项目变更记录](../../docs/changes.md)。
 
 ### 2026-12-02 — Phase 2.6 最小通用契约扩展
 
@@ -147,10 +147,10 @@
 - 变更前，阶段说明停在 3.4。
 - 变更后，审批沿用现有 Tool 和 Execution 契约。重发引用只在默认 Loop 和 Runtime 间传递。
 - 原因与影响为同步阶段边界，未增加 Harness 状态或公共依赖。
-- 验证通过，见[专项测试与回归记录](../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-16 — Phase 3.6 会话分支
 
 此前阶段说明止于 3.5。更新工作基线，Session Tree 保留在应用扩展、Agent 与持久化层，现有 AgentManager 和 Loop 契约不增加必选方法。
 
-[专项 16 项和全量 591 项通过](../../docs/phase-3.6-acceptance.md)。
+[专项 16 项和全量 591 项通过](../../docs/phase-3/phase-3.6-acceptance.md)。

@@ -105,4 +105,4 @@ node --test tests/tool-contracts.test.ts
 
 不实现 Agent Loop、Execution Engine、Session、CLI、MCP、Skill、Sandbox、Approval、Artifact 存储、持久化、能力投影、复杂调度或完整插件框架。
 
-相关资料：[Harness](../../README.md)、[阶段范围](../../../../docs/phase-1.2.md)、[架构](../../../../docs/architecture.md)、[本模块变更记录](changes.md)。
+相关资料：[Harness](../../README.md)、[阶段范围](../../../../docs/phase-1/phase-1.2.md)、[架构](../../../../docs/architecture.md)、[本模块变更记录](changes.md)。

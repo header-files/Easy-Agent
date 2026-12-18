@@ -54,7 +54,7 @@ Phase 2 在 `v0.1.0` 的最小 Agent 闭环上补齐本地产品运行所需的�
 ## 版本与发布状态
 
 - `package.json` 与 `package-lock.json` 已更新为 `0.2.0`。
-- Release Notes 已准备于 [releases/v0.2.0.md](releases/v0.2.0.md)。
+- Release Notes 已准备于 [releases/v0.2.0.md](../releases/v0.2.0.md)。
 - 本文记录的是里程碑验收结果，不代表 Git Tag 或 GitHub Release 已创建；两者须在工作区变更提交并经负责人确认后单独执行。
 
-相关现行说明见 [项目 README](../README.md)、[路线图](roadmap.md)、[架构](architecture.md) 与各模块就近 README；跨模块决策时间线见 [项目变更记录](changes.md)。
+相关现行说明见 [项目 README](../../README.md)、[路线图](../roadmap.md)、[架构](../architecture.md) 与各模块就近 README；跨模块决策时间线见 [项目变更记录](../changes.md)。

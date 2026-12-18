@@ -137,7 +137,7 @@ Executor 通过既有 Logger 记录安全生命周期：debug 开始，success �
 | `tool-result-data.ts`      | 通用富结果数据校验与防御性复制               |
 | `index.ts`                 | Runtime Tool 公共导出                        |
 
-运行 `node --test tests/tool-runtime.test.ts tests/tool-integration.test.ts` 验证注册、Schema、Handler、错误、快照、并发、控制和桥接；`npm test` 还包含公共契约及已有 Model/Logging 回归。所有常规验证均离线，不访问模型、网络服务、数据库或真实 API Key。完整工程命令见 [工程规范](../../../docs/conventions.md)，当前范围见 [Phase 1.2](../../../docs/phase-1.2.md)，历史见 [changes.md](changes.md)。
+运行 `node --test tests/tool-runtime.test.ts tests/tool-integration.test.ts` 验证注册、Schema、Handler、错误、快照、并发、控制和桥接；`npm test` 还包含公共契约及已有 Model/Logging 回归。所有常规验证均离线，不访问模型、网络服务、数据库或真实 API Key。完整工程命令见 [工程规范](../../../docs/conventions.md)，当前范围见 [Phase 1.2](../../../docs/phase-1/phase-1.2.md)，历史见 [changes.md](changes.md)。
 
 Schema 行为依据：[Ajv options](https://ajv.js.org/options.html)、[Schema management](https://ajv.js.org/guide/managing-schemas.html)、[JSON Schema](https://ajv.js.org/json-schema.html)。
 
@@ -150,7 +150,7 @@ Schema 行为依据：[Ajv options](https://ajv.js.org/options.html)、[Schema m
 - `builtins/safe-fs.ts`：读写打开尽量带 `O_NOFOLLOW`；无该标志时对 Workspace 根到目标做逐组件 `lstat`，无法证明无链接则拒绝。新建用 `O_EXCL`；覆盖/编辑先写同目录临时文件再 `rename`，rename 前失败保留原文件。
 - `list_directory`：Node 无法按目录 fd `scandir`，故 `openDirRead` 持句柄，`readdir(path)` 前后及每个子项 `lstat` 前后用 `dev`/`ino` 校验路径仍指向同一目录；替换为区外符号链接则失败关闭。无 `openat` 时子项检查—使用仍有残留 TOCTOU；Windows Junction 需原生再验。
 - `TerminalExecutor`（POSIX）：`detached` 自有进程组；Shell `exit` 后轮询组内是否仍有成员，空闲后才返回；超时/取消则杀组，仍存活则 UNSAFE。脱离进程组的 daemon 仍无法保证。Windows 树检测为 best-effort。
-- 详见 [Phase 2.2](../../../docs/phase-2.2.md) 与 [changes.md](changes.md)。
+- 详见 [Phase 2.2](../../../docs/phase-2/phase-2.2.md) 与 [changes.md](changes.md)。
 
 ## Phase 3.4 显式恢复
 
@@ -166,6 +166,10 @@ GuardedToolExecutor 复核 Schema、参数摘要、有效目录、Handler、执�
 
 Terminal 在写入 Intent 前登记活动并在 finally 清理。在线审批核查区分写锁内的正常活动和不确定副作用，批准后仍需获得访问锁并再次验证。
 
-[审批验收与限制](../../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../../docs/phase-3/phase-3.5-acceptance.md)
 
 带结果提交钩子的 Workspace 写工具在锁内执行 finishWithResult。Handler 的超时控制仍在 Handler 结束时释放。读操作和不带钩子的写操作沿用原锁范围。
+
+## Phase 3.7 取消清理
+
+GuardedToolExecutor 等待中断的 Handler 收尾时，若 Handler 先结束，立即清除宽限计时器。Terminal 等待退出时，退出或报错会清除计时器，等待到期则撤销本次 exit 和 error 监听。无法确认清理仍按原规则触发 UNSAFE。验证见[资源清理测试](../../../tests/phase-3.7-cleanup.test.ts)和[写锁测试](../../../tests/workspace-lock-hold.test.ts)。

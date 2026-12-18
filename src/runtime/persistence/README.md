@@ -125,13 +125,13 @@ llm/request 投影保留参数、工具数量和有序契约摘要。激活记�
 
 审批 COMMITTED 后刷新失败会使共享 Session 生命周期协调器标记该会话。下次进入临界区必须先复核 Journal 并重建投影，失败继续阻断。Workspace 投影区分仅由未闭合 Intent 引起的 UNSAFE 和显式标记。补记已拒绝或过期的未派发结果时，按同一调用事件核对 Attempt。
 
-[审批验收与限制](../../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../../docs/phase-3/phase-3.5-acceptance.md)
 
 ## Phase 3.6 会话分支
 
 [session-tree.ts](session-tree.ts) 在所有 Session 日志读完后校验直接父链、实际锚点、事件 ID、可见范围及 Workspace。session/created 的可选 origin 为不可变引用，createdAt 从该事件派生。重放期间临时索引完整完成上下文，分支只持有自己的独立初始副本。readBranchBase 在读写互斥窗口核对 Journal 与目标记录。旧 messages 增量继续重放，不能单独作为锚点。引用保留依赖现有追加日志及父会话删除保护。
 
-[核查、专项测试与限制](../../../docs/phase-3.6-acceptance.md)
+[核查、专项测试与限制](../../../docs/phase-3/phase-3.6-acceptance.md)
 
 所有 Projection 重放都将已提交事务的固定操作与 Session Event、Inbox、Workspace、MCP 和 Skill 日志双向比对。每条记录必须与 Journal 中对应操作的目标、归属、ID 及内容一致，且恰好出现一次。即使使用有效事务 ID，未登记的删除事件也会触发 `corrupt_store`。冷启动失败会释放写锁，刷新失败保留上一次投影。核验成本随全库日志增长。
 

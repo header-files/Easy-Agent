@@ -333,10 +333,17 @@ async function waitExit(
   ms: number,
 ): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) return true;
-  return await Promise.race([
-    once(child, 'exit').then(() => true),
-    delay(ms).then(() => false),
-  ]);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    await once(child, 'exit', { signal: controller.signal });
+    return true;
+  } catch (error) {
+    if (controller.signal.aborted) return false;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** True if any process remains in the managed group / tree. */

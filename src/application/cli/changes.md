@@ -58,7 +58,7 @@
 - 修改原因：将 Phase 1.1～1.5 已完成能力接入首个本地用户入口，同时为后续 HTTP 保留共享应用服务边界。
 - 关键语义：每轮等待实际 result 后接受下一输入；管道已收到行和 EOF 不丢任务。活动 Ctrl+C 显式取消并等待收尾，空闲时退出，重复信号/正常退出只清理一次，初始化期间退出也等待装配再收尾。观察异常不取消业务；模型原始增量不重复打印，工具往返按模型 message_start 划分预览，最终输出一致时不重印、缺后缀时补足、不一致时明确替换预览。
 - 影响范围：本 CLI 子模块、可执行入口、CLI 离线测试和 Application 模块说明；不修改 Phase 1.1～1.5 公共契约、队列、Loop 策略或 Engine 控制语义，不实现 HTTP 或持久化。
-- 验证：`node --test tests/cli.test.ts` 12 项通过，类型检查、定向 Lint 和格式检查通过；完整工程结果由 [Phase 1.6](../../../docs/phase-1.6.md) 实际验收记录维护。
+- 验证：`node --test tests/cli.test.ts` 12 项通过，类型检查、定向 Lint 和格式检查通过；完整工程结果由 [Phase 1.6](../../../docs/phase-1/phase-1.6.md) 实际验收记录维护。
 - 关联：[Application](../README.md)、[Composition](../../composition/README.md)、[项目记录](../../../docs/changes.md)。
 
 ### 2026-11-24 — CLI /model 与新默认模型选项
@@ -148,7 +148,7 @@
 - 变更后：展示侧对常见 `Authorization`/`Bearer`/`password=`/令牌形态做启发式脱敏，保留可审阅结构与 `commandChars`；`argsHash` 与执行仍用完整冻结参数。非完备秘密检测。
 - 修改原因：三次复查——完整待批准命令 vs 敏感信息保护需明确取舍。
 - 验证：`tests/filesystem-tools.test.ts` 中 `redactCommandForDisplay` 用例。
-- 现行说明：[README.md](README.md)；决策见 [Phase 2.2 §14](../../../docs/phase-2.2.md)。
+- 现行说明：[README.md](README.md)；决策见 [Phase 2.2 §14](../../../docs/phase-2/phase-2.2.md)。
 
 ### 2026-11-25 — Authorization 脱敏收窄为单 token
 
@@ -266,7 +266,7 @@
 - 变更前，仅在执行期间显示交互提示。
 - 变更后，当前 Session 支持 /approvals [executionId]、/approval <id>、/approve <id>、/reject <id>。运行期间也可查询或用完整 ID 决定。旧审批显示不可操作。批准回执只说明决定已提交。
 - 原因与影响为便于审查迟到请求和重启后的记录。
-- 验证通过，见[专项测试与回归记录](../../../docs/phase-3.5-acceptance.md)。
+- 验证通过，见[专项测试与回归记录](../../../docs/phase-3/phase-3.5-acceptance.md)。
 
 ### 2026-12-15 — Phase 3.5 审查修正
 
@@ -278,8 +278,8 @@
 
 原 /session 只支持切换。新增创建、树和历史子命令及显式 switch，区分不可见、缺失提交和提交结果待核实，创建失败不改变当前会话。
 
-[专项 16 项和全量 591 项通过](../../../docs/phase-3.6-acceptance.md)。
+[专项 16 项和全量 591 项通过](../../../docs/phase-3/phase-3.6-acceptance.md)。
 
 ### 2026-12-16 — Phase 3.6 审查修正
 
-此前历史输出缺少旧格式增量的执行来源。沿用现有历史命令和字段展示这些记录，用户可通过 `context=false` 识别缺少完整提交的执行。见[复验记录](../../../docs/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。
+此前历史输出缺少旧格式增量的执行来源。沿用现有历史命令和字段展示这些记录，用户可通过 `context=false` 识别缺少完整提交的执行。见[复验记录](../../../docs/phase-3/phase-3.6-acceptance.md)，专项 23/23，全量 598/598。

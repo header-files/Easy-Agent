@@ -36,7 +36,7 @@ Easy Agent 是**开箱即用、灵活可扩展的通用 Agent**，采用：
 
 这张图是**职责组织图，不是执行请求调用链**。Harness 不是 Execution 与 Runtime 之间的必经中间件；Composition / Bootstrap 负责装配，不负责运行用户任务。各模块通过必要的契约直接协作。
 
-**Phase 0、Logging、Phase 1 与 [Phase 2](phase-2.md) 已完成；Phase 2 对应第二个 MVP `v0.2.0`。Phase 2.3 HTTP/SSE 经确认延期且未实现。** Phase 2.5/2.6 的本机（darwin）验收和跨平台限制见各自验收报告。
+**Phase 0、Logging、Phase 1 与 [Phase 2](phase-2/phase-2.md) 已完成；Phase 2 对应第二个 MVP `v0.2.0`。Phase 2.3 HTTP/SSE 经确认延期且未实现。** Phase 2.5/2.6 的本机（darwin）验收和跨平台限制见各自验收报告。
 
 ## 2. 核心模块职责
 
@@ -113,11 +113,11 @@ Phase 3.2 Queue View 是 Application 的只读组合模型：Inbox 状态来自 
 
 Phase 3.3 Steer 必须绑定 `targetExecutionId`。`user/control + STEER CREATED` 记录发送事实；只有 DefaultAgentLoop 在下一次模型决策前的 Step Boundary 才 Claim，并以单一 Journal 事务提交 `steer/accepted + STEER CONSUMED`，COMMITTED 后把控制文本作为普通 user message 加入后续派生上下文。模型或工具运行中不抢占。Execution 终态提交与接受共享 Session 生命周期临界区；终态先赢时原子提交 `steer/rerouted + 原 STEER CONSUMED + 派生 FOLLOW_UP CREATED`，再复用既有 Consumer/FIFO。自定义 Loop 必须显式声明并调用可选 Hook，否则运行中 Steer 明确拒绝。
 
-Phase 3.4 在持久化投影中加入 RECOVERING。SessionRecovery 通过 Session Lifecycle 串行裁决每次恢复的创建、推进、取消与交接。只有显式请求可以恢复原 Execution。已提交的取消优先，已推进的 Session 历史和不确定的副作用阻止恢复。Execution 层按 modelCallIndex 和串行工具位置重建 Step，以请求或调用的事件 ID 区分 Attempt。Follow-up 与普通提交保留 Loop 身份。Queue View 用 RECOVERING 表达恢复占槽。需要继续决策时先核验原模型和有效工具目录，交接期间固定工具租约。原 Engine 流惰性挂载，recovery/completed 可靠提交后才消费。详见 [恢复与验收](phase-3.4-acceptance.md)。
+Phase 3.4 在持久化投影中加入 RECOVERING。SessionRecovery 通过 Session Lifecycle 串行裁决每次恢复的创建、推进、取消与交接。只有显式请求可以恢复原 Execution。已提交的取消优先，已推进的 Session 历史和不确定的副作用阻止恢复。Execution 层按 modelCallIndex 和串行工具位置重建 Step，以请求或调用的事件 ID 区分 Attempt。Follow-up 与普通提交保留 Loop 身份。Queue View 用 RECOVERING 表达恢复占槽。需要继续决策时先核验原模型和有效工具目录，交接期间固定工具租约。原 Engine 流惰性挂载，recovery/completed 可靠提交后才消费。详见 [恢复与验收](phase-3/phase-3.4-acceptance.md)。
 
-Phase 3.5 的 ApprovalService 复用 Session 生命周期临界区和 Journal。请求与一次性终态分别投影，Execution 等待时仍占 RUNNING 槽。GuardedToolExecutor 在锁内复核资格，沿用派发意图与结果两道提交边界。显式恢复仅将可证明尚未派发的授权交给原 Loop 重新申请。详见[审批核查和验收](phase-3.5-acceptance.md)。
+Phase 3.5 的 ApprovalService 复用 Session 生命周期临界区和 Journal。请求与一次性终态分别投影，Execution 等待时仍占 RUNNING 槽。GuardedToolExecutor 在锁内复核资格，沿用派发意图与结果两道提交边界。显式恢复仅将可证明尚未派发的授权交给原 Loop 重新申请。详见[审批核查和验收](phase-3/phase-3.5-acceptance.md)。
 
-Phase 3.6 的 [Session Tree](phase-3.6-acceptance.md) 由 Agent 管理。直接父节点决定血缘和删除保护，实际锚点所有者与完成事件 ID 决定可见历史和初始上下文。持久化重放完整提交，按子会话自身的成功更新整体替换。创建持有 Workspace 共享生命周期锁与父会话临界区，通过同一 Journal 提交来源及必要选择，提交和投影刷新后发布。冷启动与每次投影刷新都双向核对 Journal 已提交的固定操作和目标日志。分支与删除前还要求 Journal 已结清。祖先的旧增量可展示来源，只有完整上下文提交能作为锚点。Skill 选择依据锚点执行实际绑定的注册 ID，执行时重新取得租约。Workspace 保持实时共享。祖先执行不转移控制权。
+Phase 3.6 的 [Session Tree](phase-3/phase-3.6-acceptance.md) 由 Agent 管理。直接父节点决定血缘和删除保护，实际锚点所有者与完成事件 ID 决定可见历史和初始上下文。持久化重放完整提交，按子会话自身的成功更新整体替换。创建持有 Workspace 共享生命周期锁与父会话临界区，通过同一 Journal 提交来源及必要选择，提交和投影刷新后发布。冷启动与每次投影刷新都双向核对 Journal 已提交的固定操作和目标日志。分支与删除前还要求 Journal 已结清。祖先的旧增量可展示来源，只有完整上下文提交能作为锚点。Skill 选择依据锚点执行实际绑定的注册 ID，执行时重新取得租约。Workspace 保持实时共享。祖先执行不转移控制权。
 
 ## 5. Phase 1.6：当前工程目录与能力边界
 
@@ -134,13 +134,10 @@ easy-agent/
 ├── docs/
 │   ├── AGENT.md / architecture.md / conventions.md
 │   ├── phase-0.md                 # 已完成的工程基线与历史验收
-│   ├── phase-1.md                 # Phase 1 阶段顺序索引
-│   ├── phase-1.1.md               # 已完成 Model System 基线与历史验收
-│   ├── phase-1.2.md               # 已完成 Tool Runtime 基线与历史验收
-│   ├── phase-1.3.md               # 已完成 Agent Loop 设计与历史验收
-│   ├── phase-1.4.md               # 已完成 Execution Engine 设计与历史验收
-│   ├── phase-1.5.md               # 已完成 Agent Management 与历史验收
-│   ├── phase-1.6.md               # 当前唯一阶段依据
+│   ├── phase-1/                   # phase-1.md 总览与 1.1～1.6 设计
+│   ├── phase-2/                   # phase-2.md 总览、子阶段设计与验收
+│   ├── phase-3/                   # phase-3.md 总览、子阶段设计与集成验收
+│   ├── releases/                  # 版本发布说明
 │   └── roadmap.md / changes.md
 ├── package.json / package-lock.json
 ├── tsconfig.json / tsconfig.build.json
@@ -199,7 +196,7 @@ easy-agent/
 - `node_modules/` 和 `dist/` 为忽略的生成目录；私有单包结构、ESM 与工程工具链保持不变。统一 Service/Bootstrap 接入本地 CLI 与持久化恢复；Phase 2.3 HTTP/SSE 仍暂缓。
 - 能力子模块随真实实现创建本地 README/changes，不为其他未来能力建立空目录或占位接口。
 
-Logging 配置与安全规则见 [Runtime Logging](../src/runtime/logging/README.md)。模型细则见 [Model Contracts](../src/harness/contracts/model/README.md) / [Runtime Model](../src/runtime/model/README.md)，工具细则见 [Tool Contracts](../src/harness/contracts/tool/README.md) / [Runtime Tool](../src/runtime/tool/README.md)，Loop 规则见 [Phase 1.3](phase-1.3.md) 与 [Execution Loops](../src/execution/loops/README.md)；Engine 基线见 [Phase 1.4](phase-1.4.md) 和 [Execution Engine](../src/execution/engine/README.md)。Agent 行为见 [Phase 1.5](phase-1.5.md)、[Agent 模块](../src/agent/README.md) / [Agent Contracts](../src/harness/contracts/agent/README.md)。当前唯一阶段依据为 [Phase 2.1](phase-2.1.md)，应用接口与装配细节分别见 [Application](../src/application/README.md) 和 [Composition](../src/composition/README.md)。
+Logging 配置与安全规则见 [Runtime Logging](../src/runtime/logging/README.md)。模型细则见 [Model Contracts](../src/harness/contracts/model/README.md) / [Runtime Model](../src/runtime/model/README.md)，工具细则见 [Tool Contracts](../src/harness/contracts/tool/README.md) / [Runtime Tool](../src/runtime/tool/README.md)，Loop 规则见 [Phase 1.3](phase-1/phase-1.3.md) 与 [Execution Loops](../src/execution/loops/README.md)；Engine 基线见 [Phase 1.4](phase-1/phase-1.4.md) 和 [Execution Engine](../src/execution/engine/README.md)。Agent 行为见 [Phase 1.5](phase-1/phase-1.5.md)、[Agent 模块](../src/agent/README.md) / [Agent Contracts](../src/harness/contracts/agent/README.md)。当前唯一阶段依据为 [Phase 2.1](phase-2/phase-2.1.md)，应用接口与装配细节分别见 [Application](../src/application/README.md) 和 [Composition](../src/composition/README.md)。
 
 ## 6. 应用入口与后续扩展
 

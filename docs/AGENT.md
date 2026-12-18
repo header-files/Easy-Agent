@@ -1,6 +1,6 @@
 # Coding Agent 项目工作说明
 
-> 本文指导 Codex、Cursor 等 Coding Agent。**Phase 1、Phase 2 与 Phase 3.1 Inbox / Follow-up、Phase 3.2 队列查询/取消、Phase 3.3 Steer 与 Phase 3.4 显式 Execution Recovery、Phase 3.5 Approval / HITL、Phase 3.6 会话分支已完成，前两者分别对应 `v0.1.0` 和第二个 MVP `v0.2.0`。** Phase 2.3（HTTP/SSE）经确认延期且未计入 `v0.2.0`；未经明确授权不得进入 Phase 3.7。
+> Phase 1（`v0.1.0`）、Phase 2（`v0.2.0`）和 [Phase 3](phase-3/phase-3.md) 已完成。[3.7 验收](phase-3/phase-3-acceptance.md)未改变版本。Phase 2.3 HTTP/SSE 继续延期。未经明确授权不得进入 Phase 4。
 
 ## 1. 产品目标与优先级
 
@@ -12,7 +12,7 @@ Easy Agent 定位为**开箱即用、灵活可扩展的通用 Agent**，优先�
 
 1. 用户在当前开发任务中的明确要求。
 2. `docs/architecture.md`：当前有效架构基线。
-3. **`docs/phase-2.md`、`docs/phase-3.1.md` 与 `docs/phase-3.2.md`：当前完成基线、第二个 MVP 总验收及 Inbox / Queue Control 设计；** 各子阶段文档保留设计和历史验收；Phase 2.3 延期。
+3. [Phase 2](phase-2/phase-2.md)、[Phase 3](phase-3/phase-3.md) 及任务对应子阶段的设计与验收记录。
 4. `docs/conventions.md`：工程、测试与文档规范。
 5. `docs/roadmap.md`：未来计划，**不是本次任务授权**。
 6. `src/<module>/README.md`：本次修改涉及的模块现行说明（必须先读）；`src/<module>/changes.md`：本模块的历史决策与演进时间线。
@@ -29,9 +29,9 @@ Easy Agent 定位为**开箱即用、灵活可扩展的通用 Agent**，优先�
 
 职责分层不等于固定调用链。不要建立万能 Runtime/Harness 接口，也不要提前实现复杂插件容器。职责和目录设计以 [architecture.md](architecture.md) 为准。
 
-## 3. 当前基线：Phase 2 / v0.2.0 与 Phase 3.1/3.2 已完成
+## 3. 当前基线与里程碑
 
-Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.md)、[Phase 2.5](phase-2.5.md)、[Phase 2.6](phase-2.6.md)、[Phase 3.1 Inbox / Follow-up](phase-3.1.md)、[Phase 3.2 队列查询/取消](phase-3.2.md) 与 [Phase 3.3 Steer](phase-3.3.md) 均为已完成基线；Phase 2 总览见 [Phase 2 里程碑](phase-2.md)。**Phase 2.3（HTTP/SSE）明确延期且未实现**；[Phase 3.4 显式恢复](phase-3.4-acceptance.md)、[Phase 3.5 Approval / HITL](phase-3.5-acceptance.md) 与 [Phase 3.6 会话分支](phase-3.6-acceptance.md) 已落地。Snapshot 与数据库仍未实现。
+Phase 1、[Phase 2](phase-2/phase-2.md)（2.1、2.2、2.4、2.5、2.6）和 [Phase 3](phase-3/phase-3.md)（3.1～3.7）均已完成本机验收。Phase 2.3 HTTP/SSE、文件快照与数据库仍未实现。
 
 ## 4. 仍不在范围内的功能（待后续授权）
 
@@ -44,7 +44,7 @@ Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.m
 
 ## 5. 推荐开发顺序
 
-维护 Phase 2.6 与 Phase 3.1/3.2 时遵守各自已确认设计决策。任何后续阶段仍需用户明确授权，不因现有阶段收尾自动开始。
+维护已交付模块时遵守各自已确认设计决策。任何后续阶段仍需用户明确授权，不因现有阶段收尾自动开始。
 
 ## 6. 开发与验证约束
 
@@ -78,20 +78,20 @@ Phase 1，以及 Phase 2.1、[Phase 2.2](phase-2.2.md)、[Phase 2.4](phase-2.4.m
 | `docs/architecture.md`          | **当前有效**架构、职责、目标目录结构                                             |
 | `docs/conventions.md`           | 技术、代码、安全、测试及文档规范                                                 |
 | `docs/phase-0.md`               | 已完成的工程初始化基线和历史验收                                                 |
-| `docs/phase-1.1.md`             | 已完成 Model System 基线与历史验收                                               |
-| `docs/phase-1.2.md`             | 已完成 Tool Runtime 基线与历史验收                                               |
-| `docs/phase-1.3.md`             | 已完成 Agent Loop 设计与历史验收                                                 |
-| `docs/phase-1.4.md`             | 已完成 Execution Engine 设计与历史验收                                           |
-| `docs/phase-1.5.md`             | 已完成 Agent Management 设计与历史验收                                           |
-| `docs/phase-1.6.md`             | 已完成 Application Service、Composition、CLI 与端到端验收                        |
-| `docs/phase-2.1.md`             | 已完成多模型与 Provider 管理基线与历史验收                                       |
-| `docs/phase-2.2.md`             | 已完成内置工具 / Workspace / 审批阶段依据                                        |
-| `docs/phase-2.4.md`             | 已完成持久化 / Journal / Replay 阶段依据                                         |
-| `docs/phase-2.5.md`             | 已完成 MCP / Artifact / Context / CLI 管理阶段依据                               |
-| `docs/phase-2.6.md`             | 本地 Agent Skills 当前阶段设计与验收依据                                         |
-| `docs/phase-3.1.md`             | 已完成 Inbox / Follow-up 的设计、事务和阶段边界                                  |
-| `docs/phase-3.2.md`             | 已完成 Queue View、Inbox/Execution Cancel 与竞争裁决                             |
-| `docs/phase-1.md`               | Phase 1 阶段顺序索引                                                             |
+| `docs/phase-1/phase-1.1.md`     | 已完成 Model System 基线与历史验收                                               |
+| `docs/phase-1/phase-1.2.md`     | 已完成 Tool Runtime 基线与历史验收                                               |
+| `docs/phase-1/phase-1.3.md`     | 已完成 Agent Loop 设计与历史验收                                                 |
+| `docs/phase-1/phase-1.4.md`     | 已完成 Execution Engine 设计与历史验收                                           |
+| `docs/phase-1/phase-1.5.md`     | 已完成 Agent Management 设计与历史验收                                           |
+| `docs/phase-1/phase-1.6.md`     | 已完成 Application Service、Composition、CLI 与端到端验收                        |
+| `docs/phase-2/phase-2.1.md`     | 已完成多模型与 Provider 管理基线与历史验收                                       |
+| `docs/phase-2/phase-2.2.md`     | 已完成内置工具 / Workspace / 审批阶段依据                                        |
+| `docs/phase-2/phase-2.4.md`     | 已完成持久化 / Journal / Replay 阶段依据                                         |
+| `docs/phase-2/phase-2.5.md`     | 已完成 MCP / Artifact / Context / CLI 管理阶段依据                               |
+| `docs/phase-2/phase-2.6.md`     | 本地 Agent Skills 当前阶段设计与验收依据                                         |
+| `docs/phase-3/phase-3.1.md`     | 已完成 Inbox / Follow-up 的设计、事务和阶段边界                                  |
+| `docs/phase-3/phase-3.2.md`     | 已完成 Queue View、Inbox/Execution Cancel 与竞争裁决                             |
+| `docs/phase-1/phase-1.md`       | Phase 1 阶段顺序索引                                                             |
 | `src/runtime/logging/README.md` | 已完成 Logging 的接口、配置与安全边界                                            |
 | `docs/roadmap.md`               | 后续能力范围，不是本期待办                                                       |
 | `docs/changes.md`               | 项目级架构、公共规范及跨模块决策的**可追溯时间线**                               |

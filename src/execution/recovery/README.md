@@ -1,6 +1,6 @@
 # Execution Recovery
 
-[设计](../../../docs/phase-3.4.md) · [时间线](changes.md) · [离线测试](../../../tests/phase-3.4-recovery.test.ts)
+[设计](../../../docs/phase-3/phase-3.4.md) · [时间线](changes.md) · [离线测试](../../../tests/phase-3.4-recovery.test.ts)
 
 ## 决策与交接
 
@@ -37,4 +37,4 @@ SessionRecovery 在原 Session 内协调。执行计划经验证后用原 ID 构
 
 若中断后发现同一 Attempt 已拒绝或过期且确认未派发，显式恢复补记 error/not_invoked 后，查询显示 FAILURE。中断事件仍保留。已派发而无结果的 Attempt 继续 UNKNOWN，对应恢复为 BLOCKED。
 
-[审批验收与限制](../../../docs/phase-3.5-acceptance.md)
+[审批验收与限制](../../../docs/phase-3/phase-3.5-acceptance.md)
